@@ -1,6 +1,13 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner for this manual validation only"
+        type: choice
+        default: ubuntu-24.04
+        options: [ubuntu-24.04, ubicloud-standard-2-ubuntu-2404]
   push:
     branches: [master]
   pull_request:
@@ -8,7 +15,7 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-24.04' }}
 
     steps:
       - uses: actions/checkout@v4
