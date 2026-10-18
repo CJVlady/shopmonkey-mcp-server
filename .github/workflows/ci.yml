@@ -8,7 +8,7 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: ${{ vars.CI_RUNNER || 'ubicloud-standard-2-ubuntu-2404' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
 
     steps:
       - uses: actions/checkout@v4
