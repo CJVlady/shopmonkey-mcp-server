@@ -72,16 +72,18 @@ describe('Mock API — Orders', () => {
 
   it('list_orders sends GET /order with params', async () => {
     // C5 fix: status uses PascalCase
-    setupMock(mockSuccess([{ id: 'ord-1', status: 'Estimate' }]));
+    const order = { id: 'ord-1', status: 'Estimate', companyId: 'shop', locationId: 'branch' };
+    setupMock([mockSuccess([order, { ...order, id: 'ord-2', status: 'Invoice' }]), mockSuccess([])]);
     const result = await orders.handlers.list_orders({ status: 'Estimate', limit: 10 });
-    assert.equal(capturedRequests.length, 1);
+    assert.equal(capturedRequests.length, 2);
     assert.ok(capturedRequests[0].url.includes('/order'));
     assert.ok(capturedRequests[0].url.includes('status=Estimate'));
-    assert.ok(capturedRequests[0].url.includes('limit=10'));
+    assert.equal(new URL(capturedRequests[0].url).searchParams.get('limit'), '100');
+    assert.equal(new URL(capturedRequests[1].url).searchParams.get('skip'), '2');
     assert.equal(capturedRequests[0].method, 'GET');
     assert.ok(!result.isError);
     const data = JSON.parse(result.content[0].text);
-    assert.equal(data[0].id, 'ord-1');
+    assert.deepEqual(data, [order]);
   });
 
   it('get_order sends GET /order/{id}', async () => {
@@ -299,18 +301,24 @@ describe('Mock API — Labor & Users', () => {
   afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; });
 
   it('list_labor reads embedded labor from the nested order > service route', async () => {
-    setupMock(mockSuccess([{ id: 'svc-1', labors: [{ id: 'lab-1' }] }]));
+    const scope = { orderId: 'ord-1', companyId: 'shop', locationId: 'branch' };
+    setupMock(mockSuccess([{ ...scope, id: 'svc-1', labors: [{ ...scope, id: 'lab-1', serviceId: 'svc-1' }] }]));
     await labor.handlers.list_labor({ orderId: 'ord-1', serviceId: 'svc-1' });
     assert.ok(capturedRequests[0].url.endsWith('/order/ord-1/service'));
   });
 
   it('list_timeclock filters by userId and date range', async () => {
-    setupMock(mockSuccess([{ id: 'tc-1' }]));
-    await labor.handlers.list_timeclock({ userId: 'user-1', startDate: '2026-01-01' });
+    const entry = { id: 'tc-1', technicianId: 'user-1', companyId: 'shop', locationId: 'branch',
+      clockIn: '2026-01-01T10:00:00Z', clockOut: '2026-01-01T11:00:00Z', inProgress: false };
+    setupMock([mockSuccess([entry, { ...entry, id: 'tc-2', technicianId: 'user-2' }]), mockSuccess([])]);
+    const result = await labor.handlers.list_timeclock({ userId: 'user-1', startDate: '2026-01-01' });
+    assert.deepEqual(JSON.parse(result.content[0].text), [entry]);
+    assert.equal(JSON.parse(capturedRequests[1].body!).skip, 2);
     assert.equal(capturedRequests[0].method, 'POST');
     assert.ok(capturedRequests[0].url.endsWith('/timesheet/search'));
     assert.deepEqual(JSON.parse(capturedRequests[0].body!), {
-      where: { technicianId: 'user-1', clockIn: { gte: '2026-01-01' } },
+      where: { technicianId: { in: ['user-1'] } },
+      orderBy: { number: 'asc' }, skip: 0, limit: 100,
     });
   });
 
@@ -326,8 +334,10 @@ describe('Mock API — Services', () => {
   afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; });
 
   it('list_services uses the nested order > service route', async () => {
-    setupMock(mockSuccess([{ id: 'svc-1' }]));
-    await services.handlers.list_services({ orderId: 'ord-1' });
+    const entry = { id: 'svc-1', orderId: 'ord-1', companyId: 'shop', locationId: 'branch' };
+    setupMock(mockSuccess([entry]));
+    const result = await services.handlers.list_services({ orderId: 'ord-1' });
+    assert.deepEqual(JSON.parse(result.content[0].text), [entry]);
     assert.ok(capturedRequests[0].url.includes('/order/ord-1/service'));
     assert.ok(!capturedRequests[0].url.includes('orderId=ord-1'));
   });

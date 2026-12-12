@@ -1,6 +1,8 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { shopmonkeyRequest, sanitizePathParam, getDefaultLocationId } from '../client.js';
-import type { Labor, TimeclockEntry, User } from '../types/shopmonkey.js';
+import { listTimeWindow } from './time-window.js';
+import { readOrderServices } from './services.js';
+import type { User } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 
 export const definitions: Tool[] = [
@@ -9,6 +11,7 @@ export const definitions: Tool[] = [
     description: 'List the labor line items on a service. Shopmonkey nests labor under order > service, so both orderId and serviceId are required — call list_services with an orderId first to get the serviceId.',
     inputSchema: {
       type: 'object' as const,
+      additionalProperties: false,
       properties: {
         orderId: { type: 'string', description: 'The work order ID the service belongs to' },
         serviceId: { type: 'string', description: 'The service ID to list labor line items for' },
@@ -34,16 +37,17 @@ export const definitions: Tool[] = [
   },
   {
     name: 'list_timeclock',
-    description: 'List technician time clock events. Track clock-in/clock-out for shop staff.',
+    description: 'List time clock events overlapping the requested interval. Filtered results are paged by clock-in and event ID. Open timers are provisional. Incomplete searches fail without returning a partial list.',
     inputSchema: {
       type: 'object' as const,
+      additionalProperties: false,
       properties: {
         userId: { type: 'string', description: 'Filter by user/technician ID' },
         locationId: { type: 'string', description: 'Filter by location ID. Defaults to SHOPMONKEY_LOCATION_ID env var if set.' },
-        startDate: { type: 'string', description: 'Filter by start date (ISO 8601 format)' },
-        endDate: { type: 'string', description: 'Filter by end date (ISO 8601 format)' },
-        limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
-        skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
+        startDate: { type: 'string', description: 'Inclusive start. Use YYYY-MM-DD for UTC midnight or a timestamp with Z or an explicit offset.' },
+        endDate: { type: 'string', description: 'Exclusive timestamp with Z or an explicit offset. A date-only YYYY-MM-DD includes that UTC day.' },
+        limit: { type: 'integer', minimum: 1, description: 'Maximum number of results to return (default: 25)' },
+        skip: { type: 'integer', minimum: 0, description: 'Number of records to skip for pagination (default: 0)' },
       },
     },
   },
@@ -78,16 +82,16 @@ export const handlers: ToolHandlerMap = {
     if (!args.orderId) return { content: [{ type: 'text', text: 'Error: orderId is required' }], isError: true };
     if (!args.serviceId) return { content: [{ type: 'text', text: 'Error: serviceId is required' }], isError: true };
 
-    const services = await shopmonkeyRequest<unknown[]>(
-      'GET',
-      `/order/${sanitizePathParam(String(args.orderId))}/service`
-    );
-    const service = Array.isArray(services)
-      ? services.find((entry) => String((entry as Record<string, unknown>).id ?? '') === String(args.serviceId))
-      : undefined;
-    if (!service) return { content: [{ type: 'text', text: 'Error: service not found on order' }], isError: true };
-    const labors = (service as Record<string, unknown>).labors;
-    const data = Array.isArray(labors) ? labors as Labor[] : [];
+    if (typeof args.orderId !== 'string' || typeof args.serviceId !== 'string'
+        || Object.keys(args).some(k => k !== 'orderId' && k !== 'serviceId')) {
+      return { content: [{ type: 'text', text: 'Error: expected only orderId and serviceId strings' }], isError: true };
+    }
+    const services = await readOrderServices(args.orderId);
+    const service = services?.find(entry => entry.id === args.serviceId);
+    if (!service || !Array.isArray(service.labors)) {
+      return { content: [{ type: 'text', text: 'Error: labor unavailable or inconsistent for the requested order and service' }], isError: true };
+    }
+    const data = service.labors;
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
   async assign_technician(args) {
@@ -191,24 +195,7 @@ export const handlers: ToolHandlerMap = {
     };
   },
   async list_timeclock(args) {
-    const where: Record<string, unknown> = {};
-    if (args.userId !== undefined) where.technicianId = String(args.userId);
-    if (args.locationId !== undefined) where.locationId = String(args.locationId);
-    if (!where.locationId) {
-      const defaultId = getDefaultLocationId();
-      if (defaultId) where.locationId = defaultId;
-    }
-    if (args.startDate !== undefined || args.endDate !== undefined) {
-      const clockIn: Record<string, string> = {};
-      if (args.startDate !== undefined) clockIn.gte = String(args.startDate);
-      if (args.endDate !== undefined) clockIn.lte = String(args.endDate);
-      where.clockIn = clockIn;
-    }
-    const body: Record<string, unknown> = { where };
-    if (args.limit !== undefined) body.limit = Number(args.limit);
-    if (args.skip !== undefined) body.skip = Number(args.skip);
-
-    const data = await shopmonkeyRequest<TimeclockEntry[]>('POST', '/timesheet/search', body);
+    const data = await listTimeWindow(args);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
 

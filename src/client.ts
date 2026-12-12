@@ -1,3 +1,4 @@
+import { failedPage } from './tools/read-page.js';
 import type { ResponseMeta, ShopmonkeyResponse } from './types/shopmonkey.js';
 
 const RAW_BASE_URL = process.env.SHOPMONKEY_BASE_URL ?? 'https://api.shopmonkey.cloud/v3';
@@ -322,7 +323,9 @@ async function shopmonkeyRequestInner<T>(
       );
     }
 
+    const read = method === 'GET' || path === '/timesheet/search';
     if (response.status === 204 || response.headers.get('content-length') === '0') {
+      if (read) throw new Error('Shopmonkey read incomplete: empty HTTP response');
       return { data: undefined as T };
     }
 
@@ -331,6 +334,29 @@ async function shopmonkeyRequestInner<T>(
       data = await response.json() as ShopmonkeyResponse<T>;
     } catch {
       throw new Error(`Invalid JSON response from Shopmonkey API (HTTP ${response.status})`);
+    }
+
+    // A partial HTTP result or an unsuccessful envelope cannot prove an empty page.
+    if (read) {
+      const result = data as unknown as Record<string, unknown>;
+      if (response.status !== 200 || !result || typeof result.success !== 'boolean'
+          || (result.success && failedPage(result))) {
+        throw new Error('Shopmonkey read incomplete: partial or invalid provider response');
+      }
+      // Never discard paging evidence supplied outside the usual meta object.
+      if (result.success && Array.isArray(data.data)) {
+        const keys = ['total', 'totalCount', 'hasMore', 'has_more', 'limit', 'skip', 'offset',
+          'nextCursor', 'nextPage', 'next'];
+        for (const key of keys) {
+          if (!(key in result)) continue;
+          if (data.meta === undefined) data.meta = {};
+          if (!data.meta || typeof data.meta !== 'object' || Array.isArray(data.meta)
+              || (key in data.meta && data.meta[key] !== result[key])) {
+            throw new Error('Shopmonkey read incomplete: conflicting paging evidence');
+          }
+          data.meta[key] = result[key];
+        }
+      }
     }
 
     if (!data.success) {

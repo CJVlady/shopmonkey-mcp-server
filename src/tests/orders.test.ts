@@ -53,12 +53,13 @@ describe('list_orders', () => {
   beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test-key-123'; delete process.env.SHOPMONKEY_LOCATION_ID; });
   afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; if (originalLocationId) process.env.SHOPMONKEY_LOCATION_ID = originalLocationId; });
 
-  it('sends GET /order with no query params when called with no args', async () => {
+  it('sends the documented default page to GET /order when called with no args', async () => {
     setupMock(mockSuccess([]));
     const result = await orders.handlers.list_orders({});
     assert.equal(capturedRequests[0].method, 'GET');
     assert.ok(capturedRequests[0].url.includes('/order'));
-    assert.ok(!capturedRequests[0].url.includes('?'));
+    assert.deepEqual(Object.fromEntries(new URL(capturedRequests[0].url).searchParams), { limit: '25', skip: '0' });
+    assert.equal(capturedRequests.length, 1);
     assert.ok(!result.isError);
   });
 

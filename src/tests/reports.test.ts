@@ -15,7 +15,10 @@ let capturedRequests: Array<{ url: string; method: string; body?: string }> = []
 
 function setupMock(data: unknown) {
   capturedRequests = [];
-  const body = { success: true, data };
+  const records = Array.isArray(data) ? data.map(row => 'status' in row
+    ? { companyId: 'company', locationId: 'site', deleted: false, ...row }
+    : row) : data;
+  const body = { success: true, data: records, meta: { total: Array.isArray(data) ? data.length : 0, hasMore: false } };
 
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -37,8 +40,8 @@ describe('Reports — report_revenue_summary', () => {
   it('aggregates totals and breakdown from orders (AC-Report.1)', async () => {
     setupMock([
       { id: 'ord-1', status: 'Invoice', totalCostCents: 10000, paid: true, invoicedDate: '2026-04-02T10:00:00Z' },
-      { id: 'ord-2', status: 'Invoice', totalCostCents: 5000, paid: false, invoicedDate: '2026-04-05T10:00:00Z' },
-      { id: 'ord-3', status: 'Estimate', totalCostCents: 2500, paid: false, invoicedDate: '2026-04-11T23:00:00Z' },
+      { id: 'ord-2', status: 'Invoice', totalCostCents: 5000, paid: false, paidCostCents: 0, invoicedDate: '2026-04-05T10:00:00Z' },
+      { id: 'ord-3', status: 'Estimate', totalCostCents: 2500, paid: false, paidCostCents: 0, invoicedDate: '2026-04-11T23:00:00Z' },
     ]);
 
     const result = await reports.handlers.report_revenue_summary({
@@ -195,8 +198,8 @@ describe('Reports — report_open_estimates', () => {
     const createdDate = tenDaysAgo.toISOString();
 
     setupMock([
-      { id: 'est-1', status: 'Estimate', authorized: false, createdDate, totalCostCents: 1000 },
-      { id: 'est-2', status: 'Estimate', authorized: true, createdDate, totalCostCents: 2000 },
+      { id: 'est-1', status: 'Estimate', companyId: 'company', locationId: 'site', archived: false, deleted: false, authorized: false, createdDate, totalCostCents: 1000 },
+      { id: 'est-2', status: 'Estimate', companyId: 'company', locationId: 'site', archived: false, deleted: false, authorized: true, createdDate, totalCostCents: 2000 },
     ]);
 
     const result = await reports.handlers.report_open_estimates({});
@@ -208,6 +211,7 @@ describe('Reports — report_open_estimates', () => {
     assert.equal(data.count, 1);
     assert.equal(data.orders[0].id, 'est-1');
     assert.equal(data.orders[0].ageInDays, 10);
+    assert.equal(data.scannedOrders, 2);
     assert.equal(data.oldestAgeInDays, 10);
   });
 
@@ -219,10 +223,51 @@ describe('Reports — report_open_estimates', () => {
   });
 
   it('returns empty result when no open estimates', async () => {
-    setupMock([{ id: 'est-1', status: 'Estimate', authorized: true }]);
+    setupMock([{ id: 'est-1', status: 'Estimate', companyId: 'company', locationId: 'site', archived: false, deleted: false, authorized: true }]);
     const result = await reports.handlers.report_open_estimates({});
     const data = JSON.parse(result.content[0].text);
     assert.equal(data.count, 0);
     assert.equal(data.oldestAgeInDays, 0);
+  });
+});
+
+describe('Report coverage and amounts', () => {
+  const range = { startDate: '2026-04-01', endDate: '2026-04-30' };
+  const invoice = { id: 'a', companyId: 'org', locationId: 'loc', deleted: false, status: 'Invoice',
+    totalCostCents: 1200, paid: false, paidCostCents: 300, remainingCostCents: 900, invoicedDate: '2026-04-05T12:00:00Z' };
+  const revenue = () => reports.handlers.report_revenue_summary(range);
+  beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test'; });
+  afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; });
+
+  it('follows short pages, checks location and counts partial payments on archived invoices', async () => {
+    let i = 0;
+    const records = [{ ...invoice, id: 'b', locationId: 'elsewhere' }, { ...invoice, archived: true },
+      { ...invoice, id: 'c', deleted: true }];
+    globalThis.fetch = async input => {
+      assert.equal(new URL(String(input)).searchParams.get('skip'), String(i));
+      return Response.json({ success: true, data: [records[i++]], meta: { hasMore: i < 3, total: 3 } });
+    };
+    const report = await reports.handlers.report_revenue_summary({ ...range, locationId: 'loc' });
+    const data = JSON.parse(report.content[0].text);
+    assert.equal(data.count, 1);
+    assert.equal(data.scannedOrders, 3);
+    assert.equal(data.truncated, false);
+    assert.deepEqual(data.totals, { totalCostCents: 1200, paidCostCents: 300, unpaidCostCents: 900 });
+  });
+
+  it('does not invent zero amounts, accept partial pages or ignore invalid dates', async () => {
+    for (const change of [{ paidCostCents: undefined, remainingCostCents: undefined },
+        { totalCostCents: null }, { paidCostCents: 1 }, { invoicedDate: null }, { invoicedDate: 'bad' }]) {
+      setupMock([{ ...invoice, ...change }]);
+      await assert.rejects(revenue(), /incomplete/);
+    }
+    globalThis.fetch = async () => Response.json({ success: true, data: [], meta: { partial: true } });
+    await assert.rejects(revenue(), /incomplete/);
+    await assert.rejects(reports.handlers.report_revenue_summary({ ...range, startDate: '2026-02-31' }), /invalid calendar/);
+    await assert.rejects(reports.handlers.report_revenue_summary({ ...range, endDate: '2025-12-25' }), /reversed/);
+  });
+  it('keeps missing authorization distinct from an unauthorized estimate', async () => {
+    setupMock([{ id: 'est', status: 'Estimate', archived: false }]);
+    await assert.rejects(reports.handlers.report_open_estimates({}), /unknown estimate authorization/);
   });
 });

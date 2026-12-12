@@ -2,20 +2,25 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { shopmonkeyRequest, sanitizePathParam, getDefaultLocationId } from '../client.js';
 import type { Order } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
+import { orderWindow } from './order-window.js';
 import { pickFields } from '../types/tools.js';
 
 export const definitions: Tool[] = [
   {
     name: 'list_orders',
-    description: 'List work orders from Shopmonkey. Filter by status, customer ID, date range, or location.',
+    description: 'List work orders. Filter by exact document type, customer, number, workflow stage, archive state or location. Filtered skips count matching orders.',
     inputSchema: {
       type: 'object' as const,
+      additionalProperties: false,
       properties: {
+        number: { type: 'string', description: 'Exact order number including any leading zeros' },
+        archived: { type: 'boolean', description: 'Explicit archive state. False selects active documents of any type.' },
+        workflowStatusId: { type: 'string', description: 'Exact workflow column ID, separate from document type' },
         status: { type: 'string', enum: ['Estimate', 'RepairOrder', 'Invoice'], description: 'Filter by order status' },
         customerId: { type: 'string', description: 'Filter orders by customer ID' },
         locationId: { type: 'string', description: 'Filter by location ID (for multi-location shops). Defaults to SHOPMONKEY_LOCATION_ID env var if set.' },
-        limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
-        skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Maximum number of results to return (default: 25)' },
+        skip: { type: 'integer', minimum: 0, description: 'Number of records to skip for pagination (default: 0)' },
       },
     },
   },
@@ -99,25 +104,10 @@ function diffApplied(sent: Record<string, unknown>, stored: Record<string, unkno
   return { applied, ignored };
 }
 
-function applyDefaultLocation(params: Record<string, string>): void {
-  if (!params.locationId) {
-    const defaultId = getDefaultLocationId();
-    if (defaultId) params.locationId = defaultId;
-  }
-}
-
 export const handlers: ToolHandlerMap = {
   async list_orders(args) {
-    const params: Record<string, string> = {};
-    if (args.status !== undefined) params.status = String(args.status);
-    if (args.customerId !== undefined) params.customerId = String(args.customerId);
-    if (args.locationId !== undefined) params.locationId = String(args.locationId);
-    if (args.limit !== undefined) params.limit = String(args.limit);
-    if (args.skip !== undefined) params.skip = String(args.skip);
-    applyDefaultLocation(params);
-
-    const data = await shopmonkeyRequest<Order[]>('GET', '/order', undefined, params);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    const { rows } = await orderWindow(args);
+    return { content: [{ type: 'text', text: JSON.stringify(rows, null, 2) }] };
   },
 
   async get_order(args) {
