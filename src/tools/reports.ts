@@ -9,6 +9,7 @@
 // safety cap is reached; the appointment report uses /appointment/search, whose
 // structured where filter does work server-side. See docs/LIMITATIONS.md.
 import { id, instant, requireEvidence } from './read-page.js';
+import { activeBoard } from './active-board.js';
 import { orderWindow } from './order-window.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { shopmonkeyRequest, getDefaultLocationId, toDateRangeBoundary } from '../client.js';
@@ -44,7 +45,7 @@ export const definitions: Tool[] = [
   },
   {
     name: 'report_open_estimates',
-    description: 'List all open (unauthorized) estimates, showing their age in days. Useful for follow-up on stale estimates. Only active, explicitly unauthorized estimates qualify. Check scannedOrders and truncated before using the result.',
+    description: 'List all open (unauthorized) estimates, showing their age in days. Useful for follow-up on stale estimates. Only active, explicitly unauthorized estimates qualify. An explicit locationId also returns activeBoard with minimal routing fields for all active document types at that location. Check scannedOrders and truncated. A matching digest verifies only repeatability of the listed header fields.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -175,13 +176,17 @@ export const handlers: ToolHandlerMap = {
   },
 
   async report_open_estimates(args) {
+    const location = args.locationId === undefined ? undefined : id(args.locationId);
+    // A branch-specific report can reuse one verified scan for board coverage.
+    // Do not narrow that request upstream to a single document type.
     const { rows: orders, scannedOrders, truncated } = await orderWindow({
-      locationId: args.locationId, status: 'Estimate', archived: false,
+      locationId: location, ...(location ? {} : { status: 'Estimate' }), archived: false,
     }, true);
-
+    const board = location ? activeBoard(orders, location, scannedOrders, truncated) : undefined;
     const now = new Date();
     const openEstimates = orders
       .filter(o => {
+        if (o.status !== 'Estimate') return false;
         requireEvidence(typeof o.authorized === 'boolean', 'unknown estimate authorization');
         return o.authorized === false;
       })
@@ -197,11 +202,12 @@ export const handlers: ToolHandlerMap = {
     }, 0);
 
     const result = {
-      orders: openEstimates,
       count: openEstimates.length,
       oldestAgeInDays,
       scannedOrders,
       truncated,
+      activeBoard: board,
+      orders: openEstimates,
     };
 
     return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };

@@ -191,7 +191,7 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 |------|-------------|
 | `report_revenue_summary` | Invoice-date totals with current applied and outstanding amounts. Check `truncated`. |
 | `report_appointment_summary` | Appointment counts by confirmation status for a date range |
-| `report_open_estimates` | Active unauthorized estimates with age and coverage counts |
+| `report_open_estimates` | Active unauthorized estimates with age and coverage counts. With an explicit location ID, also returns a compact active board across document types. |
 
 > Composite reports scan at most 1,000 provider records and report when results are truncated.
 

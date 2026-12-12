@@ -76,6 +76,12 @@ Check both `scannedOrders` and `truncated` on `report_revenue_summary` and `repo
 
 The revenue report groups by the invoice date and reads current applied amounts. An invoice can be partially paid. The report cannot establish cash received during the period. The estimate report includes active, explicitly unauthorized estimates and excludes archived or deleted records.
 
+### Reading the active board in one client call
+
+Pass a confirmed `locationId` to `report_open_estimates`. The result keeps the unauthorized estimates under `orders`. The separate `activeBoard` uses the same scan across all active document types. Omit the location to request the original estimate report alone. This reduces client calls. The provider still bills or limits the underlying pages according to the account.
+
+Use `fields` to interpret each tuple in `rows`. Check the scope, observed count, unique IDs, stage map and `unmapped`. Compare two successful reads of the same scope before relying on stable membership. The digest includes the routing fields and order revisions. A truncated result has no digest. Equal digests cannot establish line-level stability, an independent denominator or work approval. Refresh changed orders by their native IDs.
+
 ### Data Streaming / Enterprise APIs
 
 **Status:** Not available
