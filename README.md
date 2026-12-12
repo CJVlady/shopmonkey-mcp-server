@@ -82,7 +82,7 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 | Tool | Description |
 |------|-------------|
-| `list_orders` | List work orders with filters (status, customer, location). Valid statuses: `Estimate`, `RepairOrder`, `Invoice` |
+| `list_orders` | Filter by number, customer, location, archive state, workflow ID or type (`Estimate`, `RepairOrder`, `Invoice`). Filtered queries check the entire available list. |
 | `get_order` | Get full work order details |
 | `create_order` | Create a new work order |
 | `update_order` | Update work order fields |
@@ -148,7 +148,7 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 | Tool | Description |
 |------|-------------|
 | `list_labor` | List labor line items |
-| `list_timeclock` | Technician clock-in/clock-out events |
+| `list_timeclock` | Technician events overlapping a time window. Use timestamps with offsets. |
 | `list_users` | List shop users and technicians |
 | `get_user` | Get user/technician profile |
 | `assign_technician` | Assign and verify a technician on nested labor lines |
@@ -157,7 +157,7 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 | Tool | Description |
 |------|-------------|
-| `list_services` | List services on work orders |
+| `list_services` | Read the order collection and page by ordinal and ID |
 | `list_canned_services` | List pre-built service templates |
 | `get_canned_service` | Get canned service details with line items |
 | `create_canned_service` | Create a new canned service template |
@@ -189,9 +189,9 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 | Tool | Description |
 |------|-------------|
-| `report_revenue_summary` | Revenue totals by status and paid/unpaid split for a date range |
+| `report_revenue_summary` | Invoice-date totals with current applied and outstanding amounts. Check `truncated`. |
 | `report_appointment_summary` | Appointment counts by confirmation status for a date range |
-| `report_open_estimates` | Open unauthorized estimates with age-in-days calculation |
+| `report_open_estimates` | Active unauthorized estimates with age and coverage counts |
 
 > Composite reports scan at most 1,000 provider records and report when results are truncated.
 

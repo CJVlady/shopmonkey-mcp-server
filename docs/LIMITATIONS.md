@@ -68,14 +68,13 @@ that terminates TLS, and set `MCP_AUTH_TOKEN` so the bearer check is active.
 **Impact:** `create_customer` and `update_customer` accept name and address fields only. Contact info cannot be attached through the MCP server yet.
 **Workaround:** After creating a customer via MCP, add email/phone through the Shopmonkey web UI or direct API calls. Sub-resource tools are planned for a future release.
 
-### Report Ceiling — 1000 Records
+### Order report coverage
 
-**Status:** Design constraint
-**Reason:** Order-based reports (`report_revenue_summary`, `report_open_estimates`) page the order list to exhaustion rather than taking a single batch, because the range cannot be narrowed at the API (see *Date filters are silently ignored* below). A safety cap of 1000 records stops a very large shop from paging indefinitely.
-**Impact:** A shop with more than 1000 orders in total will produce a partial report.
-**How to tell:** These tools return `truncated: true` in their result when the cap was reached with records still remaining, alongside `scannedOrders`. A report without `truncated: true` covered the full list.
+The connector reads up to 101 pages of at most 100 orders per report. It advances by the actual number of rows received. A short page can reflect a provider limit. A complete scan requires an empty page or consistent final metadata with the matching count. Contradictions, repeated IDs and partial responses cause errors.
 
-⚠ **Superseded guidance.** Through v1.0.0 this section advised using tighter date ranges to stay under a 100-record limit. That advice does not work — narrowing the date range has no effect on what these endpoints return.
+Check both `scannedOrders` and `truncated` on `report_revenue_summary` and `report_open_estimates`. A truncated report contains observations only. Even a complete API scan cannot rule out concurrent edits or restricted visibility. For consequential decisions compare stable IDs and revisions with a native export.
+
+The revenue report groups by the invoice date and reads current applied amounts. An invoice can be partially paid. The report cannot establish cash received during the period. The estimate report includes active, explicitly unauthorized estimates and excludes archived or deleted records.
 
 ### Data Streaming / Enterprise APIs
 
@@ -112,7 +111,7 @@ returns plausible, wrong data, which is what makes them worth writing down.
 **Found by:** [Andy Kimberle](https://github.com/AndyKimberle/shopmonkey-mcp-server), in production
 **Workaround, as implemented:**
 - Appointments use `POST /appointment/search`, whose structured `where.startDate.gte/.lte` filter **is** applied server-side. `list_appointments` routes through it automatically when given a date, and `report_appointment_summary` always uses it.
-- Orders have no equivalent search endpoint, so `report_revenue_summary` and `report_open_estimates` page the full list and filter client-side via `isWithinDateRange`.
+- Both order reports validate and filter paged responses locally. Use explicit UTC offsets to define local reporting boundaries.
 
 ### List endpoints return unstable result sets
 
@@ -120,7 +119,7 @@ returns plausible, wrong data, which is what makes them worth writing down.
 **Applies to:** flat list endpoints generally; confirmed on `GET /appointment` and `GET /order`
 **Behaviour:** Identical requests seconds apart return different — sometimes non-overlapping — subsets of the same data. A record present in one response can be entirely absent from the next. There is no stable sort, so any single capped fetch samples an arbitrary window. On a shop with 2000+ orders this produced three different totals from three identical revenue queries.
 **Found by:** [Andy Kimberle](https://github.com/AndyKimberle/shopmonkey-mcp-server), in production
-**Workaround, as implemented:** `fetchAllRecords` pages to exhaustion rather than taking one batch, de-duplicates by `id` (the same record can appear on two pages), and prefers the documented `meta.hasMore` signal to decide when to stop.
+Filtered order queries scan first and then apply the requested page in ID order. Raw location-only reads retain provider page boundaries. Compare ID sets across two independent reads if the order list changes during a scan.
 
 ### Unknown body fields are accepted, ignored, and answered with 200
 
@@ -151,41 +150,23 @@ not been verified against a live account, and inventing field names is what
 caused this bug, so they have been left alone rather than guessed at. Treat
 writes through those three tools as unverified.
 
-### Filters that are accepted and ignored
+### Filters and nested services
 
-Reported against a live account by
-[audioedgeaz](https://github.com/AbbottDevelopments/shopmonkey-mcp-server/issues/1),
-alongside the date-filter behaviour above. **Not yet fixed** — both need a live
-account to fix safely, since the correct request shape is unknown:
+An ignored provider filter can return valid records for the wrong request, as [reported upstream](https://github.com/AbbottDevelopments/shopmonkey-mcp-server/issues/1).
 
-| Tool | Behaviour |
-|---|---|
-| `search_customers` | The `query` argument is ignored; returns arbitrary records in id order. Returning *something* rather than an error is worse than failing — a caller can conclude a customer does not exist and create a duplicate. |
-| `list_orders` | The `status` filter is ignored; asking for `Invoice` can return `Estimate` records. |
+- `search_customers` checks name tokens. Inspect the returned coverage and truncation before inferring that a person has no record.
+- `list_orders` rechecks each requested filter. Use an exact string for the order number. A workflow column, a document type and archive state describe different attributes. For an active board include all types and request `archived=false`. When the native ID is known, `get_order` avoids a full scan.
+- `list_services` reads the [nested collection](https://shopmonkey.dev/resources/order) once per call, validates all returned parents and children, sorts by ordinal and ID, then applies skip and limit. Recheck the order revision between pages. `list_labor` reads the same collection. A missing labor array means the response lacks evidence. An explicit empty array is valid.
 
-### Routes in use that the documentation does not list
+### Time clock coverage
 
-Two routes this server calls are not in the published documentation. Both are
-field-reported working; neither has been executed by the maintainers. They are
-listed here so that a future 404 has an obvious first suspect.
+`list_timeclock` uses [timesheet search](https://shopmonkey.dev/resources/timeclock). Technician or date queries scan up to 5,000 events over at most 100 pages and recheck the branch, technician and time window. Location-only reads preserve native offsets. Unfinished searches fail explicitly. A query outside the observed history cannot establish zero hours.
 
-| Route | Used by | Basis |
-|---|---|---|
-| `GET /order/:orderId/service/:serviceId/labor` | `list_labor` | Field-reported by [Zan Pope](https://github.com/ZanPope/shopmonkey-mcp-server) |
-| `PUT /label/:labelId/assign` | `assign_label` | Field-reported by [Andy Kimberle](https://github.com/AndyKimberle/shopmonkey-mcp-server) |
+Use inclusive start and exclusive end timestamps with offsets. Construct each local midnight separately across daylight saving changes. A date-only end includes the whole UTC day. An overlapping event retains its original boundaries. Clip it to the requested period before adding elapsed time. Open events remain provisional.
 
-The documented alternative for reading labor is to take the `labors` array off
-the service object returned by `GET /order/:orderId/service`, if the nested
-route ever stops working.
+### Other routes
 
-### Timeclock date filtering — unconfirmed
-
-**Status:** Unconfirmed
-`list_timeclock` still passes `startDate`/`endDate` as query params to
-`GET /timeclock`. Whether that endpoint honours them has not been tested, and
-the behaviour of the other list endpoints is not encouraging. Treat a
-date-filtered timeclock result as unverified until someone checks it against a
-live shop.
+The existing `assign_label` route has not been independently confirmed here. Read checks do not grant write access.
 
 ## API Conventions
 

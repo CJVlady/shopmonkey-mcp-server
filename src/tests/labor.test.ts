@@ -42,7 +42,8 @@ describe('list_labor', () => {
   afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; if (originalLocationId) process.env.SHOPMONKEY_LOCATION_ID = originalLocationId; });
 
   it('reads labor embedded on the nested order > service response', async () => {
-    setupMock(mockSuccess([{ id: 'svc-1', labors: [{ id: 'lab-1' }] }]));
+    const scope = { orderId: 'ord-1', companyId: 'shop', locationId: 'branch' };
+    setupMock(mockSuccess([{ ...scope, id: 'svc-1', labors: [{ ...scope, id: 'lab-1', serviceId: 'svc-1' }] }]));
     const result = await labor.handlers.list_labor({ orderId: 'ord-1', serviceId: 'svc-1' });
     assert.equal(capturedRequests[0].method, 'GET');
     assert.ok(capturedRequests[0].url.endsWith('/order/ord-1/service'));
@@ -51,16 +52,29 @@ describe('list_labor', () => {
   });
 
   it('never uses the flat /labor route (no such endpoint)', async () => {
-    setupMock(mockSuccess([{ id: 'svc-1', labors: [] }]));
+    setupMock(mockSuccess([{ id: 'svc-1', companyId: 'shop', locationId: 'branch', orderId: 'ord-1', labors: [] }]));
     await labor.handlers.list_labor({ orderId: 'ord-1', serviceId: 'svc-1' });
     const path = new URL(capturedRequests[0].url).pathname;
     assert.equal(path.endsWith('/order/ord-1/service'), true);
   });
 
   it('url-encodes ids in the path', async () => {
-    setupMock(mockSuccess([{ id: 'svc 1', labors: [] }]));
+    setupMock(mockSuccess([{ id: 'svc 1', companyId: 'shop', locationId: 'branch', orderId: 'ord/1', labors: [] }]));
     await labor.handlers.list_labor({ orderId: 'ord/1', serviceId: 'svc 1' });
     assert.ok(capturedRequests[0].url.includes('ord%2F1'));
+  });
+
+  it('distinguishes missing, conflicting and genuinely empty labor arrays', async () => {
+    const scope = { companyId: 'shop', locationId: 'branch', orderId: 'ord' };
+    const service = { ...scope, id: 'service' };
+    const args = { orderId: 'ord', serviceId: 'service' };
+    for (const value of [{}, { labors: null }, { labors: [{ ...scope, id: 'line', serviceId: 'other' }] },
+        { orderId: 'other', labors: [] }]) {
+      setupMock(mockSuccess([{ ...service, ...value }]));
+      assert.equal((await labor.handlers.list_labor(args)).isError, true);
+    }
+    setupMock(mockSuccess([{ ...service, labors: [] }]));
+    assert.deepEqual(JSON.parse((await labor.handlers.list_labor(args)).content[0].text), []);
   });
 
   it('errors without orderId', async () => {
@@ -134,29 +148,43 @@ describe('list_timeclock', () => {
     assert.ok(!result.isError);
   });
 
-  it('maps userId to technicianId in the search body', async () => {
-    setupMock(mockSuccess([]));
-    await labor.handlers.list_timeclock({ userId: 'user-1' });
-    assert.deepEqual(JSON.parse(capturedRequests[0].body!), { where: { technicianId: 'user-1' } });
+  const event = {
+    id: 'e1', companyId: 'c', locationId: 'loc-from-env', technicianId: 'user-1',
+    clockIn: '2026-05-02T00:00:00Z', clockOut: '2026-05-02T01:00:00Z', inProgress: false,
+  };
+  const firstPage = { where: {}, orderBy: { number: 'asc' }, limit: 100, skip: 0 };
+
+  it('maps userId to technicianId.in and rechecks the result', async () => {
+    setupMock([mockSuccess([{ ...event, id: 'e2', technicianId: 'other' }, event]), mockSuccess([])]);
+    const result = await labor.handlers.list_timeclock({ userId: 'user-1' });
+    assert.deepEqual(JSON.parse(capturedRequests[0].body!), { ...firstPage, where: { technicianId: { in: ['user-1'] } } });
+    assert.deepEqual(JSON.parse(result.content[0].text), [event]);
   });
 
-  it('passes date range as a clockIn filter', async () => {
-    setupMock(mockSuccess([]));
-    await labor.handlers.list_timeclock({ startDate: '2026-05-01T00:00:00Z', endDate: '2026-05-07T23:59:59Z' });
-    assert.deepEqual(JSON.parse(capturedRequests[0].body!), { where: { clockIn: { gte: '2026-05-01T00:00:00Z', lte: '2026-05-07T23:59:59Z' } } });
+  it('keeps overlapping events without relying on unsupported clockIn filters', async () => {
+    const overnight = { ...event, clockIn: '2026-04-30T23:00:00Z', clockOut: '2026-05-01T01:00:00Z' };
+    setupMock([mockSuccess([overnight, { ...event, id: 'e2' }]), mockSuccess([])]);
+    const result = await labor.handlers.list_timeclock({ startDate: '2026-05-01T00:00:00Z', endDate: '2026-05-02T00:00:00Z' });
+    assert.deepEqual(JSON.parse(capturedRequests[0].body!), firstPage);
+    assert.deepEqual(JSON.parse(result.content[0].text), [overnight]);
   });
 
-  it('passes limit and skip for pagination', async () => {
-    setupMock(mockSuccess([]));
-    await labor.handlers.list_timeclock({ limit: 50, skip: 0 });
-    assert.deepEqual(JSON.parse(capturedRequests[0].body!), { where: {}, limit: 50, skip: 0 });
+  it('passes limit and skip for an unfiltered page', async () => {
+    setupMock(mockSuccess([event]));
+    const result = await labor.handlers.list_timeclock({ limit: 50, skip: 7 });
+    assert.deepEqual(JSON.parse(capturedRequests[0].body!), { ...firstPage, limit: 50, skip: 7 });
+    assert.deepEqual(JSON.parse(result.content[0].text), [event]);
   });
 
-  it('injects SHOPMONKEY_LOCATION_ID env var when no locationId arg is provided', async () => {
+  it('uses locationIds for the default location and verifies each returned event', async () => {
     process.env.SHOPMONKEY_LOCATION_ID = 'loc-from-env';
-    setupMock(mockSuccess([]));
-    await labor.handlers.list_timeclock({});
-    assert.deepEqual(JSON.parse(capturedRequests[0].body!), { where: { locationId: 'loc-from-env' } });
+    setupMock(mockSuccess([{ ...event, id: 'e2', locationId: 'other' }, event]));
+    await assert.rejects(labor.handlers.list_timeclock({}), /unexpected branch/);
+    setupMock(mockSuccess([event]));
+    const result = await labor.handlers.list_timeclock({ skip: 15, limit: 10 });
+    assert.equal(capturedRequests.length, 1);
+    assert.deepEqual(JSON.parse(capturedRequests[0].body!), { ...firstPage, skip: 15, limit: 10, locationIds: ['loc-from-env'] });
+    assert.deepEqual(JSON.parse(result.content[0].text), [event]);
   });
 });
 

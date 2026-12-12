@@ -8,15 +8,17 @@
 // page the full order list and filter here, reporting `truncated` when the
 // safety cap is reached; the appointment report uses /appointment/search, whose
 // structured where filter does work server-side. See docs/LIMITATIONS.md.
+import { id, instant, requireEvidence } from './read-page.js';
+import { orderWindow } from './order-window.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { fetchAllRecords, shopmonkeyRequest, getDefaultLocationId, isWithinDateRange, toDateRangeBoundary } from '../client.js';
-import type { Order, Appointment } from '../types/shopmonkey.js';
+import { shopmonkeyRequest, getDefaultLocationId, toDateRangeBoundary } from '../client.js';
+import type { Appointment } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 
 export const definitions: Tool[] = [
   {
     name: 'report_revenue_summary',
-    description: 'Generate a revenue summary for orders INVOICED within a date range (filtered on invoicedDate, not order creation date). Aggregates by status and splits paid vs. unpaid revenue. Pages the full order list each call for a consistent total — check the returned `truncated` flag if the shop is very large.',
+    description: 'Summarize orders by invoicedDate and current status in integer cents. Uses current paid amounts including partial payments. Inclusive dates use UTC. Supply explicit offsets for local timestamps. Check truncated before using totals. This is an invoice cohort, not a cash receipts report.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -42,7 +44,7 @@ export const definitions: Tool[] = [
   },
   {
     name: 'report_open_estimates',
-    description: 'List all open (unauthorized) estimates, showing their age in days. Useful for follow-up on stale estimates. Pages the full estimate list each call; check the returned `truncated` flag if the shop is very large.',
+    description: 'List all open (unauthorized) estimates, showing their age in days. Useful for follow-up on stale estimates. Only active, explicitly unauthorized estimates qualify. Check scannedOrders and truncated before using the result.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -66,16 +68,21 @@ export const handlers: ToolHandlerMap = {
     if (!args.startDate) return { content: [{ type: 'text', text: 'Error: startDate is required' }], isError: true };
     if (!args.endDate) return { content: [{ type: 'text', text: 'Error: endDate is required' }], isError: true };
 
-    const params = getDefaultLocParam();
-    if (args.locationId !== undefined) params.locationId = String(args.locationId);
-    // Filtered on invoicedDate, not createdDate: "revenue invoiced in August"
-    // is not "orders created in August" — an order opened in July can be
-    // invoiced in August. Orders never invoiced have no invoicedDate and are
-    // correctly excluded from revenue.
-    const { records: allOrders, truncated } = await fetchAllRecords<Order>('/order', params);
-    const orders = allOrders.filter(o =>
-      isWithinDateRange(o.invoicedDate as string | undefined, String(args.startDate), String(args.endDate))
-    );
+    const start = instant(args.startDate, 'start');
+    // This report has always included the supplied final instant or the entire UTC day.
+    const end = instant(args.endDate, 'end') - (String(args.endDate).length === 10 ? 1 : 0);
+    requireEvidence(start <= end, 'reversed report dates');
+    const { rows: allOrders, scannedOrders, truncated } = await orderWindow({ locationId: args.locationId }, true);
+    const orders = allOrders.filter(o => {
+      requireEvidence(typeof o.deleted === 'boolean', 'unknown order lifecycle');
+      if (o.deleted || o.deletedDate) return false;
+      if (o.invoicedDate == null) {
+        requireEvidence(id(o.status) !== 'Invoice', 'missing invoice date');
+        return false;
+      }
+      const issued = instant(o.invoicedDate);
+      return issued >= start && issued <= end;
+    });
 
     // Null-prototype: the keys come from Shopmonkey's own status field, and a
     // value of __proto__ or constructor would otherwise reach Object.prototype.
@@ -84,15 +91,26 @@ export const handlers: ToolHandlerMap = {
     let paidCostCents = 0;
 
     for (const order of orders) {
-      const status = String(order.status ?? 'Unknown');
-      const cost = Number(order.totalCostCents ?? 0);
-
+      const status = id(order.status);
+      const cost = order.totalCostCents;
+      requireEvidence(typeof cost === 'number' && Number.isSafeInteger(cost), 'invalid invoice cents');
+      const received = order.paidCostCents;
+      const balance = order.remainingCostCents;
+      requireEvidence(balance == null || (typeof balance === 'number' && Number.isSafeInteger(balance)),
+        'invalid outstanding cents');
+      // A false paid flag alone cannot distinguish a partial payment from no payment.
+      const applied = received ?? (typeof balance === 'number' ? cost - balance : order.paid === true ? cost : undefined);
+      requireEvidence(typeof applied === 'number' && Number.isSafeInteger(applied), 'unknown paid amount');
+      requireEvidence(balance == null || applied + balance === cost, 'inconsistent invoice amounts');
       totalCostCents += cost;
-      if (order.paid) paidCostCents += cost;
+      paidCostCents += applied;
+      requireEvidence([totalCostCents, paidCostCents, totalCostCents - paidCostCents].every(Number.isSafeInteger),
+        'unsafe invoice totals');
 
       if (!breakdown[status]) breakdown[status] = { count: 0, totalCostCents: 0 };
       breakdown[status].count += 1;
       breakdown[status].totalCostCents += cost;
+      requireEvidence(Number.isSafeInteger(breakdown[status].totalCostCents), 'unsafe status subtotal');
     }
 
     const result = {
@@ -104,7 +122,7 @@ export const handlers: ToolHandlerMap = {
       },
       breakdown,
       count: orders.length,
-      scannedOrders: allOrders.length,
+      scannedOrders,
       truncated,
     };
 
@@ -157,15 +175,16 @@ export const handlers: ToolHandlerMap = {
   },
 
   async report_open_estimates(args) {
-    const params = getDefaultLocParam();
-    if (args.locationId !== undefined) params.locationId = String(args.locationId);
-    params.status = 'Estimate';
-
-    const { records: orders, truncated } = await fetchAllRecords<Order>('/order', params);
+    const { rows: orders, scannedOrders, truncated } = await orderWindow({
+      locationId: args.locationId, status: 'Estimate', archived: false,
+    }, true);
 
     const now = new Date();
     const openEstimates = orders
-      .filter(o => o.authorized === false)
+      .filter(o => {
+        requireEvidence(typeof o.authorized === 'boolean', 'unknown estimate authorization');
+        return o.authorized === false;
+      })
       .map(o => {
         const created = o.createdDate ? new Date(String(o.createdDate)) : null;
         const ageInDays = created ? Math.floor((now.getTime() - created.getTime()) / (1000 * 60 * 60 * 24)) : null;
@@ -181,6 +200,7 @@ export const handlers: ToolHandlerMap = {
       orders: openEstimates,
       count: openEstimates.length,
       oldestAgeInDays,
+      scannedOrders,
       truncated,
     };
 

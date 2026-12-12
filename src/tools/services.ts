@@ -1,22 +1,24 @@
 // list_customer_deferred_services is placed here (not customers.ts) because it surfaces
 // service-level data (recommended work not yet performed) and fits the services context.
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { shopmonkeyRequest, sanitizePathParam, getDefaultLocationId } from '../client.js';
-import type { Service, CannedService, CannedServiceFee, CannedServiceLabor, CannedServicePart, CannedServiceSubcontract, CannedServiceTire, DeferredService } from '../types/shopmonkey.js';
+import { shopmonkeyRequest, shopmonkeyRequestWithMeta, sanitizePathParam, getDefaultLocationId } from '../client.js';
+import type { Service, ResponseMeta, CannedService, CannedServiceFee, CannedServiceLabor, CannedServicePart, CannedServiceSubcontract, CannedServiceTire, DeferredService } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
+import { failedPage } from './read-page.js';
 import { pickFields } from '../types/tools.js';
 
 export const definitions: Tool[] = [
   // ── Existing tools ────────────────────────────────────────────────────────
   {
     name: 'list_services',
-    description: 'List the services on a work order. Shopmonkey nests services under their order — there is no flat service list — so orderId is required.',
+    description: 'List services for one order. Each call reads the current nested collection and applies skip and limit locally in ordinal and ID order. Recheck IDs if the order changes.',
     inputSchema: {
       type: 'object' as const,
+      additionalProperties: false,
       properties: {
         orderId: { type: 'string', description: 'The work order ID to list services for' },
-        limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
-        skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
+        limit: { type: 'integer', minimum: 1, description: 'Maximum number of results to return (default: 25)' },
+        skip: { type: 'integer', minimum: 0, description: 'Number of records to skip for pagination (default: 0)' },
       },
       required: ['orderId'],
     },
@@ -397,22 +399,96 @@ function applyDefaultLocation(params: Record<string, string>): void {
 
 const ADD_SERVICE_FIELDS = ['fromCannedServiceId', 'name', 'note', 'pricing'];
 
+// GET /order/:orderId/service documents an array with no paging parameters.
+// https://shopmonkey.dev/resources/order (Get Services). Passing skip/limit
+// upstream can return the same entire collection for every requested page.
+function fullServiceArray(meta: ResponseMeta | undefined, count: number): boolean {
+  if (meta === undefined) return true;
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return false;
+  if (failedPage(meta)) return false;
+  for (const key of ['hasMore', 'has_more']) {
+    if (key in meta && meta[key] !== false) return false;
+  }
+  for (const key of ['total', 'totalCount']) {
+    if (key in meta && meta[key] !== count) return false;
+  }
+  for (const key of ['skip', 'offset']) {
+    if (key in meta && meta[key] !== 0) return false;
+  }
+  if ('limit' in meta) {
+    const limit = meta.limit;
+    if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit <= 0 || limit < count) return false;
+    if (meta.total !== count && meta.totalCount !== count && meta.hasMore !== false && meta.has_more !== false) return false;
+  }
+  return !meta.nextCursor && !meta.nextPage && !meta.next;
+}
+
+function isIdentifier(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.trim() === value;
+}
+
+function validServiceLinks(rows: Service[], orderId: string): boolean {
+  const location = getDefaultLocationId() ?? rows[0]?.locationId;
+  const company = rows[0]?.companyId;
+  const seen = new Set<string>();
+  function validRow(row: Record<string, unknown>, kind: string): boolean {
+    if (!row || !isIdentifier(row.id) || !isIdentifier(location) || !isIdentifier(company)
+        || row.orderId !== orderId || row.locationId !== location || row.companyId !== company
+        || ('limitedView' in row && row.limitedView !== false)
+        || ('deleted' in row && row.deleted !== false) || row.deletedDate) return false;
+    const key = kind + ':' + row.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }
+  // Examine every row before slicing. A conflict outside a requested window
+  // also invalidates a later empty page. Omitted child fields stay omitted.
+  return rows.every(service => {
+    if (!validRow(service, 'service')) return false;
+    if (service.ordinal != null && !Number.isFinite(service.ordinal)) return false;
+    for (const kind of ['labors', 'parts', 'tires', 'fees', 'subcontracts']) {
+      if (!(kind in service)) continue;
+      const lines = service[kind];
+      if (!Array.isArray(lines) || lines.some(line => !validRow(line, kind) || line.serviceId !== service.id)) return false;
+    }
+    return true;
+  });
+}
+
+export async function readOrderServices(orderId: string): Promise<Service[] | undefined> {
+  if (!isIdentifier(orderId) || orderId === '.' || orderId === '..') return undefined;
+  const { data, meta } = await shopmonkeyRequestWithMeta<Service[]>('GET', `/order/${sanitizePathParam(orderId)}/service`);
+  return Array.isArray(data) && fullServiceArray(meta, data.length) && validServiceLinks(data, orderId)
+    ? data : undefined;
+}
+
+function byServicePosition(a: Service, b: Service): number {
+  const first = typeof a.ordinal === 'number' ? a.ordinal : Infinity;
+  const second = typeof b.ordinal === 'number' ? b.ordinal : Infinity;
+  if (first !== second) return first < second ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 export const handlers: ToolHandlerMap = {
   // ── Existing handlers ─────────────────────────────────────────────────────
   async list_services(args) {
-    if (!args.orderId) return { content: [{ type: 'text', text: 'Error: orderId is required' }], isError: true };
-
-    const params: Record<string, string> = {};
-    if (args.limit !== undefined) params.limit = String(args.limit);
-    if (args.skip !== undefined) params.skip = String(args.skip);
-
-    const data = await shopmonkeyRequest<Service[]>(
-      'GET',
-      `/order/${sanitizePathParam(String(args.orderId))}/service`,
-      undefined,
-      params
-    );
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    if (Object.keys(args).some(key => !['orderId', 'skip', 'limit'].includes(key))) {
+      return { content: [{ type: 'text', text: 'Error: list_services accepts only orderId, skip and limit' }], isError: true };
+    }
+    const { orderId, skip = 0, limit = 25 } = args;
+    if (!isIdentifier(orderId) || orderId === '.' || orderId === '..') {
+      return { content: [{ type: 'text', text: 'Error: orderId is required' }], isError: true };
+    }
+    if (typeof skip !== 'number' || !Number.isSafeInteger(skip) || skip < 0 ||
+        typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(skip + limit)) {
+      return { content: [{ type: 'text', text: 'Error: use integer skip >= 0 and limit >= 1' }], isError: true };
+    }
+    const data = await readOrderServices(orderId);
+    if (!data) {
+      return { content: [{ type: 'text', text: 'Error: incomplete or inconsistent service data. Verify order, location and service IDs in Shopmonkey.' }], isError: true };
+    }
+    const page = data.sort(byServicePosition).slice(skip, skip + limit);
+    return { content: [{ type: 'text', text: JSON.stringify(page, null, 2) }] };
   },
 
   async add_service_to_order(args) {
