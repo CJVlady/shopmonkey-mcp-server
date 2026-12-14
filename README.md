@@ -296,7 +296,7 @@ Deploy `dist/http.js` with the required OAuth variables and durable `OAUTH_STATE
 | `OAUTH_PASSWORD` | HTTP: Yes | — | Owner authorization password, at least 24 characters |
 | `OAUTH_STATE_PATH` | Production HTTP: Yes | — | SQLite path on persistent storage; `/data/oauth-state.sqlite` on Railway |
 | `MCP_AUTH_TOKEN` | No | — | Optional separate bearer credential for controlled diagnostics |
-| `MCP_ENABLE_WRITES` | No | `false` | Set to `true` only after separate write acceptance |
+| `MCP_ENABLE_WRITES` | No | `false` | Set to `true` only after separate write acceptance (NWM production: `true`, CJ's decision of 2026-12-14) |
 | `NODE_ENV` | Production HTTP: Yes | — | Must be `production` on Railway |
 | `PORT` | No | `3000` | HTTP transport listening port |
 

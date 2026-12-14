@@ -15,6 +15,7 @@ This change covers the `CJVlady/shopmonkey-mcp-server` repository and its existi
 - The live Railway URL remains private operational configuration and is not published to HAPI or the official MCP Registry.
 - OAuth remains mandatory for remote MCP requests. `MCP_AUTH_TOKEN` remains an optional separate credential for controlled diagnostics.
 - `MCP_ENABLE_WRITES=false` remains the production default. Write tools stay hidden and rejected.
+> Superseded on 2026-12-14: CJ decided production runs with `MCP_ENABLE_WRITES=true` (docs/STANDALONE-BRIDGE.md).
 - The service remains single-replica until its durable state layer is explicitly designed for shared multi-replica use.
 
 ## Durable OAuth state
