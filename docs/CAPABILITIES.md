@@ -7,7 +7,104 @@ This document maps every tool in the Shopmonkey MCP server to the use case it se
 Tools serve two primary integration patterns:
 
 - **Core MCP Integration**: AI agents (Claude, Cursor, etc.) read and write shop management data through structured tool calls.
-- **Webhook/Event Integration**: Webhooks trigger downstream automations (e.g., Make.com scenarios, CRM syncs) when Shopmonkey events fire.
+- **Webhook/Event Integration**: Webhooks trigger downstream automations (for example DexDMS sync or CRM updates) when Shopmonkey events fire.
+
+---
+
+## Full API coverage (4 tools)
+
+Every route in Shopmonkey's published API reference (390 routes across 46 resource pages, captured in
+`src/catalog/routes.generated.ts`) is reachable through these tools. Each request is checked against the
+documented path parameters, query parameters and top-level body fields before it is sent; Shopmonkey itself
+accepts unknown fields and silently ignores them. Deletions, payments, customer messages, appointments and
+webhook registrations need `confirm: true`. With `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from
+another company or location are withheld (see [LIMITATIONS.md](./LIMITATIONS.md#confirmation-and-scope-on-the-catalog-tools)). `src/tests/api-coverage.test.ts` calls every route through the MCP
+protocol and checks the exact method, path, query and body that reach the API.
+
+| Tool | Access | Use Case |
+|------|--------|----------|
+| `search_api_routes` | read | Find a route by words, resource, method or read/write |
+| `get_api_route` | read | Full contract of one route: path, query and body fields with types, required flags and allowed values |
+| `get_api_data` | read | Call any read route: every GET plus the POST search and lookup routes |
+| `execute_api_write` | write | Call any POST, PUT, PATCH or DELETE route; never retried when the outcome is uncertain |
+
+Routes are named `"<METHOD> <path>"`, for example `"POST /order/:orderId/service/:serviceId/labor"`.
+
+## Shop workflow tools (65 tools)
+
+Typed one-route tools for the daily work of a service writer, parts person and technicians. Each schema is
+built from the catalog and each call goes through the same validated executor. `SHOPMONKEY_TOOL_PROFILE=compact`
+hides them for clients with a small tool budget; the four tools above still reach every route.
+
+Path parameters are top-level arguments; body fields go inside `body`, query parameters inside `query`.
+
+| Tool | Shopmonkey route | Access |
+|------|------------------|--------|
+| `add_labor_to_service` | `POST /v3/order/:orderId/service/:serviceId/labor` | write |
+| `update_service_labor` | `PUT /v3/order/:orderId/service/:serviceId/labor/:id` | write |
+| `remove_service_labor` | `DELETE /v3/order/:orderId/service/:serviceId/labor/:id` | write |
+| `add_part_to_service` | `POST /v3/order/:orderId/service/:serviceId/part` | write |
+| `update_service_part` | `PUT /v3/order/:orderId/service/:serviceId/part/:id` | write |
+| `remove_service_part` | `DELETE /v3/order/:orderId/service/:serviceId/part/:id` | write |
+| `add_fee_to_service` | `POST /v3/order/:orderId/service/:serviceId/fee` | write |
+| `update_service_fee` | `PUT /v3/order/:orderId/service/:serviceId/fee/:id` | write |
+| `remove_service_fee` | `DELETE /v3/order/:orderId/service/:serviceId/fee/:id` | write |
+| `add_subcontract_to_service` | `POST /v3/order/:orderId/service/:serviceId/subcontract` | write |
+| `update_service_subcontract` | `PUT /v3/order/:orderId/service/:serviceId/subcontract/:id` | write |
+| `remove_service_subcontract` | `DELETE /v3/order/:orderId/service/:serviceId/subcontract/:id` | write |
+| `add_tire_to_service` | `POST /v3/order/:orderId/service/:serviceId/tire` | write |
+| `update_service_tire` | `PUT /v3/order/:orderId/service/:serviceId/tire/:id` | write |
+| `remove_service_tire` | `DELETE /v3/order/:orderId/service/:serviceId/tire/:id` | write |
+| `remove_service_from_order` | `DELETE /v3/order/:orderId/service/:id` | write |
+| `list_order_authorizations` | `GET /v3/order/:id/authorization` | read |
+| `create_order_authorization` | `POST /v3/order/:id/authorization` | write |
+| `update_order_authorization` | `PUT /v3/order/:id/authorization/:authorizationId` | write |
+| `calculate_order_pricing` | `POST /v3/order/:id/calculated_pricing` | write |
+| `move_order` | `PUT /v3/order/:id/move` | write |
+| `get_order_pdf` | `GET /v3/order/:id/pdf` | read |
+| `add_order_file` | `POST /v3/order/:id/file` | write |
+| `remove_order_file` | `DELETE /v3/order/:id/file/:fileId` | write |
+| `list_order_parts` | `GET /v3/order/:orderId/part` | read |
+| `get_order_parts_summary` | `GET /v3/order/:orderId/part/summary` | read |
+| `list_order_tires` | `GET /v3/order/:orderId/tire` | read |
+| `reserve_order_inventory` | `PUT /v3/order/:orderId/bulk_reserve` | write |
+| `list_customer_orders` | `GET /v3/customer/:id/order` | read |
+| `list_vehicle_orders` | `GET /v3/vehicle/:id/order` | read |
+| `list_workflow_orders` | `GET /v3/workflow/list/:statusId` | read |
+| `create_inspection` | `POST /v3/inspection` | write |
+| `update_inspection` | `PUT /v3/inspection/:id` | write |
+| `delete_inspection` | `DELETE /v3/inspection/:id` | write |
+| `add_inspection_item` | `POST /v3/inspection/:id/item` | write |
+| `update_inspection_item` | `PUT /v3/inspection/:id/item/:itemId` | write |
+| `remove_inspection_item` | `DELETE /v3/inspection/:id/item/:itemId` | write |
+| `add_inspection_item_file` | `POST /v3/inspection/:id/item/:itemId/file` | write |
+| `add_inspection_status_detail` | `POST /v3/inspection/item/:itemId/status_detail` | write |
+| `update_inspection_status_detail` | `PUT /v3/inspection/item/:itemId/status_detail/:statusDetailId` | write |
+| `clock_in` | `POST /v3/timesheet/clock_in` | write |
+| `clock_out` | `PUT /v3/timesheet/:id/clock_out` | write |
+| `update_timesheet_note` | `PUT /v3/timesheet/:id/note` | write |
+| `get_timesheet` | `GET /v3/timesheet/:id` | read |
+| `list_time_tracking_users` | `GET /v3/timesheet/user/detail` | read |
+| `search_inventory_parts` | `POST /v3/inventory_part/search` | read |
+| `create_inventory_part` | `POST /v3/inventory_part` | write |
+| `update_inventory_part` | `PUT /v3/inventory_part/:id` | write |
+| `get_part_availability` | `GET /v3/inventory_part/:sku/availability` | read |
+| `search_compatible_parts` | `POST /v3/part/compatible_options` | read |
+| `search_purchase_orders` | `POST /v3/purchase_order/search` | read |
+| `get_purchase_order_activity` | `GET /v3/purchase_order/:id/activity` | read |
+| `search_part_returns` | `POST /v3/part_return/search` | read |
+| `add_customer_email` | `POST /v3/customer/:id/email` | write |
+| `update_customer_email` | `PUT /v3/customer/:id/email/:emailId` | write |
+| `remove_customer_email` | `DELETE /v3/customer/:id/email/:emailId` | write |
+| `update_customer_phone` | `PUT /v3/customer/:id/phone_number/:phoneNumberId` | write |
+| `remove_customer_phone` | `DELETE /v3/customer/:id/phone_number/:phoneNumberId` | write |
+| `list_vehicle_mileage` | `GET /v3/vehicle/:parentId/mileage` | read |
+| `record_vehicle_mileage` | `POST /v3/vehicle/:id/mileage` | write |
+| `list_messages` | `GET /v3/message` | read |
+| `get_message` | `GET /v3/message/:id` | read |
+| `send_message` | `POST /v3/message` | write |
+| `record_refund` | `POST /v3/integration/payment/manual/refund` | write |
+| `delete_payment` | `DELETE /v3/integration/payment/manual/:id` | write |
 
 ---
 
@@ -20,6 +117,7 @@ Tools serve two primary integration patterns:
 | `create_order` | Create a new work order | Core MCP — open new jobs via chat |
 | `update_order` | Update work order fields (status, assignment, notes) | Core MCP — advance jobs through workflow |
 | `add_service_to_order` | Add a service or canned-service template to an order | Core MCP — prepare scoped work on an existing order |
+| `update_service` | Update a service on an order (name, notes, ordinal, authorization fields) | Core MCP — adjust scoped work |
 
 API reference: [Order resources](https://shopmonkey.dev/resources/order)
 
@@ -36,7 +134,7 @@ API reference: [Order resources](https://shopmonkey.dev/resources/order)
 
 API reference: [Customer resources](https://shopmonkey.dev/resources/customer)
 
-> **Note:** Email and phone are sub-resources in Shopmonkey. After creating a customer, use `POST /v3/customer/:id/email` and `POST /v3/customer/:id/phone_number` to attach contact info. Sub-resource tools are planned for a future release.
+> **Note:** Email and phone are sub-resources in Shopmonkey. Use `add_customer_email`, `update_customer_email`, `remove_customer_email`, `update_customer_phone` and `remove_customer_phone`. The reference documents no route that adds a new phone number.
 
 ### Vehicles (7 tools)
 
@@ -56,10 +154,10 @@ API reference: [Vehicle resources](https://shopmonkey.dev/resources/vehicle)
 
 | Tool | Description | Use Case |
 |------|-------------|----------|
-| `list_inventory_parts` | List parts inventory | Core MCP — check stock levels |
+| `list_inventory_parts` | List parts inventory (documented `POST /inventory_part/search`) | Core MCP — check stock levels |
 | `get_inventory_part` | Get single part details | Core MCP — part pricing and availability |
 | `list_inventory_tires` | List tire inventory | Core MCP — tire stock check |
-| `search_parts` | Search parts catalog by query | Core MCP — find parts for estimates |
+| `search_parts` | Search parts catalog by query (pages `POST /inventory_part/search`) | Core MCP — find parts for estimates |
 
 ### Appointments (4 tools)
 
@@ -78,7 +176,7 @@ API reference: [Appointment resources](https://shopmonkey.dev/resources/appointm
 |------|-------------|----------|
 | `list_payments` | List payments for an order | Core MCP — payment history |
 | `get_payment` | Get payment details | Core MCP — payment verification |
-| `create_payment` | Record a payment (`amountCents` — integer cents, e.g., $150.50 = `15050`) | Core MCP — record payments via chat |
+| `create_payment` | Record a manual payment through `POST /integration/payment/manual/charge` (`amountCents` — integer cents, e.g., $150.50 = `15050`; `paymentType` such as `Cash`, `Card`, `Check`, `Reconditioning`; requires `confirm: true`) | Core MCP — record payments via chat |
 
 > **Important:** All money values use integer cents with `*Cents` field naming. Never send decimal dollar amounts.
 
@@ -127,7 +225,7 @@ API reference: [Canned Service resources](https://shopmonkey.dev/resources/canne
 
 | Tool | Description | Use Case |
 |------|-------------|----------|
-| `list_webhooks` | List all registered webhooks | Webhook — audit existing integrations |
+| `list_webhooks` | List all registered webhooks (`GET /webhook` is not in the published reference) | Webhook — audit existing integrations |
 | `get_webhook` | Get webhook details (URL, triggers, status) | Webhook — inspect webhook config |
 | `create_webhook` | Register a new webhook endpoint with trigger types | **Webhook** — wire up downstream automations |
 | `update_webhook` | Update a webhook (URL, triggers, enabled state) | Webhook — maintain integrations |
@@ -166,7 +264,32 @@ API reference: [Label resources](https://shopmonkey.dev/resources/label)
 | Tool | Description | Use Case |
 |------|-------------|----------|
 | `list_workflow_statuses` | Get pipeline/workflow stages | Core MCP — understand shop workflow |
-| `list_locations` | List shop locations | Core MCP — multi-location support |
+| `list_locations` | List shop locations (`GET /location` is not in the published reference) | Core MCP — multi-location support |
+
+## Scoped reads (17 tools)
+
+Read-only tools that require `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` and reject any record from
+another company or location. List results report page coverage, not a full enumeration.
+
+| Tool | Shopmonkey route |
+|------|------------------|
+| `list_inspections` | `GET /v3/inspection` (optional `orderId`) |
+| `get_inspection` | `GET /v3/inspection/:id` |
+| `list_inspection_items` | `GET /v3/inspection/item` (requires `inspectionId`) |
+| `get_inspection_item` | `GET /v3/inspection/item/:id` |
+| `list_inspection_quicknotes` | `GET /v3/inspection/item/quicknote` |
+| `list_inspection_templates` | `GET /v3/inspection_template` |
+| `get_inspection_template` | `GET /v3/inspection_template/:id` |
+| `list_purchase_orders` | `GET /v3/purchase_order` (optional `orderId`) |
+| `get_purchase_order` | `GET /v3/purchase_order/:id` |
+| `list_roles` | `GET /v3/role` (company scope only) |
+| `get_role` | `GET /v3/role/:id` (company scope only) |
+| `list_labor_rates` | `GET /v3/labor_rate` |
+| `get_labor_rate` | `GET /v3/labor_rate/:id` |
+| `list_vendors` | `GET /v3/vendor` |
+| `get_vendor` | `GET /v3/vendor/:id` |
+| `list_inventory_categories` | `GET /v3/inventory_category` |
+| `get_inventory_category` | `GET /v3/inventory_category/:id` |
 
 ---
 
@@ -186,4 +309,7 @@ API reference: [Label resources](https://shopmonkey.dev/resources/label)
 | Reports | 3 | Core MCP |
 | Labels | 3 | Core MCP |
 | Workflow & Locations | 2 | Core MCP |
-| **Total** | **69** | |
+| Scoped reads (company + location checked) | 17 | Core MCP |
+| Full API coverage | 4 | Core MCP — every documented route |
+| Shop workflow tools | 65 | Core MCP |
+| **Total** | **156** | |

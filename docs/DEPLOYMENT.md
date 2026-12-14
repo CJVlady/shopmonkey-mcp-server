@@ -42,7 +42,8 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `OAUTH_STATE_PATH` | Required; `/data/oauth-state.sqlite` |
 | `NODE_ENV` | Required; `production` |
 | `MCP_ENABLE_WRITES` | Required for this rollout; `false` |
-| `SHOPMONKEY_LOCATION_ID` | Optional location scope |
+| `SHOPMONKEY_COMPANY_ID` | Required for production; with the location ID, scopes every catalog read |
+| `SHOPMONKEY_LOCATION_ID` | Required for production; default location for legacy tools and scope check for catalog tools |
 | `MCP_AUTH_TOKEN` | Optional independent CLI/diagnostic credential |
 
 Do not print secret values while verifying configuration.
@@ -61,7 +62,7 @@ curl --silent --show-error --dump-header - --output /dev/null \
 
 Expected results are `{"status":"ok"}`, `{"status":"ready"}`, and HTTP 401 with a `WWW-Authenticate` protected-resource pointer.
 
-Complete the OAuth flow in each approved client. With writes disabled, `tools/list` exposes 34 read-only tools and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
+Complete the OAuth flow in each approved client. With writes disabled, `tools/list` exposes 56 read-only tools (73 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
 
 ## Controlled restart test
 

@@ -2,7 +2,11 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { shopmonkeyRequest, getDefaultLocationId } from '../client.js';
 import type { Payment } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
-import { pickFields } from '../types/tools.js';
+import { findRoute } from '../catalog/index.js';
+
+/** Payment types as published for manual refunds; the charge route takes the same values. */
+const PAYMENT_TYPES = findRoute({ routeId: 'POST /integration/payment/manual/refund' })
+  ?.body?.fields.find(f => f.name === 'paymentType')?.enum?.map(String) ?? ['Cash', 'Check', 'Card', 'ACH', 'Other'];
 
 export const definitions: Tool[] = [
   {
@@ -25,21 +29,30 @@ export const definitions: Tool[] = [
   },
   {
     name: 'create_payment',
-    description: 'Record a new payment in Shopmonkey.',
+    description:
+      'Record a manual payment (cash, check, card taken outside Shopmonkey, ACH, financing...) against a work order ' +
+      'through the documented POST /integration/payment/manual/charge.',
     inputSchema: {
       type: 'object' as const,
       properties: {
         orderId: { type: 'string', description: 'Work order ID to apply the payment to' },
         amountCents: { type: 'number', description: 'Payment amount in integer cents. Example: $150.50 = 15050. NEVER send a decimal value.' },
-        method: { type: 'string', description: 'Payment method (e.g., cash, credit_card, check)' },
-        notes: { type: 'string', description: 'Additional notes about the payment' },
+        paymentType: { type: 'string', enum: [...PAYMENT_TYPES], description: 'Shopmonkey payment type (default Other)' },
+        method: { type: 'string', description: 'Legacy alias of paymentType: cash, check, card/credit_card, ach, other' },
+        recordedDate: { type: 'string', description: 'When the payment was taken, ISO 8601 (default: now)' },
+        note: { type: 'string', description: 'Note stored on the payment' },
+        notes: { type: 'string', description: 'Legacy alias of note' },
+        confirm: { type: 'boolean', description: 'Must be true: recording money needs the owner\'s approval' },
       },
-      required: ['orderId', 'amountCents'],
+      required: ['orderId', 'amountCents', 'confirm'],
     },
   },
 ];
 
-const CREATE_FIELDS = ['orderId', 'amountCents', 'method', 'notes'];
+const LEGACY_METHODS: Record<string, string> = {
+  cash: 'Cash', check: 'Check', cheque: 'Check', card: 'Card', credit_card: 'Card', debit_card: 'Card',
+  ach: 'ACH', other: 'Other', zelle: 'Zelle', venmo: 'Venmo', paypal: 'PayPal', financing: 'Financing',
+};
 
 function applyDefaultLocation(where: Record<string, unknown>): void {
   if (!where.locationId) {
@@ -79,8 +92,25 @@ export const handlers: ToolHandlerMap = {
     if (!Number.isInteger(Number(args.amountCents)) || Number(args.amountCents) <= 0) {
       return { content: [{ type: 'text', text: 'Error: amountCents must be a positive integer (cents, not dollars). Example: $150.50 = 15050' }], isError: true };
     }
-    const body = pickFields(args, CREATE_FIELDS);
-    const data = await shopmonkeyRequest<Payment>('POST', '/payment', body);
+    if (args.confirm !== true) {
+      return { content: [{ type: 'text', text: 'Error: recording a payment moves money. Confirm with the owner, then repeat the call with confirm: true.' }], isError: true };
+    }
+    const legacy = args.method === undefined ? undefined : LEGACY_METHODS[String(args.method).trim().toLowerCase()];
+    if (args.method !== undefined && !legacy && args.paymentType === undefined) {
+      return { content: [{ type: 'text', text: `Error: unknown method "${String(args.method)}"; use paymentType (${PAYMENT_TYPES.join(', ')})` }], isError: true };
+    }
+    const paymentType = args.paymentType !== undefined ? String(args.paymentType) : legacy ?? 'Other';
+    if (!PAYMENT_TYPES.includes(paymentType)) {
+      return { content: [{ type: 'text', text: `Error: paymentType must be one of: ${PAYMENT_TYPES.join(', ')}` }], isError: true };
+    }
+    const recordedDate = args.recordedDate !== undefined ? String(args.recordedDate) : new Date().toISOString();
+    if (Number.isNaN(Date.parse(recordedDate))) {
+      return { content: [{ type: 'text', text: 'Error: recordedDate must be an ISO 8601 date-time' }], isError: true };
+    }
+    const body: Record<string, unknown> = { orderId: String(args.orderId), amountCents: Number(args.amountCents), paymentType, recordedDate };
+    const note = args.note ?? args.notes;
+    if (note !== undefined) body.note = String(note);
+    const data = await shopmonkeyRequest<Payment>('POST', '/integration/payment/manual/charge', body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
 };

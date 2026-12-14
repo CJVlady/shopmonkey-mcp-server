@@ -1,12 +1,12 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { shopmonkeyRequest, fetchAllRecords, sanitizePathParam, getDefaultLocationId } from '../client.js';
+import { shopmonkeyRequest, fetchAllRecordsPost, sanitizePathParam, getDefaultLocationId } from '../client.js';
 import type { InventoryPart, InventoryTire } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 
 export const definitions: Tool[] = [
   {
     name: 'list_inventory_parts',
-    description: 'List parts from Shopmonkey inventory. Supports pagination.',
+    description: 'List parts from Shopmonkey inventory (documented POST /inventory_part/search). Supports pagination.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -48,22 +48,16 @@ export const definitions: Tool[] = [
   },
 ];
 
-function applyDefaultLocation(params: Record<string, string>): void {
-  if (!params.locationId) {
-    const defaultId = getDefaultLocationId();
-    if (defaultId) params.locationId = defaultId;
-  }
-}
 
 export const handlers: ToolHandlerMap = {
   async list_inventory_parts(args) {
-    const params: Record<string, string> = {};
-    if (args.locationId !== undefined) params.locationId = String(args.locationId);
-    if (args.limit !== undefined) params.limit = String(args.limit);
-    if (args.skip !== undefined) params.skip = String(args.skip);
-    applyDefaultLocation(params);
+    const locationId = args.locationId !== undefined ? String(args.locationId) : getDefaultLocationId();
+    const body: Record<string, unknown> = {};
+    if (args.limit !== undefined) body.limit = Number(args.limit);
+    if (args.skip !== undefined) body.skip = Number(args.skip);
+    if (locationId) body.where = { locationId };
 
-    const data = await shopmonkeyRequest<InventoryPart[]>('GET', '/inventory_part', undefined, params);
+    const data = await shopmonkeyRequest<InventoryPart[]>('POST', '/inventory_part/search', body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
 
@@ -90,7 +84,10 @@ export const handlers: ToolHandlerMap = {
     const tokens = query.match(/[a-z0-9.+-]{2,}/g) ?? [];
     const limit = typeof args.limit === 'number' ? args.limit : 25;
     const skip = typeof args.skip === 'number' ? args.skip : 0;
-    const { records } = await fetchAllRecords<InventoryPart>('/inventory_part', undefined, { maxRecords: 1000 });
+    const locationId = getDefaultLocationId();
+    const { records } = await fetchAllRecordsPost<InventoryPart>(
+      '/inventory_part/search', locationId ? { where: { locationId } } : undefined, { maxRecords: 1000 },
+    );
     const matches = records.filter((part) => {
       const record = part as unknown as Record<string, unknown>;
       const haystack = [record.name, record.number, record.partNumber, record.sku, record.note, record.description]

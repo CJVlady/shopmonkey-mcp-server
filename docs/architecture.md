@@ -28,11 +28,15 @@ flowchart TB
 
     subgraph Core
         SRV["server.ts<br/>createServer()"]
-        REG["Tool Registry<br/>70 source tools, collision-detected"]
+        REG["Tool Registry<br/>156 tools (70 legacy + 17 scoped + 4 catalog + 65 workflow), collision-detected"]
         CLIENT["client.ts<br/>HTTP client + resilience"]
     end
 
-    subgraph Tool Modules ["11 Tool Modules (src/tools/)"]
+    subgraph Tool Modules ["15 Tool Modules (src/tools/)"]
+        APIX["api — catalog tools (every route)"]
+        RTE["route-tools — 65 workflow tools"]
+        SCP[scoped-api]
+        LBL[labels]
         ORD[orders]
         CUST[customers]
         VEH[vehicles]
@@ -153,6 +157,10 @@ shopmonkey-mcp-server/
 │   ├── http.ts               # HTTP entry point (auth, health, shutdown)
 │   ├── server.ts             # Shared server factory (createServer)
 │   ├── client.ts             # Shopmonkey API HTTP client
+│   ├── catalog/
+│   │   ├── routes.generated.ts  # 390 documented routes (generated from shopmonkey.dev)
+│   │   ├── index.ts          # Route lookup, access class, request validation, confirmation rules
+│   │   └── types.ts
 │   ├── types/
 │   │   ├── shopmonkey.ts     # API response types + entity interfaces
 │   │   └── tools.ts          # Tool handler types + pickFields utility
@@ -164,11 +172,16 @@ shopmonkey-mcp-server/
 │   │   ├── appointments.ts   # 4 tools
 │   │   ├── payments.ts       # 3 tools
 │   │   ├── labor.ts          # 4 tools
-│   │   ├── services.ts       # 22 tools
+│   │   ├── services.ts       # 23 tools (line-item schemas from the catalog)
 │   │   ├── workflow.ts       # 2 tools
 │   │   ├── webhooks.ts       # 5 tools
-│   │   └── reports.ts        # 3 tools
+│   │   ├── reports.ts        # 3 tools
+│   │   ├── labels.ts         # 3 tools
+│   │   ├── scoped-api.ts     # 17 scoped read tools
+│   │   ├── api.ts            # 4 catalog tools: every documented route
+│   │   └── route-tools.ts    # 65 workflow tools built from the catalog
 │   └── tests/
+│       ├── api-coverage.test.ts  # every catalog route through MCP
 │       ├── mock-api.test.ts
 │       ├── tools.test.ts
 │       ├── error-paths.test.ts
@@ -180,7 +193,9 @@ shopmonkey-mcp-server/
 │       └── client.test.ts
 ├── docs/                     # Client & community documentation
 ├── dist/                     # Compiled JavaScript (gitignored)
+├── scripts/                  # generate-api-catalog.mjs, live-smoke.mjs
 ├── .github/workflows/ci.yml  # Build + test on push/PR
+├── .github/workflows/api-drift.yml  # Weekly check against shopmonkey.dev
 ├── package.json
 ├── tsconfig.json
 └── README.md

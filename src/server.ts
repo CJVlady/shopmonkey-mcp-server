@@ -5,6 +5,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
+  type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolHandlerMap } from './types/tools.js';
 
@@ -20,6 +21,9 @@ import * as workflow from './tools/workflow.js';
 import * as webhooks from './tools/webhooks.js';
 import * as reports from './tools/reports.js';
 import * as labels from './tools/labels.js';
+import * as scopedApi from './tools/scoped-api.js';
+import * as api from './tools/api.js';
+import * as routeTools from './tools/route-tools.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -38,11 +42,48 @@ const toolModules = [
   webhooks,
   reports,
   labels,
+  scopedApi,
+  api,
+  routeTools,
 ];
 
-const allDefinitions = toolModules.flatMap(m => m.definitions);
+// Legacy tools that delete data, can notify a customer or send shop events to an outside URL need confirm: true, like the
+// catalog tools do (see needsConfirmation in src/catalog/index.ts).
+const LEGACY_CONFIRM = new Set([
+  'create_webhook', 'update_webhook', 'delete_webhook', 'delete_canned_service',
+  'create_appointment', 'update_appointment',
+  'remove_canned_service_fee', 'remove_canned_service_labor', 'remove_canned_service_part',
+  'remove_canned_service_subcontract', 'remove_canned_service_tire',
+]);
+const withConfirm = (tool: Tool): Tool => {
+  if (!LEGACY_CONFIRM.has(tool.name)) return tool;
+  const schema = tool.inputSchema;
+  return {
+    ...tool,
+    inputSchema: {
+      ...schema,
+      properties: {
+        ...(schema.properties ?? {}),
+        confirm: { type: 'boolean', description: 'Must be true: this deletes data, can notify a customer or sends shop events outside. Ask the owner first.' },
+      },
+      required: [...(schema.required ?? []), 'confirm'],
+    },
+  };
+};
+
+const allDefinitions = toolModules.flatMap(m => m.definitions).map(withConfirm);
 const isRead = (name: string): boolean => /^(get_|list_|search_|report_)/.test(name);
 const writesEnabled = (): boolean => process.env.MCP_ENABLE_WRITES === 'true';
+const scopedNames = new Set(scopedApi.definitions.map(t => t.name));
+const scopeConfigured = (): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(process.env.SHOPMONKEY_COMPANY_ID ?? '') && /^[A-Za-z0-9_-]{1,128}$/.test(process.env.SHOPMONKEY_LOCATION_ID ?? '');
+// SHOPMONKEY_TOOL_PROFILE=compact drops the named per-route tools for clients with a small tool budget;
+// every route stays reachable through get_api_data / execute_api_write.
+const routeToolNames = new Set(routeTools.definitions.map(t => t.name));
+const compactProfile = (): boolean => process.env.SHOPMONKEY_TOOL_PROFILE === 'compact';
+const toolAvailable = (name: string): boolean =>
+  (!scopedNames.has(name) || scopeConfigured())
+  && (!routeToolNames.has(name) || !compactProfile())
+  && (writesEnabled() || isRead(name));
 
 const allHandlers: ToolHandlerMap = {};
 for (const mod of toolModules) {
@@ -61,7 +102,7 @@ export function createServer(): Server {
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: allDefinitions.filter(t => writesEnabled() || isRead(t.name)).map(t => ({
+    tools: allDefinitions.filter(t => toolAvailable(t.name)).map(t => ({
       ...t, annotations: { readOnlyHint: isRead(t.name), destructiveHint: !isRead(t.name), openWorldHint: true },
     })),
   }));
@@ -70,15 +111,26 @@ export function createServer(): Server {
     const { name, arguments: args } = request.params;
     const handler = allHandlers[name];
 
-    if (!handler || (!writesEnabled() && !isRead(name))) {
+    if (!handler || !toolAvailable(name)) {
       return {
         content: [{ type: 'text', text: `Unknown tool: ${name}` }],
         isError: true,
       };
     }
 
+    const input = (args ?? {}) as Record<string, unknown>;
+    if (LEGACY_CONFIRM.has(name)) {
+      if (input.confirm !== true) {
+        return {
+          content: [{ type: 'text', text: `Error: ${name} deletes data, can notify a customer or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.` }],
+          isError: true,
+        };
+      }
+      delete input.confirm;
+    }
+
     try {
-      return await handler((args ?? {}) as Record<string, unknown>);
+      return await handler(input);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {

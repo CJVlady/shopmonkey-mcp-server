@@ -21,7 +21,12 @@ Mount one persistent Railway volume at `/data`, then set:
 NODE_ENV=production
 OAUTH_STATE_PATH=/data/oauth-state.sqlite
 MCP_ENABLE_WRITES=false
+SHOPMONKEY_COMPANY_ID=<native company id>
+SHOPMONKEY_LOCATION_ID=<native location id>
 ```
+
+The two scope IDs are not secrets. Set them before production use: without them `get_api_data` reads every
+company, location and account setting the key can see. The server does not refuse to start without them yet.
 
 Also set `EXTERNAL_URL`, `OAUTH_SIGNING_SECRET`, `OAUTH_PASSWORD`, and `SHOPMONKEY_API_KEY` directly in the approved secret store. Never place their values in GitHub, chat, Drive, Linear, logs or test fixtures. `MCP_AUTH_TOKEN` is optional and must be independent from every other credential.
 
@@ -36,7 +41,9 @@ Also set `EXTERNAL_URL`, `OAUTH_SIGNING_SECRET`, `OAUTH_PASSWORD`, and `SHOPMONK
 
 ## Safety boundary
 
-The source contains 70 tools. With `MCP_ENABLE_WRITES=false`, the remote server exposes 34 read-only tools and rejects hidden write calls. Search tools may use HTTP POST against Shopmonkey search endpoints without mutating provider records.
+The server has 156 tools: 70 legacy, 17 scoped reads, 4 catalog tools that reach every documented route, and 65 workflow tools built from the catalog (`SHOPMONKEY_TOOL_PROFILE=compact` hides the 65). With `MCP_ENABLE_WRITES=false`, the remote server exposes 56 read-only tools by default, or 73 when both `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` are configured with verified scope. Hidden write calls are rejected. With that scope configured, catalog and workflow reads drop rows from another company or location (`scope.withheldRows`) and refuse a single foreign record; writes are not stopped by scope, they report a `scopeWarning` after the fact. With writes enabled, deletions, payments and refunds, payment settings, statements, customer messages, appointments and webhook registrations need `confirm: true` in every tool family; `confirm` is set by the calling model and is not proof of the owner's approval (see LIMITATIONS.md). The new read and write tools require live acceptance of their exact fields, pagination and permissions before production use. Mutations never retry automatically after uncertain network or retryable HTTP errors; reconcile the native object first. Search tools may use HTTP POST against Shopmonkey search endpoints without mutating provider records; retry safety is decided by the documented route a request matches.
+
+Run the read-only live check inside the deployed service with `railway ssh` (the container already has the key, `dist/` and `scripts/`), then `node scripts/live-smoke.mjs`. Not `railway run` or `railway shell`: those copy the key into a process on your own machine. Never copy the key into GitHub to run it.
 
 ## Client acceptance
 

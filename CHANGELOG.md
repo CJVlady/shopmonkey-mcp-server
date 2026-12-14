@@ -18,6 +18,50 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.0.0] — 2026-12-14
+
+Full coverage of the published Shopmonkey API.
+
+### Breaking
+
+- `create_payment` requires `confirm: true`. It called `POST /payment`, which is not a documented route, so no
+  existing call recorded a payment.
+- `create_appointment`, `update_appointment`, `create_webhook`, `update_webhook`, `delete_webhook`,
+  `delete_canned_service` and `remove_canned_service_*` require `confirm: true`: they can notify a customer,
+  delete data or send shop events to an outside URL.
+- `add_/update_canned_service_*` refuse fields their documented route does not have, instead of dropping them.
+  Fee, subcontract and tire take the documented fields (`amountCents`, `feeType`, `percent`, ...); the unit price
+  fields they accepted before were ignored by Shopmonkey and never set anything. `add_canned_service_fee`,
+  `_subcontract` and `_tire` require `name`, as the reference does.
+
+### Added
+
+- Route catalog generated from shopmonkey.dev (`scripts/generate-api-catalog.mjs`): all 390 documented routes
+  across 46 resource pages, with path, query and body field contracts.
+- `search_api_routes`, `get_api_route`, `get_api_data` and `execute_api_write`: any documented route can be
+  read or written. Path, query and top-level body fields are checked against the documented contract before
+  they are sent. Deletions, payments, customer messages, appointment creates and changes, and webhook
+  registrations need `confirm: true`. With a configured company or location scope, reads withhold records (and records with
+  embedded lines) from another company or location, and writes report them.
+- 65 typed shop workflow tools built from the catalog: service line items (labor, parts, fees, subcontracts,
+  tires), approvals, pricing, board moves, order PDFs and files, inspections, time clock, inventory parts,
+  purchase orders, part returns, customer email and phone, mileage, messages, refunds.
+- `SHOPMONKEY_TOOL_PROFILE=compact` for clients with a small tool budget.
+- Coverage test that calls every catalog route through the MCP protocol; a test that fails when a hand-written
+  tool calls an undocumented route; weekly docs drift workflow; read-only live check script (`npm run smoke:live`),
+  run where the key is already injected, never through GitHub.
+- Binary answers (order and purchase-order PDFs) come back as base64.
+
+### Fixed
+
+- `create_payment` now records through the documented `POST /integration/payment/manual/charge` with a
+  `paymentType`; `method` and `notes` remain as aliases. `POST /payment` is not a documented route. It now
+  requires `confirm: true`.
+- `delete_canned_service` uses the documented soft delete `PATCH /canned_service/:id/delete`.
+- `list_inventory_parts` and `search_parts` use the documented `POST /inventory_part/search`.
+- Read-only POST routes (searches and lookups) are retried like GETs; writes never are. Retry safety is decided
+  by the documented route a request matches, not by how its path ends.
+
 ## [2.0.0] — 2026-09-16
 
 Private-production hardening for the Northwest Motors standalone bridge.

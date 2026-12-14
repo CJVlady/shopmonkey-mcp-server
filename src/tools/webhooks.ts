@@ -1,6 +1,5 @@
-// This module enables Section 2 of the client brief: registering Make.com endpoints for
-// GoHighLevel 2-way sync via Shopmonkey webhooks. Expose this module to let Claude manage
-// webhook registrations through natural language.
+// Webhook registrations: create, read, update and delete are documented routes;
+// listing (GET /webhook) is not in the published reference.
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { shopmonkeyRequest, sanitizePathParam } from '../client.js';
 import type { Webhook } from '../types/shopmonkey.js';
@@ -17,7 +16,7 @@ const WEBHOOK_FIELDS = ['name', 'url', 'triggers', 'enabled', 'secret', 'version
 export const definitions: Tool[] = [
   {
     name: 'list_webhooks',
-    description: 'List all registered webhooks in Shopmonkey.',
+    description: 'List all registered webhooks in Shopmonkey. Calls GET /webhook, which is not in the published API reference; if it is refused, read a known webhook with get_webhook.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -39,7 +38,7 @@ export const definitions: Tool[] = [
   },
   {
     name: 'create_webhook',
-    description: 'Create a new webhook in Shopmonkey. Use this to register Make.com or other endpoint URLs that receive Shopmonkey event notifications.',
+    description: 'Create a new webhook in Shopmonkey: register an endpoint URL (for example DexDMS) that receives Shopmonkey event notifications.',
     inputSchema: {
       type: 'object' as const,
       properties: {
