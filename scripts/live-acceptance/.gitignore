@@ -2,3 +2,4 @@ reads.json
 writes.json
 runner-reads.js
 runner-writes.js
+runner-e2e.js
