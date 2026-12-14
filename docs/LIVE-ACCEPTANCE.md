@@ -3,6 +3,34 @@
 Account: Northwest Motors (Shopmonkey, plan Clever). Run from CJ's signed-in Chrome on the MacBook on 2026-12-14,
 finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v3.0.1.
 
+## Run 2: through the deployed server with Google sign-in (v3.1.1), 5:46 PM CT
+
+The same checks, this time as MCP calls to the deployed Railway server, the way Claude and ChatGPT reach it. The
+runner (`scripts/live-acceptance/e2e-runner.template.js`) registered a client, signed in through Google as
+cj@nw-motors.com, got the consent page, and used the server's own token for every call. So this run also covers the
+server's client layer: retries, envelope checks, confirm gates and scope checks.
+
+| Step | Result |
+|---|---|
+| Sign-in | Google → consent page → code → token; server answered `shopmonkey-mcp-server` 3.1.1 |
+| `tools/list` | 156 tools, write tools and the 3 scoped report tools visible |
+| Read tools with no arguments | 27: 23 pass, 4 reached (3 searches sent no body, `list_roles` refused built-in roles; both fixed in 3.2.0) |
+| All 146 read routes | 102 pass, 20 reached (features off in the account, provider validation), 17 no record to read, 2 not found, 4 timeouts during the rate limit, 1 refused by the MCP's own check (no plate on the sampled vehicle) |
+| Undocumented field | Refused before sending |
+| Writes on test records | 33 pass, with read-back: labor 2 h, part qty 2, fee 200¢, sublet 6000¢, tire qty 2, service note, pricing totals, label, column move, authorization, inspection and item add/update/delete |
+| Confirm gates | 14 of 14 refused without `confirm: true` |
+| Rate limit | From the clock-in on, Shopmonkey answered 429; the server then refused to resend writes ("outcome uncertain"), so 11 steps did not run. Fixed in 3.2.0: a 429 means the request was not run, so writes wait and retry |
+
+Cleanup was finished through the same MCP right after, with a second Google sign-in: labor, part, fee, sublet, tire
+and service removed, order #5796, its vehicle and the test customer deleted (each read back as `Resource not found`).
+The clock-in and the test webhook never ran (no timesheet on the order with `where.orderId.equals`, no webhook
+besides DexDMS). Payments and customer messages were left out of this run.
+
+Also seen live: ChatGPT reconnected through Google sign-in at 5:32 PM CT, a minute after the switch, and its old
+password-era token was refused at refresh, as designed.
+
+## Run 1: requests shaped by the MCP, sent from the Shopmonkey tab (v3.0.0)
+
 ## Method
 
 The owner asked for a full live confirmation of reads and writes, including a test payment on test records, and

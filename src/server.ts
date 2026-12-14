@@ -24,6 +24,7 @@ import * as labels from './tools/labels.js';
 import * as scopedApi from './tools/scoped-api.js';
 import * as api from './tools/api.js';
 import * as routeTools from './tools/route-tools.js';
+import * as helpCenter from './tools/help-center.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -45,6 +46,7 @@ const toolModules = [
   scopedApi,
   api,
   routeTools,
+  helpCenter,
 ];
 
 // Legacy tools that delete data, can notify a customer or send shop events to an outside URL need confirm: true, like the

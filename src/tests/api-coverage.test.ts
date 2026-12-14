@@ -255,6 +255,28 @@ test('an uncertain write is never retried; a failed read is', async () => {
   assert.equal(calls.length, 2);
 });
 
+test('a write turned away by the rate limiter (429) waits and goes again, because it never ran', async () => {
+  replies = [{ status: 429 }, { body: { success: true, data: { id: 'n' } } }];
+  const write = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PUT /timesheet/:id/note', pathParams: { id: 't' }, body: {} } });
+  assert.notEqual(write.isError, true, text(write));
+  assert.equal(calls.length, 2);
+
+  calls = [];
+  replies = [{ status: 429 }, { status: 429 }, { status: 429 }];
+  const refused = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PUT /timesheet/:id/note', pathParams: { id: 't' }, body: {} } });
+  assert.equal(refused.isError, true);
+  assert.match(text(refused), /Rate limited.*was not run/);
+  assert.equal(calls.length, 3);
+});
+
+test('a search sent with no arguments goes out with an empty filter, as Shopmonkey requires', async () => {
+  replies = [{ body: { success: true, data: [] } }];
+  const result = await client.callTool({ name: 'search_inventory_parts', arguments: {} });
+  assert.notEqual(result.isError, true, text(result));
+  assert.equal(calls[0].method, 'POST');
+  assert.deepEqual(calls[0].body, {});
+});
+
 test('a write answered without a payload still reports success', async () => {
   replies = [{ body: { success: true } }];
   const result = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'DELETE /inspection/:id', pathParams: { id: 'i' }, confirm: true } });
@@ -435,7 +457,7 @@ test('docs/CAPABILITIES.md documents every tool the server can list', async () =
   try {
     const capabilities = readFileSync(join(SRC, '..', 'docs', 'CAPABILITIES.md'), 'utf8');
     const tools = (await client.listTools()).tools.map(t => t.name);
-    assert.equal(tools.length, 156);
+    assert.equal(tools.length, 159);
     const missing = tools.filter(name => !capabilities.includes('`' + name + '`'));
     assert.deepEqual(missing, []);
   } finally {

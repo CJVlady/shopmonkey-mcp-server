@@ -8,6 +8,7 @@ const MAX_RETRIES = 3;
 const MAX_CONCURRENT = 5;
 const REQUEST_TIMEOUT_MS = 30_000;
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
+const MAX_RETRY_WAIT_MS = 30_000;
 
 let activeRequests = 0;
 const requestQueue: Array<{ resolve: () => void }> = [];
@@ -313,22 +314,24 @@ async function shopmonkeyRequestInner<T>(
     }
 
     if (RETRYABLE_STATUS_CODES.has(response.status)) {
-      if (!safeRetry) throw new Error('Mutation outcome uncertain after HTTP '+response.status+'; reconcile the native record before retrying.');
+      // 429 is Shopmonkey's rate limiter turning the request away before it runs, so a write can wait
+      // and go again too. A 5xx after a write leaves its outcome unknown: that one is never resent.
+      if (!safeRetry && response.status !== 429) throw new Error('Mutation outcome uncertain after HTTP '+response.status+'; reconcile the native record before retrying.');
       const retryAfter = response.headers.get('Retry-After');
       const waitMs = parseRetryAfter(retryAfter, attempt);
 
-      if (attempt < MAX_RETRIES - 1) {
+      if (attempt < MAX_RETRIES - 1 && waitMs <= MAX_RETRY_WAIT_MS) {
         await sleep(waitMs);
         continue;
       }
 
       if (response.status === 429) {
         throw new Error(
-          `Rate limited by Shopmonkey API after ${MAX_RETRIES} attempts. ` +
+          `Rate limited by Shopmonkey API after ${attempt + 1} attempt(s); the request was not run. ` +
           `Retry after ${retryAfter ?? 'unknown'} seconds.`
         );
       }
-      lastError = new Error(`Shopmonkey API returned ${response.status} after ${MAX_RETRIES} attempts`);
+      lastError = new Error(`Shopmonkey API returned ${response.status} after ${attempt + 1} attempt(s)`);
       break;
     }
 

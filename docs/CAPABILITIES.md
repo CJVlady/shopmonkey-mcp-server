@@ -26,9 +26,23 @@ protocol and checks the exact method, path, query and body that reach the API.
 | `search_api_routes` | read | Find a route by words, resource, method or read/write |
 | `get_api_route` | read | Full contract of one route: path, query and body fields with types, required flags and allowed values |
 | `get_api_data` | read | Call any read route: every GET plus the POST search and lookup routes |
-| `execute_api_write` | write | Call any POST, PUT, PATCH or DELETE route; never retried when the outcome is uncertain |
+| `execute_api_write` | write | Call any POST, PUT, PATCH or DELETE route; never retried when the outcome is uncertain (5xx, network), waits and retries after a 429 |
 
 Routes are named `"<METHOD> <path>"`, for example `"POST /order/:orderId/service/:serviceId/labor"`.
+
+## Help center (3 tools)
+
+Shopmonkey's official help center (support.shopmonkey.io; the old help.shopmonkey.io redirects there) read live through
+its public Help Center API, so answers follow the current articles. No copy of the articles lives in this repository.
+No API key is needed and nothing is written.
+
+| Tool | Access | Use Case |
+|------|--------|----------|
+| `search_help_center` | read | Find how a feature works, where a setting lives or what a report shows |
+| `get_help_article` | read | Read one article in full, as plain text with its address and section |
+| `list_help_center` | read | Table of contents: every category and section, or the articles of one section |
+
+[KNOWLEDGE-BASE-COVERAGE.md](./KNOWLEDGE-BASE-COVERAGE.md) maps each help center section to the API routes behind it, and lists the features that the published API does not reach.
 
 ## Shop workflow tools (65 tools)
 
@@ -312,4 +326,5 @@ another company or location. List results report page coverage, not a full enume
 | Scoped reads (company + location checked) | 17 | Core MCP |
 | Full API coverage | 4 | Core MCP — every documented route |
 | Shop workflow tools | 65 | Core MCP |
-| **Total** | **156** | |
+| Help center | 3 | Shopmonkey's own documentation, live |
+| **Total** | **159** | |

@@ -294,6 +294,8 @@ export function buildRequest(route: RouteSpec, input: RouteInput): BuiltRequest 
     const union = new Set(fields.map(f => f.name)).size !== fields.length;
     const required = union ? [] : fields.filter(f => f.required).map(f => f.name);
     if (required.length) errors.push(`body is required (required fields: ${required.join(', ')})`);
+    // Shopmonkey refuses a search or lookup POST sent with no body ("body must be object"); an empty filter means "all".
+    else if (routeAccess(route) === 'read') body = {};
   }
 
   return errors.length ? { ok: false, errors } : { ok: true, route, path, query, body };
