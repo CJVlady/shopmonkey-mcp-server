@@ -36,6 +36,7 @@ const runner = readFileSync(here('e2e-runner.template.js'), 'utf8')
   .replace('__READS__', JSON.stringify(readPlan))
   .replace('__WRITES__', JSON.stringify(writePlan))
   .replace('  /*__FILL_POOL__*/\n', source.slice(start, end));
+if (/__READS__|__WRITES__|__FILL_POOL__/.test(runner)) throw new Error('a placeholder in e2e-runner.template.js was not replaced');
 writeFileSync(here('runner-e2e.js'), runner);
 console.log('e2e reads', readPlan.length, '(named tools', readPlan.filter((r) => r.tool !== 'get_api_data').length + ')',
   'writes', writePlan.length, '(named tools', writePlan.filter((s) => s.tool !== s.generic).length + ',',

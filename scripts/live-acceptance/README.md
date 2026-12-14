@@ -14,7 +14,7 @@ tab with that tab's own session token, which never leaves the page.
    payment that is deleted right away) and soft-deletes everything at the end. Run it only with the owner's
    approval. Results land in `window.__w.out`.
 
-5. End to end through the deployed server: run steps 2 and 4's generators, then
+5. End to end through the deployed server (it writes test records, so run it only with the owner's approval): run steps 2 and 4's generators, then
    `node scripts/live-acceptance/gen-e2e.mjs` writes `runner-e2e.js`. Open `<server>/health` in a browser, run
    `runner-e2e.js` there and click the button it shows: the server's own login page opens in a popup, the owner
    enters the owner password, and the runner takes the code at once (codes live 60 seconds). Every check then
@@ -23,7 +23,9 @@ tab with that tab's own session token, which never leaves the page.
    request with an undocumented field, and the write chain without the payment steps (through the named tool
    where one exists, else `execute_api_write`). Every step that needs `confirm` is sent once without it and
    must be refused (`gate: GATED`) before it is sent with it. The access token stays in the page; results land
-   in `window.__e2e`.
+   in `window.__e2e` (`orphanRisk` lists any create step that timed out, so its record may exist without an ID:
+   search Shopmonkey for "MCP acceptance"). This is live acceptance, not the read-only deployment acceptance in
+   STANDALONE-BRIDGE.md, and the browser client it registers is not a Claude or ChatGPT receipt.
 
 Verdicts: PASS (2xx and `success: true`), REACHED (the route answered with a coded refusal such as a feature
 that is off in the account), SKIPPED (the account has no record to read), ERROR or TIMEOUT (provider failure).

@@ -175,6 +175,7 @@
       if (!out) out = await tool(s.tool, s.confirm ? { ...args, confirm: true } : args);
       row.verdict = out.verdict;
       if (out.reason) row.reason = out.reason;
+      if (s.capture && (out.verdict === 'TIMEOUT' || out.verdict === 'HTTP')) (E.orphanRisk = E.orphanRisk || []).push(s.key);
       const data = out.parsed && out.parsed.data;
       if (out.verdict === 'PASS' && s.capture) {
         for (const [name, spec] of Object.entries(s.capture)) { vars[name] = capture(spec, data); row.captured = Boolean(vars[name]); }
@@ -247,7 +248,7 @@
     for (const [name, routeId] of [['orderId', 'GET /order/:id'], ['customerId', 'GET /customer/:id'], ['vehicleId', 'GET /vehicle/:id'], ['webhookId', 'GET /webhook/:id'], ['inspectionId', 'GET /inspection/:id']]) {
       if (!vars[name]) { gone[name] = 'never created'; continue; }
       const out = await tool('get_api_data', { routeId, pathParams: { id: vars[name] } });
-      gone[name] = out.verdict === 'PASS' ? (out.parsed && out.parsed.data && out.parsed.data.deleted ? 'soft-deleted' : 'STILL PRESENT') : out.verdict;
+      gone[name] = out.verdict === 'MISSING' ? 'gone (404)' : out.verdict === 'PASS' ? (out.parsed && out.parsed.data && out.parsed.data.deleted ? 'soft-deleted' : 'STILL PRESENT') : out.verdict;
     }
     E.cleanup = gone;
     E.phase = 'done';
@@ -268,7 +269,7 @@
     });
     const button = document.createElement('button');
     button.id = 'e2e-sign-in';
-    button.textContent = 'Sign in to run the MCP check';
+    button.textContent = 'Sign in to run the MCP check (reads, then test records created and deleted)';
     button.style.cssText = 'position:fixed;top:24px;left:24px;z-index:2147483647;font:600 20px system-ui;padding:16px 26px;background:#3b6ef6;color:#fff;border:0;border-radius:10px;cursor:pointer';
     document.body.appendChild(button);
     E.phase = 'click the sign-in button';
