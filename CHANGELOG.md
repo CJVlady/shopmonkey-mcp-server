@@ -40,8 +40,8 @@ Full coverage of the published Shopmonkey API.
   across 46 resource pages, with path, query and body field contracts.
 - `search_api_routes`, `get_api_route`, `get_api_data` and `execute_api_write`: any documented route can be
   read or written. Path, query and top-level body fields are checked against the documented contract before
-  they are sent. Deletions, payments, customer messages, appointment notifications and webhook registrations
-  need `confirm: true`. With a configured company or location scope, reads withhold records (and records with
+  they are sent. Deletions, payments, customer messages, appointment creates and changes, and webhook
+  registrations need `confirm: true`. With a configured company or location scope, reads withhold records (and records with
   embedded lines) from another company or location, and writes report them.
 - 65 typed shop workflow tools built from the catalog: service line items (labor, parts, fees, subcontracts,
   tires), approvals, pricing, board moves, order PDFs and files, inspections, time clock, inventory parts,
