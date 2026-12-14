@@ -114,9 +114,11 @@ table and fails on any other undocumented route; a path assembled some other way
 
 With writes enabled, the catalog and workflow tools need `confirm: true` for deletions (DELETE routes and
 `/:action` soft deletes with `delete`), payments and refunds, payment types and terms, statements, customer
-messages, appointment writes that send a confirmation, reminder, SMS or email, and webhook registrations (they
-send shop events to an outside URL). The legacy `create_payment`, `create_webhook`, `update_webhook`,
-`delete_webhook`, `delete_canned_service` and `remove_canned_service_*` tools need it too. `confirm` is set by the
+messages, every appointment create or change (Shopmonkey does not document whether it texts or emails the
+customer when the notify flags are left out) and webhook registrations (they send shop events to an outside URL).
+The legacy `create_payment`, `create_appointment`, `update_appointment`, `create_webhook`, `update_webhook`,
+`delete_webhook`, `delete_canned_service` and `remove_canned_service_*` tools need it too. A delete that answers
+`{ success: true }` without data is reported as done; it is not read back. `confirm` is set by the
 calling model: it is a deliberate second step after asking the owner, not proof that the owner approved.
 
 Nested body fields are not checked. Shopmonkey documents them only for the `where` and `orderBy` filters of five

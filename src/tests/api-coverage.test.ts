@@ -335,8 +335,12 @@ test('deletions, money and customer messages need confirm: true', async () => {
   const hook = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'POST /webhook', body: { name: 'x', url: 'https://example.com', triggers: [] } } });
   assert.match(text(hook), /confirm: true/);
   assert.equal(calls.length, 0);
+  // Whether Shopmonkey notifies by default is undocumented, so even a write without notify flags is confirmed.
   const quiet = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PUT /appointment/:id', pathParams: { id: 'a' }, body: { sendRescheduleConfirmation: false } } });
-  assert.notEqual(quiet.isError, true, text(quiet));
+  assert.match(text(quiet), /confirm: true/);
+  const legacyBooking = await client.callTool({ name: 'create_appointment', arguments: { customerId: 'c', startDate: '2026-12-15T10:00:00-06:00' } });
+  assert.match(text(legacyBooking), /confirm: true/);
+  assert.equal(calls.length, 0);
   const restore = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PATCH /order/:id/:action', pathParams: { id: 'o', action: 'undelete' } } });
   assert.notEqual(restore.isError, true, text(restore));
   const ordinary = await client.callTool({ name: 'move_order', arguments: { id: 'o', body: fixtureFor(findRoute({ routeId: 'PUT /order/:id/move' })!).body } });

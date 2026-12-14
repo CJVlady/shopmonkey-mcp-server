@@ -9,7 +9,7 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that wr
 ## Features
 
 - **Every documented Shopmonkey v3 route (390 of 390)** reachable through four catalog tools (`search_api_routes`, `get_api_route`, `get_api_data`, `execute_api_write`); path, query and top-level body fields are checked against the published contract before sending, and a test calls every route through the MCP protocol
-- Deletions, payments, customer messages and webhook registrations need `confirm: true`, in the catalog, workflow and legacy tools alike; with `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from another company or location are withheld
+- Deletions, payments, customer messages, appointments and webhook registrations need `confirm: true`, in the catalog, workflow and legacy tools alike; with `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from another company or location are withheld
 - **65 typed shop workflow tools** (estimate lines, approvals, inspections, time clock, parts, purchasing, messages) on top of **70 legacy tools** and **17 scoped read tools** — 156 in all
 - **56 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 73 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 65 workflow tools and keeps full coverage. Fixture-tested; not yet accepted against a live account
 - **Dual transport** — stdio for local/desktop use, Streamable HTTP for cloud deployment

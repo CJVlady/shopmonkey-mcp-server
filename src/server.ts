@@ -47,10 +47,11 @@ const toolModules = [
   routeTools,
 ];
 
-// Legacy tools that delete data or send shop events to an outside URL need confirm: true, like the
+// Legacy tools that delete data, can notify a customer or send shop events to an outside URL need confirm: true, like the
 // catalog tools do (see needsConfirmation in src/catalog/index.ts).
 const LEGACY_CONFIRM = new Set([
   'create_webhook', 'update_webhook', 'delete_webhook', 'delete_canned_service',
+  'create_appointment', 'update_appointment',
   'remove_canned_service_fee', 'remove_canned_service_labor', 'remove_canned_service_part',
   'remove_canned_service_subcontract', 'remove_canned_service_tire',
 ]);
@@ -63,7 +64,7 @@ const withConfirm = (tool: Tool): Tool => {
       ...schema,
       properties: {
         ...(schema.properties ?? {}),
-        confirm: { type: 'boolean', description: 'Must be true: this deletes data or sends shop events outside. Ask the owner first.' },
+        confirm: { type: 'boolean', description: 'Must be true: this deletes data, can notify a customer or sends shop events outside. Ask the owner first.' },
       },
       required: [...(schema.required ?? []), 'confirm'],
     },
@@ -121,7 +122,7 @@ export function createServer(): Server {
     if (LEGACY_CONFIRM.has(name)) {
       if (input.confirm !== true) {
         return {
-          content: [{ type: 'text', text: `Error: ${name} deletes data or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.` }],
+          content: [{ type: 'text', text: `Error: ${name} deletes data, can notify a customer or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.` }],
           isError: true,
         };
       }
