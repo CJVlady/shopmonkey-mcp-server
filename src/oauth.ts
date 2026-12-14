@@ -289,7 +289,9 @@ export function unauthorized(res: ServerResponse): void {
 let googleKeyCache: { at: number; keys: Array<Record<string, unknown>> } | null = null;
 
 async function googleKeys(refresh: boolean): Promise<Array<Record<string, unknown>>> {
-  if (!refresh && googleKeyCache && Date.now() - googleKeyCache.at < 3_600_000) return googleKeyCache.keys;
+  const age = googleKeyCache ? Date.now() - googleKeyCache.at : Infinity;
+  // An unknown key id forces a refetch, at most once a minute (ID tokens arrive from the browser and can be forged).
+  if (googleKeyCache && (age < 60_000 || (!refresh && age < 3_600_000))) return googleKeyCache.keys;
   const answer = await fetch(GOOGLE_JWKS_URL, { signal: AbortSignal.timeout(10_000) });
   const body = (await answer.json()) as { keys?: Array<Record<string, unknown>> };
   googleKeyCache = { at: Date.now(), keys: Array.isArray(body.keys) ? body.keys : [] };

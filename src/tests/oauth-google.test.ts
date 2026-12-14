@@ -214,14 +214,23 @@ test('Google cancelling the sign-in gives no code', async () => {
 });
 
 test('unreadable Google signing keys refuse the sign-in with a page', async () => {
-  const { state, nonce } = await startSignIn();
+  // A fresh server has no cached keys, so its first key fetch meets the broken endpoint.
   jwksBroken = true;
+  const fresh = await startServer(serverEnv());
   try {
-    const r = await finish(state, goodClaims(nonce), privateKey, 'k-rotated');
+    const reg = await fetch(`${fresh.url}/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: [redirect] }) });
+    const cid = (await reg.json()).client_id;
+    const q = new URLSearchParams({ client_id: cid, redirect_uri: redirect, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', resource });
+    const to = new URL((await fetch(`${fresh.url}/authorize?${q}`, { redirect: 'manual' })).headers.get('location')!);
+    const r = await fetch(`${fresh.url}/oauth/google/callback`, {
+      method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ id_token: idToken(goodClaims(to.searchParams.get('nonce')!), privateKey, 'k1'), state: to.searchParams.get('state')! }),
+    });
     assert.equal(r.status, 403);
     assert.match(await r.text(), /signing keys could not be read/);
   } finally {
     jwksBroken = false;
+    fresh.proc.kill();
   }
 });
 

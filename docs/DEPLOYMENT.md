@@ -56,6 +56,11 @@ Instead of the owner password, clients can sign in with an allowed Google accoun
 client of type Web application with the authorized redirect URI `<EXTERNAL_URL>/oauth/google/callback`; for a
 Google Workspace account use an Internal consent screen. Google posts the signed ID token straight back
 (`response_type=id_token`, `response_mode=form_post`), so the client secret is never used and never stored.
+
+**Hard rule for the Google client.** Because the ID token itself is the proof, the OAuth client behind
+`GOOGLE_CLIENT_ID` must belong to this server alone: exactly one authorized redirect URI,
+`<EXTERNAL_URL>/oauth/google/callback`, no authorized JavaScript origins, and no other app (DexDMS included) using
+it. Any second redirect URI or origin would let someone collect an owner ID token there and replay it here.
 Put the client ID in the Railway variables with
 `OWNER_EMAILS`, then redeploy. Connecting a client then goes through Google instead of the password form, followed
 by one consent page that names the client and the host that receives access (a host other than Claude or ChatGPT
