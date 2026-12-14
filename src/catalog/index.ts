@@ -16,9 +16,24 @@ export function routeAccess(route: Pick<RouteSpec, 'method' | 'path'>): Access {
   return route.method === 'GET' || (route.method === 'POST' && READ_ONLY_POST.test(route.path)) ? 'read' : 'write';
 }
 
-/** True for a concrete request path that only reads, so a failed attempt may be retried safely. */
+/**
+ * True when a concrete request only reads, so a failed attempt may be retried. Decided by the documented route
+ * the request matches (POST /tax_config/order/search is a write to the order "search", not a search); a request
+ * that matches no documented route is a read only when it is a GET.
+ */
 export function isSafeReadRequest(method: string, concretePath: string): boolean {
-  return method === 'GET' || (method === 'POST' && READ_ONLY_POST.test(concretePath));
+  const route = matchRoute(method, concretePath);
+  return route ? routeAccess(route) === 'read' : method.toUpperCase() === 'GET';
+}
+
+/**
+ * Writes that need an explicit `confirm: true`: deletions, money (payments, refunds, payment types) and
+ * messages that reach customers. Everything else is already gated by MCP_ENABLE_WRITES.
+ */
+export function needsConfirmation(route: RouteSpec, pathParams: Record<string, unknown> = {}): boolean {
+  if (routeAccess(route) === 'read') return false;
+  return isDestructive(route, pathParams)
+    || /^\/(integration\/payment|payment_type_config|payment_term|message|statement)(\/|$)/.test(route.path);
 }
 
 /** DELETE, and the PATCH `/:action` soft-delete routes when the action is `delete`. */

@@ -1,5 +1,5 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { findRoute, routeAccess, type FieldSpec, type RouteSpec } from '../catalog/index.js';
+import { findRoute, needsConfirmation, routeAccess, type FieldSpec, type RouteSpec } from '../catalog/index.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { executeRoute } from './api.js';
 
@@ -89,13 +89,13 @@ const JSON_TYPES: Record<string, string> = {
   string: 'string', number: 'number', integer: 'integer', boolean: 'boolean', array: 'array', object: 'object',
 };
 
-function fieldSchema(field: FieldSpec): Record<string, unknown> {
+export function fieldSchema(field: FieldSpec): Record<string, unknown> {
   const schema: Record<string, unknown> = {};
   const type = JSON_TYPES[field.type];
   if (type) schema.type = type;
   if (field.enum) schema.enum = field.enum;
-  const note = [field.description, field.deprecated ? 'Deprecated.' : ''].filter(Boolean).join(' ');
-  if (note) schema.description = note.length > 160 ? `${note.slice(0, 157)}...` : note;
+  const note = [field.description, field.deprecated ? 'Deprecated.' : ''].filter(Boolean).join(' ') || `Documented ${field.type} field`;
+  schema.description = note.length > 160 ? `${note.slice(0, 157)}...` : note;
   return schema;
 }
 
@@ -127,6 +127,10 @@ export function inputSchemaFor(route: RouteSpec): Tool['inputSchema'] {
       if (fields.some(f => f.required)) required.push('body');
     }
   }
+  // Soft deletes (/:action) are confirmed only for action=delete; executeRoute checks the actual call.
+  if (needsConfirmation(route, { action: 'delete' })) {
+    properties.confirm = { type: 'boolean', description: 'true after the owner approved this deletion, payment or customer message' };
+  }
   return { type: 'object', properties, additionalProperties: false, ...(required.length ? { required } : {}) };
 }
 
@@ -151,10 +155,10 @@ export const handlers: ToolHandlerMap = Object.fromEntries(NAMED_ROUTES.map(([na
   return [name, async (args: Record<string, unknown>) => {
     const pathParams: Record<string, unknown> = {};
     for (const p of route.pathParams) pathParams[p.name] = args[p.name];
-    const extra = Object.keys(args).filter(k => k !== 'query' && k !== 'body' && !(k in pathParams));
+    const extra = Object.keys(args).filter(k => k !== 'query' && k !== 'body' && k !== 'confirm' && !(k in pathParams));
     if (extra.length) {
       return { content: [{ type: 'text', text: `Error: unknown argument(s) ${extra.join(', ')}; body fields go inside "body", query parameters inside "query"` }], isError: true };
     }
-    return executeRoute(route, { pathParams, query: args.query, body: args.body });
+    return executeRoute(route, { pathParams, query: args.query, body: args.body, confirm: args.confirm });
   }];
 }));

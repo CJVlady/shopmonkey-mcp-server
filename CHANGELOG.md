@@ -27,22 +27,30 @@ Full coverage of the published Shopmonkey API.
 - Route catalog generated from shopmonkey.dev (`scripts/generate-api-catalog.mjs`): all 390 documented routes
   across 46 resource pages, with path, query and body field contracts.
 - `search_api_routes`, `get_api_route`, `get_api_data` and `execute_api_write`: any documented route can be
-  read or written. Requests are checked against the documented contract before they are sent.
+  read or written. Path, query and top-level body fields are checked against the documented contract before
+  they are sent. Deletions, payments and customer messages need `confirm: true`; with a configured company or
+  location scope, records from another company or location are refused.
 - 65 typed shop workflow tools built from the catalog: service line items (labor, parts, fees, subcontracts,
   tires), approvals, pricing, board moves, order PDFs and files, inspections, time clock, inventory parts,
   purchase orders, part returns, customer email and phone, mileage, messages, refunds.
 - `SHOPMONKEY_TOOL_PROFILE=compact` for clients with a small tool budget.
 - Coverage test that calls every catalog route through the MCP protocol; a test that fails when a hand-written
-  tool calls an undocumented route; weekly docs drift workflow; manual read-only live check.
+  tool calls an undocumented route; weekly docs drift workflow; read-only live check script (`npm run smoke:live`),
+  run where the key is already injected, never through GitHub.
 - Binary answers (order and purchase-order PDFs) come back as base64.
 
 ### Fixed
 
 - `create_payment` now records through the documented `POST /integration/payment/manual/charge` with a
-  `paymentType`; `method` and `notes` remain as aliases. `POST /payment` is not a documented route.
+  `paymentType`; `method` and `notes` remain as aliases. `POST /payment` is not a documented route. It now
+  requires `confirm: true`.
+- `add_/update_canned_service_fee`, `_subcontract` and `_tire` send the documented fields of their routes
+  (`amountCents`, `feeType`, ...) instead of unit price fields Shopmonkey ignored; labor and part take their field
+  lists from the catalog too.
 - `delete_canned_service` uses the documented soft delete `PATCH /canned_service/:id/delete`.
 - `list_inventory_parts` and `search_parts` use the documented `POST /inventory_part/search`.
-- Read-only POST routes (searches and lookups) are retried like GETs; writes never are.
+- Read-only POST routes (searches and lookups) are retried like GETs; writes never are. Retry safety is decided
+  by the documented route a request matches, not by how its path ends.
 
 ## [2.0.0] — 2026-09-16
 

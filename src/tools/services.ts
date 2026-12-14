@@ -4,6 +4,8 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { shopmonkeyRequest, shopmonkeyRequestWithMeta, sanitizePathParam, getDefaultLocationId } from '../client.js';
 import type { Service, ResponseMeta, CannedService, CannedServiceFee, CannedServiceLabor, CannedServicePart, CannedServiceSubcontract, CannedServiceTire, DeferredService } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
+import { findRoute } from '../catalog/index.js';
+import { fieldSchema } from './route-tools.js';
 import { failedPage } from './read-page.js';
 import { pickFields } from '../types/tools.js';
 
@@ -381,14 +383,19 @@ const CANNED_UPDATE_FIELDS = ['name', 'description', 'pricing', 'fixedPriceCents
 // dropped on write and corrections silently no-opped. Reported against a live
 // account in issue #1 by audioedgeaz, where a 46-hour estimate worth roughly
 // nineteen thousand dollars persisted as about two thousand.
-const LABOR_FIELDS = ['name', 'hours', 'rateCents', 'costRateCents', 'note', 'taxable'];
-const PART_FIELDS = ['name', 'quantity', 'retailCostCents', 'wholesaleCostCents', 'partNumber', 'note', 'taxable'];
+// Line-item fields come from the published contract of each canned-service line route, so a field the API
+// does not document is never sent (Shopmonkey accepts it, ignores it and answers 200).
+const LINE_KINDS = ['fee', 'labor', 'part', 'subcontract', 'tire'] as const;
+type LineKind = typeof LINE_KINDS[number];
+const lineRoute = (kind: LineKind, op: 'add' | 'update') =>
+  findRoute({ routeId: op === 'add' ? `POST /canned_service/:id/${kind}` : `PUT /canned_service/:id/${kind}/:itemId` })!;
+const LINE_FIELDS = Object.fromEntries(LINE_KINDS.map(k => [k, lineRoute(k, 'add').body!.fields.map(f => f.name)])) as Record<LineKind, string[]>;
+const LINE_UPDATE_FIELDS = Object.fromEntries(LINE_KINDS.map(k => [k, lineRoute(k, 'update').body!.fields.map(f => f.name)])) as Record<LineKind, string[]>;
 
 // Fee, subcontract and tire keep the original pass-through allowlist. They are
 // very likely affected the same way, but their schemas have not been verified
 // against a live account, and guessing is what caused this bug in the first
 // place. See docs/LIMITATIONS.md.
-const LINE_ITEM_FIELDS = ['name', 'description', 'quantity', 'unitCostCents', 'unitPriceCents', 'taxableValueType', 'notes'];
 
 function applyDefaultLocation(params: Record<string, string>): void {
   if (!params.locationId) {
@@ -552,7 +559,7 @@ export const handlers: ToolHandlerMap = {
   // Fee
   async add_canned_service_fee(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
-    const body = pickFields(args, LINE_ITEM_FIELDS);
+    const body = pickFields(args, LINE_FIELDS.fee);
     const data = await shopmonkeyRequest<CannedServiceFee>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/fee`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
@@ -560,7 +567,7 @@ export const handlers: ToolHandlerMap = {
   async update_canned_service_fee(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
     if (!args.itemId) return { content: [{ type: 'text', text: 'Error: itemId is required' }], isError: true };
-    const body = pickFields(args, LINE_ITEM_FIELDS);
+    const body = pickFields(args, LINE_UPDATE_FIELDS.fee);
     const data = await shopmonkeyRequest<CannedServiceFee>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/fee/${sanitizePathParam(String(args.itemId))}`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
@@ -575,7 +582,7 @@ export const handlers: ToolHandlerMap = {
   // Labor
   async add_canned_service_labor(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
-    const body = pickFields(args, LABOR_FIELDS);
+    const body = pickFields(args, LINE_FIELDS.labor);
     const data = await shopmonkeyRequest<CannedServiceLabor>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/labor`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
@@ -583,7 +590,7 @@ export const handlers: ToolHandlerMap = {
   async update_canned_service_labor(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
     if (!args.itemId) return { content: [{ type: 'text', text: 'Error: itemId is required' }], isError: true };
-    const body = pickFields(args, LABOR_FIELDS);
+    const body = pickFields(args, LINE_UPDATE_FIELDS.labor);
     const data = await shopmonkeyRequest<CannedServiceLabor>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/labor/${sanitizePathParam(String(args.itemId))}`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
@@ -598,7 +605,7 @@ export const handlers: ToolHandlerMap = {
   // Part
   async add_canned_service_part(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
-    const body = pickFields(args, PART_FIELDS);
+    const body = pickFields(args, LINE_FIELDS.part);
     const data = await shopmonkeyRequest<CannedServicePart>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/part`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
@@ -606,7 +613,7 @@ export const handlers: ToolHandlerMap = {
   async update_canned_service_part(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
     if (!args.itemId) return { content: [{ type: 'text', text: 'Error: itemId is required' }], isError: true };
-    const body = pickFields(args, PART_FIELDS);
+    const body = pickFields(args, LINE_UPDATE_FIELDS.part);
     const data = await shopmonkeyRequest<CannedServicePart>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/part/${sanitizePathParam(String(args.itemId))}`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
@@ -621,7 +628,7 @@ export const handlers: ToolHandlerMap = {
   // Subcontract
   async add_canned_service_subcontract(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
-    const body = pickFields(args, LINE_ITEM_FIELDS);
+    const body = pickFields(args, LINE_FIELDS.subcontract);
     const data = await shopmonkeyRequest<CannedServiceSubcontract>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/subcontract`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
@@ -629,7 +636,7 @@ export const handlers: ToolHandlerMap = {
   async update_canned_service_subcontract(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
     if (!args.itemId) return { content: [{ type: 'text', text: 'Error: itemId is required' }], isError: true };
-    const body = pickFields(args, LINE_ITEM_FIELDS);
+    const body = pickFields(args, LINE_UPDATE_FIELDS.subcontract);
     const data = await shopmonkeyRequest<CannedServiceSubcontract>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/subcontract/${sanitizePathParam(String(args.itemId))}`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
@@ -644,7 +651,7 @@ export const handlers: ToolHandlerMap = {
   // Tire
   async add_canned_service_tire(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
-    const body = pickFields(args, LINE_ITEM_FIELDS);
+    const body = pickFields(args, LINE_FIELDS.tire);
     const data = await shopmonkeyRequest<CannedServiceTire>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/tire`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
@@ -652,7 +659,7 @@ export const handlers: ToolHandlerMap = {
   async update_canned_service_tire(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
     if (!args.itemId) return { content: [{ type: 'text', text: 'Error: itemId is required' }], isError: true };
-    const body = pickFields(args, LINE_ITEM_FIELDS);
+    const body = pickFields(args, LINE_UPDATE_FIELDS.tire);
     const data = await shopmonkeyRequest<CannedServiceTire>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/tire/${sanitizePathParam(String(args.itemId))}`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
@@ -674,3 +681,17 @@ export const handlers: ToolHandlerMap = {
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   },
 };
+
+for (const def of definitions) {
+  const m = /^(add|update)_canned_service_(fee|labor|part|subcontract|tire)$/.exec(def.name);
+  if (!m) continue;
+  const op = m[1] as 'add' | 'update';
+  const route = lineRoute(m[2] as LineKind, op);
+  const properties: Record<string, object> = {
+    cannedServiceId: { type: 'string', description: 'The canned service ID' },
+    ...(op === 'update' ? { itemId: { type: 'string', description: `The ${m[2]} line item ID` } } : {}),
+  };
+  for (const field of route.body!.fields) properties[field.name] = fieldSchema(field);
+  const required = ['cannedServiceId', ...(op === 'update' ? ['itemId'] : []), ...route.body!.fields.filter(f => f.required).map(f => f.name)];
+  def.inputSchema = { type: 'object', properties, required };
+}

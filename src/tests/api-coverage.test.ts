@@ -122,7 +122,11 @@ for (const route of ROUTES) {
     const tool = routeAccess(route) === 'read' ? 'get_api_data' : 'execute_api_write';
     const result = await client.callTool({
       name: tool,
-      arguments: { routeId: route.id, pathParams: f.pathParams, query: f.query, ...(f.body !== undefined ? { body: f.body } : {}) },
+      arguments: {
+        routeId: route.id, pathParams: f.pathParams, query: f.query,
+        ...(f.body !== undefined ? { body: f.body } : {}),
+        ...(tool === 'execute_api_write' ? { confirm: true } : {}),
+      },
     });
     assert.notEqual(result.isError, true, text(result));
     assert.equal(calls.length, 1, 'exactly one provider request');
@@ -232,7 +236,7 @@ test('an uncertain write is never retried; a failed read is', async () => {
 
 test('a write answered without a payload still reports success', async () => {
   replies = [{ body: { success: true } }];
-  const result = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'DELETE /inspection/:id', pathParams: { id: 'i' } } });
+  const result = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'DELETE /inspection/:id', pathParams: { id: 'i' }, confirm: true } });
   assert.notEqual(result.isError, true, text(result));
   assert.equal(JSON.parse(text(result)).data, null);
 });
@@ -258,6 +262,7 @@ for (const [name, routeId] of NAMED_ROUTES) {
     const args: Record<string, unknown> = { ...f.pathParams };
     if (Object.keys(f.query).length) args.query = f.query;
     if (f.body !== undefined) args.body = f.body;
+    if ((listed.inputSchema.properties ?? {}).confirm) args.confirm = true;
     const result = await client.callTool({ name, arguments: args });
     assert.notEqual(result.isError, true, text(result));
     assert.equal(calls[0].method, route.method);
@@ -289,6 +294,69 @@ test('every tool name is unique and every listed tool has a handler', async () =
   }
 });
 
+test('deletions, money and customer messages need confirm: true', async () => {
+  const needs: Array<[string, Record<string, unknown>]> = [
+    ['execute_api_write', { routeId: 'DELETE /inspection/:id', pathParams: { id: 'i' } }],
+    ['execute_api_write', { routeId: 'PATCH /order/:id/:action', pathParams: { id: 'o', action: 'delete' } }],
+    ['execute_api_write', { routeId: 'POST /integration/payment/manual/charge', body: {} }],
+    ['send_message', { body: fixtureFor(findRoute({ routeId: 'POST /message' })!).body }],
+    ['delete_payment', { id: 'p' }],
+    ['remove_service_part', { orderId: 'o', serviceId: 's', id: 'p' }],
+  ];
+  for (const [tool, args] of needs) {
+    const result = await client.callTool({ name: tool, arguments: args });
+    assert.equal(result.isError, true, tool);
+    assert.match(text(result), /confirm: true/, tool);
+  }
+  assert.equal(calls.length, 0);
+  const restore = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PATCH /order/:id/:action', pathParams: { id: 'o', action: 'undelete' } } });
+  assert.notEqual(restore.isError, true, text(restore));
+  const ordinary = await client.callTool({ name: 'move_order', arguments: { id: 'o', body: fixtureFor(findRoute({ routeId: 'PUT /order/:id/move' })!).body } });
+  assert.notEqual(ordinary.isError, true, text(ordinary));
+});
+
+test('with a configured scope, records from another company or location are refused', async () => {
+  process.env.SHOPMONKEY_COMPANY_ID = 'c1';
+  process.env.SHOPMONKEY_LOCATION_ID = 'l1';
+  try {
+    replies = [{ body: { success: true, data: [{ id: 'a', companyId: 'c1', locationId: 'l1' }, { id: 'b', companyId: 'c1', locationId: 'l2' }] } }];
+    const foreign = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /vendor' } });
+    assert.equal(foreign.isError, true);
+    assert.match(text(foreign), /outside the configured/);
+    assert.doesNotMatch(text(foreign), /"id"/);
+    replies = [{ body: { success: true, data: { id: 'v', companyId: 'c1', locationId: 'l1' } } }];
+    const own = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /vendor/:id', pathParams: { id: 'v' } } });
+    assert.notEqual(own.isError, true, text(own));
+  } finally {
+    delete process.env.SHOPMONKEY_COMPANY_ID;
+    delete process.env.SHOPMONKEY_LOCATION_ID;
+  }
+});
+
+test('retry safety follows the documented route, not the path text', async () => {
+  // POST /tax_config/order/:orderId is a write even when the order id is "search".
+  replies = [{ status: 503 }, { status: 200 }];
+  const taxRoute = findRoute({ routeId: 'POST /tax_config/order/:orderId' })!;
+  const write = await client.callTool({ name: 'execute_api_write', arguments: { routeId: taxRoute.id, pathParams: { orderId: 'search' }, query: fixtureFor(taxRoute).query, body: fixtureFor(taxRoute).body } });
+  assert.equal(write.isError, true);
+  assert.match(text(write), /uncertain/);
+  assert.equal(calls.length, 1);
+});
+
+test('catalog parsing keeps known contracts intact', () => {
+  const refund = findRoute({ routeId: 'POST /integration/payment/manual/refund' })!;
+  const byName = new Map(refund.body!.fields.map(f => [f.name, f]));
+  assert.equal(byName.get('chargeId')?.required, true);
+  assert.equal(byName.get('amountCents')?.type, 'integer');
+  assert.deepEqual(byName.get('refundReason')?.enum, ['Duplicate', 'Fraudulent', 'RequestedByCustomer']);
+  assert.deepEqual(findRoute({ routeId: 'PATCH /order/:id/:action' })!.pathParams.find(p => p.name === 'action')?.enum, ['delete', 'undelete']);
+  const pdf = findRoute({ routeId: 'GET /order/:id/pdf' })!.query.find(q => q.name === 'document_type')!;
+  assert.equal(pdf.required, true);
+  assert.ok(pdf.enum?.includes('invoice'));
+  assert.equal(findRoute({ routeId: 'POST /canned_service/:id/fee' })!.body!.fields.find(f => f.name === 'name')?.required, true);
+  assert.equal(ROUTES.filter(r => r.body && r.body.fields.length === 0).length, 12);
+});
+
 test('hand-written tools call only documented routes (two known exceptions)', () => {
   const allowedUndocumented = new Set(['GET /location', 'GET /webhook']);
   const call = /(?:shopmonkeyRequest(?:WithMeta)?(?:<[^>]*>)?\(\s*'([A-Z]+)',\s*[`']([^`']+)[`']|fetchAllRecords(Post)?(?:<[^>]*>)?\(\s*'([^']+)')/g;
@@ -304,7 +372,14 @@ test('hand-written tools call only documented routes (two known exceptions)', ()
       assert.ok(matchRoute(method, path), `${file}: ${key} is not a documented Shopmonkey route`);
     }
   }
-  assert.ok(seen.length >= 60, `scanned ${seen.length} call sites`);
+  // The scoped read tools build their paths from a spec table: GET <path> and, for detail tools, GET <path>/:id.
+  const scoped = readFileSync(join(SRC, 'tools', 'scoped-api.ts'), 'utf8');
+  for (const m of scoped.matchAll(/\{name:'[a-z_]+',path:'([^']+)'([^}]*)\}/g)) {
+    const path = m[2].includes('detail:true') ? `${m[1]}/x` : m[1];
+    seen.push(`GET ${path}`);
+    assert.ok(matchRoute('GET', path), `scoped-api.ts: GET ${path} is not a documented Shopmonkey route`);
+  }
+  assert.ok(seen.length >= 77, `scanned ${seen.length} call sites`);
 });
 
 test('docs/CAPABILITIES.md documents every tool the server can list', async () => {

@@ -42,8 +42,9 @@ export const definitions: Tool[] = [
         recordedDate: { type: 'string', description: 'When the payment was taken, ISO 8601 (default: now)' },
         note: { type: 'string', description: 'Note stored on the payment' },
         notes: { type: 'string', description: 'Legacy alias of note' },
+        confirm: { type: 'boolean', description: 'Must be true: recording money needs the owner\'s approval' },
       },
-      required: ['orderId', 'amountCents'],
+      required: ['orderId', 'amountCents', 'confirm'],
     },
   },
 ];
@@ -90,6 +91,9 @@ export const handlers: ToolHandlerMap = {
     if (args.amountCents === undefined) return { content: [{ type: 'text', text: 'Error: amountCents is required' }], isError: true };
     if (!Number.isInteger(Number(args.amountCents)) || Number(args.amountCents) <= 0) {
       return { content: [{ type: 'text', text: 'Error: amountCents must be a positive integer (cents, not dollars). Example: $150.50 = 15050' }], isError: true };
+    }
+    if (args.confirm !== true) {
+      return { content: [{ type: 'text', text: 'Error: recording a payment moves money. Confirm with the owner, then repeat the call with confirm: true.' }], isError: true };
     }
     const legacy = args.method === undefined ? undefined : LEGACY_METHODS[String(args.method).trim().toLowerCase()];
     if (args.method !== undefined && !legacy && args.paymentType === undefined) {

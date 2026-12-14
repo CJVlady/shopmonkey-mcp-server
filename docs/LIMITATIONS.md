@@ -84,9 +84,13 @@ Use `fields` to interpret each tuple in `rows`. Check the scope, observed count,
 ### Request bodies: documented, checked, not yet executed live
 
 Since v2.1.0 every documented route has a tool path (see [CAPABILITIES.md](./CAPABILITIES.md#full-api-coverage-4-tools)).
-Write bodies are checked against the field lists Shopmonkey publishes: undocumented fields, missing required
-fields, wrong types and values outside a documented list are refused before the request is sent. Writes have
-fixture tests, not live provider acceptance; run `scripts/live-smoke.mjs` (read routes only) against a real key.
+Requests through the catalog and workflow tools are checked against the path parameters, query parameters and
+**top-level** body fields Shopmonkey publishes: undocumented fields, missing required fields, wrong types and
+values outside a documented list are refused before the request is sent. Not checked: fields inside nested
+objects, the required flags of the one route whose docs merge several body shapes (`POST /order/:orderId/service`),
+and the legacy tools, which pick their own fields. Writes have fixture tests, not live provider acceptance. The
+read-only live check `npm run smoke:live` must run where the key is already injected (the Railway service shell);
+the key never goes into GitHub.
 
 Shopmonkey publishes a JSON body without its field list for 12 routes (a union or array schema). For these the
 body is passed through unchecked:
@@ -104,7 +108,16 @@ the published Payment record and the documented manual refund use. Treat its fir
 
 Two legacy tools call routes the reference does not list. They are kept because they are read-only and have no
 documented replacement: `list_locations` (`GET /location`) and `list_webhooks` (`GET /webhook`; read a known
-webhook with `get_webhook` if it is refused). A test fails if any other tool calls an undocumented route.
+webhook with `get_webhook` if it is refused). A test scans the literal paths in `src/tools/` and the scoped read
+table and fails on any other undocumented route; a path assembled some other way would not be seen by it.
+
+### Confirmation and scope on the catalog tools
+
+With writes enabled, deletions (DELETE routes and `/:action` soft deletes with `delete`), payments and refunds,
+payment types and terms, statements and customer messages need `confirm: true`, and so does `create_payment`.
+When `SHOPMONKEY_COMPANY_ID` or `SHOPMONKEY_LOCATION_ID` is set, `get_api_data`, `execute_api_write` and the
+workflow tools refuse any returned record whose `companyId` or `locationId` names another company or location.
+They do not add a location filter to the request; pass one in `query` or `body` where the route documents it.
 
 ### Keeping up with the reference
 
@@ -138,7 +151,7 @@ Filtered order queries scan first and then apply the requested page in ID order.
 
 ### Unknown body fields are accepted, ignored, and answered with 200
 
-**Status:** Fixed for labor and parts; unverified elsewhere
+**Status:** Fixed for every canned-service line item (v2.1.0); catalog tools refuse undocumented top-level fields
 **Behaviour:** Shopmonkey does not reject unrecognised keys in a request body. It
 drops them, applies its own defaults for the fields you meant to set, and returns
 HTTP 200. A write that sets nothing is indistinguishable from a write that worked.
@@ -159,11 +172,13 @@ The schemas differ per line-item type:
 | Labor | `hours`, `rateCents`, `costRateCents`, `note` |
 | Part | `quantity`, `retailCostCents`, `wholesaleCostCents`, `note` |
 
-⚠ **`add_canned_service_fee`, `_subcontract` and `_tire` are still on the old
-shared allowlist** and are very likely wrong in the same way. Their schemas have
-not been verified against a live account, and inventing field names is what
-caused this bug, so they have been left alone rather than guessed at. Treat
-writes through those three tools as unverified.
+Since v2.1.0 every canned-service line-item tool (fee, labor, part, subcontract,
+tire) takes its field list from the published contract of its route in the
+generated catalog, so the fee tools send `amountCents`, `feeType` and `percent`
+instead of the unit price fields that Shopmonkey ignored. Fields outside the
+contract are dropped before sending. The catalog tools go further and refuse a
+request with an undocumented top-level field. Neither path has been executed
+against a live account yet.
 
 ### Filters and nested services
 

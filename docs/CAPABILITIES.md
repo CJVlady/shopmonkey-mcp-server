@@ -15,8 +15,10 @@ Tools serve two primary integration patterns:
 
 Every route in Shopmonkey's published API reference (390 routes across 46 resource pages, captured in
 `src/catalog/routes.generated.ts`) is reachable through these tools. Each request is checked against the
-documented path parameters, query parameters and body fields before it is sent; Shopmonkey itself accepts
-unknown fields and silently ignores them. `src/tests/api-coverage.test.ts` calls every route through the MCP
+documented path parameters, query parameters and top-level body fields before it is sent; Shopmonkey itself
+accepts unknown fields and silently ignores them. Deletions, payments and customer messages need
+`confirm: true`. With `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, a record from another company or
+location is refused. `src/tests/api-coverage.test.ts` calls every route through the MCP
 protocol and checks the exact method, path, query and body that reach the API.
 
 | Tool | Access | Use Case |
@@ -174,7 +176,7 @@ API reference: [Appointment resources](https://shopmonkey.dev/resources/appointm
 |------|-------------|----------|
 | `list_payments` | List payments for an order | Core MCP — payment history |
 | `get_payment` | Get payment details | Core MCP — payment verification |
-| `create_payment` | Record a manual payment through `POST /integration/payment/manual/charge` (`amountCents` — integer cents, e.g., $150.50 = `15050`; `paymentType` such as `Cash`, `Card`, `Check`, `Reconditioning`) | Core MCP — record payments via chat |
+| `create_payment` | Record a manual payment through `POST /integration/payment/manual/charge` (`amountCents` — integer cents, e.g., $150.50 = `15050`; `paymentType` such as `Cash`, `Card`, `Check`, `Reconditioning`; requires `confirm: true`) | Core MCP — record payments via chat |
 
 > **Important:** All money values use integer cents with `*Cents` field naming. Never send decimal dollar amounts.
 

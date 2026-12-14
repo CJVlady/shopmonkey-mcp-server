@@ -8,7 +8,8 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that wr
 
 ## Features
 
-- **Every documented Shopmonkey v3 route (390 of 390)** reachable through four catalog tools (`search_api_routes`, `get_api_route`, `get_api_data`, `execute_api_write`); each request is checked against the published contract, and a test calls every route through the MCP protocol
+- **Every documented Shopmonkey v3 route (390 of 390)** reachable through four catalog tools (`search_api_routes`, `get_api_route`, `get_api_data`, `execute_api_write`); path, query and top-level body fields are checked against the published contract before sending, and a test calls every route through the MCP protocol
+- Deletions, payments and customer messages need `confirm: true`; with `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from another company or location are refused
 - **65 typed shop workflow tools** (estimate lines, approvals, inspections, time clock, parts, purchasing, messages) on top of **70 legacy tools** and **17 scoped read tools** — 156 in all
 - **56 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 73 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 65 workflow tools and keeps full coverage. Fixture-tested; not yet accepted against a live account
 - **Dual transport** — stdio for local/desktop use, Streamable HTTP for cloud deployment
@@ -210,7 +211,7 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 | `search_api_routes` | Find any of the 390 documented routes by words, resource, method or read/write |
 | `get_api_route` | Path, query and body contract of one route |
 | `get_api_data` | Call any read route (GET and POST searches) |
-| `execute_api_write` | Call any write route; checked before sending, never retried on an uncertain outcome |
+| `execute_api_write` | Call any write route; checked before sending, never retried on an uncertain outcome; `confirm: true` for deletions, money and customer messages |
 
 The 65 workflow tools (`add_labor_to_service`, `add_part_to_service`, `create_order_authorization`, `move_order`,
 `get_order_pdf`, `create_inspection`, `clock_in`, `clock_out`, `search_inventory_parts`, `search_purchase_orders`,
@@ -285,7 +286,7 @@ Deploy `dist/http.js` with the required OAuth variables and durable `OAUTH_STATE
 |----------|----------|---------|-------------|
 | `SHOPMONKEY_API_KEY` | Yes | — | Shopmonkey API key (Settings > Integration > API Keys) |
 | `SHOPMONKEY_BASE_URL` | No | `https://api.shopmonkey.cloud/v3` | API base URL |
-| `SHOPMONKEY_LOCATION_ID` | No | — | Scope all queries to one location (multi-location shops) |
+| `SHOPMONKEY_LOCATION_ID` | No | — | Default location filter for the legacy tools; for the catalog and workflow tools, a check that refuses records from another location (pass location filters in `query`/`body`) |
 | `SHOPMONKEY_COMPANY_ID` | No | — | With `SHOPMONKEY_LOCATION_ID`, enables the 17 scoped read tools that reject records from another company or location |
 | `SHOPMONKEY_TOOL_PROFILE` | No | `full` | `compact` hides the 65 workflow tools; every route stays reachable through the catalog tools |
 | `EXTERNAL_URL` | HTTP: Yes | — | Exact public HTTPS origin used as the OAuth issuer and audience |
@@ -309,7 +310,7 @@ npm run start:http   # Start HTTP server
 npm test             # Run test suite (requires build first)
 npm run catalog:update  # Regenerate src/catalog/routes.generated.ts from shopmonkey.dev
 npm run catalog:check   # Exit 1 when the published API differs from the committed catalog
-npm run smoke:live      # Read-only live check (needs SHOPMONKEY_API_KEY and a build)
+npm run smoke:live      # Read-only live check; run where SHOPMONKEY_API_KEY is already injected, never via GitHub
 ```
 
 The test suite covers API mappings, MCP protocol behavior, OAuth security and restart persistence, HTTP hardening, error paths and transport validation.

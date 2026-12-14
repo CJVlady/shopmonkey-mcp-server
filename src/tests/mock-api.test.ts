@@ -288,7 +288,7 @@ describe('Mock API — Payments', () => {
   // I2 fix: amount renamed to amountCents, value is integer cents
   it('create_payment sends correct body with amountCents', async () => {
     setupMock(mockSuccess({ id: 'pay-new' }));
-    await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 15050, method: 'credit_card' });
+    await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 15050, method: 'credit_card' , confirm: true });
     const body = JSON.parse(capturedRequests[0].body!);
     assert.ok(capturedRequests[0].url.endsWith('/integration/payment/manual/charge'));
     assert.equal(body.orderId, 'ord-1');

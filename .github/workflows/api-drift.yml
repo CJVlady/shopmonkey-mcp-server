@@ -5,7 +5,7 @@ name: Shopmonkey API drift
 # `npm run catalog:update`, then review the diff and the coverage tests.
 on:
   schedule:
-    - cron: '17 11 * * 1'   # Mondays 05:17 CT
+    - cron: '17 11 * * 1'   # Mondays 11:17 UTC (05:17 CST, 06:17 CDT)
   workflow_dispatch:
 
 jobs:

@@ -1,7 +1,7 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { shopmonkeyRequestWithMeta } from '../client.js';
 import {
-  buildRequest, coverageSummary, findRoute, routeAccess, searchRoutes,
+  buildRequest, coverageSummary, findRoute, needsConfirmation, routeAccess, searchRoutes,
   type RouteInput, type RouteSpec,
 } from '../catalog/index.js';
 import type { ToolHandlerMap, ToolResponse } from '../types/tools.js';
@@ -19,15 +19,44 @@ function summary(route: RouteSpec) {
   return { routeId: route.id, method: route.method, path: `/v3${route.path}`, title: route.title, access: routeAccess(route) };
 }
 
+/**
+ * When SHOPMONKEY_COMPANY_ID or SHOPMONKEY_LOCATION_ID is set, a returned record that names another company or
+ * location is refused, as the scoped read tools do. Records that carry no such field are returned as they are.
+ */
+function foreignRecord(data: unknown): string | undefined {
+  const company = process.env.SHOPMONKEY_COMPANY_ID || undefined;
+  const location = process.env.SHOPMONKEY_LOCATION_ID || undefined;
+  if (!company && !location) return undefined;
+  const rows = Array.isArray(data) ? data : [data];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    const r = row as Record<string, unknown>;
+    if (company && typeof r.companyId === 'string' && r.companyId !== company) return `company ${r.companyId}`;
+    if (location && typeof r.locationId === 'string' && r.locationId !== location) return `location ${r.locationId}`;
+  }
+  return undefined;
+}
+
+export interface ExecuteOptions extends RouteInput {
+  /** Must be true for deletions, money and customer messages (see needsConfirmation). */
+  confirm?: unknown;
+}
+
 /** Sends one validated request for a catalog route and returns the provider's answer. */
-export async function executeRoute(route: RouteSpec, input: RouteInput): Promise<ToolResponse> {
+export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Promise<ToolResponse> {
   const built = buildRequest(route, input);
   if (!built.ok) return fail(`request does not match the documented ${route.method} /v3${route.path}:\n- ${built.errors.join('\n- ')}`);
+  const pathParams = (input.pathParams && typeof input.pathParams === 'object' ? input.pathParams : {}) as Record<string, unknown>;
+  if (needsConfirmation(route, pathParams) && input.confirm !== true) {
+    return fail(`${route.method} /v3${built.path} deletes data, moves money or messages a customer. Confirm with the owner, then repeat the call with confirm: true.`);
+  }
   const read = routeAccess(route) === 'read';
   const { data, meta } = await shopmonkeyRequestWithMeta<unknown>(
     route.method, built.path, built.body, Object.keys(built.query).length ? built.query : undefined,
     { allowEmptyData: !read },
   );
+  const foreign = foreignRecord(data);
+  if (foreign) return fail(`Shopmonkey returned a record from ${foreign}, outside the configured SHOPMONKEY_COMPANY_ID / SHOPMONKEY_LOCATION_ID scope; nothing is shown.`);
   return ok({
     route: summary(route),
     request: { method: route.method, path: `/v3${built.path}`, query: built.query },
@@ -84,9 +113,18 @@ export const definitions: Tool[] = [
     name: 'execute_api_write',
     description:
       'Call any documented Shopmonkey API route that changes data (POST, PUT, PATCH, DELETE). The request is checked against ' +
-      'the documented path, query and body fields before it is sent, and is never retried automatically when the outcome is ' +
-      'uncertain. Changes live shop data.',
-    inputSchema: { type: 'object' as const, properties: { ...routeRefProperties, ...requestProperties }, additionalProperties: false },
+      'the documented path parameters, query parameters and top-level body fields before it is sent, and is never retried ' +
+      'automatically when the outcome is uncertain. Deletions, payments and customer messages also need confirm: true. ' +
+      'Changes live shop data.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        ...routeRefProperties,
+        ...requestProperties,
+        confirm: { type: 'boolean', description: 'true after the owner approved a deletion, payment or customer message' },
+      },
+      additionalProperties: false,
+    },
   },
 ];
 

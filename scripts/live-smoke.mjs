@@ -2,8 +2,10 @@
 // Read-only live check against a real Shopmonkey account. Calls every documented
 // read route that needs no record ID (GET lists and POST searches, one row each)
 // and reports what the API answered. It never calls a write route.
+// Run it where the key is already injected from the approved secret store (the Railway service shell);
+// never copy the key into GitHub, chat or a file to run it.
 //
-//   SHOPMONKEY_API_KEY=... npm run build && node scripts/live-smoke.mjs
+//   npm run build && npm run smoke:live
 import { ROUTES, routeAccess } from '../dist/catalog/index.js';
 
 const key = process.env.SHOPMONKEY_API_KEY;
@@ -25,8 +27,9 @@ for (const route of targets) {
   results.push({ route: route.id, status });
   await new Promise(r => setTimeout(r, 250));
 }
-const missing = results.filter(r => r.status === 404 || r.status === 405 || r.status >= 500 || r.status < 0);
+const answered = results.filter(r => r.status >= 200 && r.status < 300);
 const denied = results.filter(r => r.status === 401 || r.status === 403);
+const failing = results.filter(r => !answered.includes(r) && !denied.includes(r));
 for (const r of results) console.log(`${String(r.status).padStart(4)}  ${r.route}`);
-console.log(`\n${results.length} read routes checked: ${results.length - missing.length - denied.length} answered, ${denied.length} denied by key permissions, ${missing.length} missing or failing.`);
-process.exit(missing.length ? 1 : 0);
+console.log(`\n${results.length} read routes checked: ${answered.length} answered, ${denied.length} denied by key permissions, ${failing.length} rejected, missing or failing.`);
+process.exit(failing.length ? 1 : 0);

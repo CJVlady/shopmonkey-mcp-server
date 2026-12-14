@@ -121,20 +121,37 @@ describe('Canned Service — Fee line items', () => {
   it('add_canned_service_fee sends POST /canned_service/:id/fee', async () => {
     setupMock(mockSuccess({ id: 'fee-1' }));
     const result = await services.handlers.add_canned_service_fee({
-      cannedServiceId: 'cs-1', name: 'Shop Fee', unitPriceCents: 500,
+      cannedServiceId: 'cs-1', name: 'Shop Fee', amountCents: 500, feeType: 'FixedCents',
     });
     assert.equal(capturedRequests[0].method, 'POST');
     assert.ok(capturedRequests[0].url.includes('/canned_service/cs-1/fee'));
     const body = JSON.parse(capturedRequests[0].body!);
-    assert.equal(body.name, 'Shop Fee');
-    assert.equal(body.unitPriceCents, 500);
+    assert.deepEqual(body, { name: 'Shop Fee', amountCents: 500, feeType: 'FixedCents' });
     assert.ok(!result.isError);
+  });
+
+  it('add_canned_service_fee drops fields the documented Fee body does not have', async () => {
+    // unitPriceCents/description were sent before v2.1.0; Shopmonkey ignores them and keeps a $0 fee.
+    setupMock(mockSuccess({ id: 'fee-1' }));
+    await services.handlers.add_canned_service_fee({ cannedServiceId: 'cs-1', name: 'Shop Fee', unitPriceCents: 500, description: 'x' });
+    assert.deepEqual(JSON.parse(capturedRequests[0].body!), { name: 'Shop Fee' });
+  });
+
+  it('fee, subcontract and tire tools advertise the documented body fields', () => {
+    for (const name of ['add_canned_service_fee', 'add_canned_service_subcontract', 'add_canned_service_tire', 'update_canned_service_fee']) {
+      const def = services.definitions.find(d => d.name === name)!;
+      const props = Object.keys(def.inputSchema.properties ?? {});
+      assert.ok(!props.includes('unitPriceCents'), name);
+      assert.ok(props.includes('name') && props.includes('cannedServiceId'), name);
+    }
+    const fee = services.definitions.find(d => d.name === 'add_canned_service_fee')!;
+    assert.ok(Object.keys(fee.inputSchema.properties ?? {}).includes('amountCents'));
   });
 
   it('update_canned_service_fee sends PUT /canned_service/:id/fee/:itemId', async () => {
     setupMock(mockSuccess({ id: 'fee-1' }));
     const result = await services.handlers.update_canned_service_fee({
-      cannedServiceId: 'cs-1', itemId: 'fee-1', unitPriceCents: 600,
+      cannedServiceId: 'cs-1', itemId: 'fee-1', amountCents: 600,
     });
     assert.equal(capturedRequests[0].method, 'PUT');
     assert.ok(capturedRequests[0].url.includes('/canned_service/cs-1/fee/fee-1'));

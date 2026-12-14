@@ -114,7 +114,7 @@ describe('create_payment', () => {
 
   it('sends the documented POST /integration/payment/manual/charge with required fields', async () => {
     setupMock(mockSuccess({ id: 'pay-new' }));
-    const result = await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 15050 });
+    const result = await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 15050 , confirm: true });
     assert.equal(capturedRequests[0].method, 'POST');
     assert.ok(capturedRequests[0].url.endsWith('/integration/payment/manual/charge'));
     const body = JSON.parse(capturedRequests[0].body!);
@@ -127,7 +127,7 @@ describe('create_payment', () => {
 
   it('maps the legacy method and notes to paymentType and note', async () => {
     setupMock(mockSuccess({ id: 'pay-new' }));
-    await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, method: 'credit_card', notes: 'Visa ending 4242' });
+    await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, method: 'credit_card', notes: 'Visa ending 4242' , confirm: true });
     const body = JSON.parse(capturedRequests[0].body!);
     assert.equal(body.paymentType, 'Card');
     assert.equal(body.note, 'Visa ending 4242');
@@ -137,7 +137,7 @@ describe('create_payment', () => {
 
   it('accepts a documented paymentType and recordedDate', async () => {
     setupMock(mockSuccess({ id: 'pay-new' }));
-    await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, paymentType: 'Reconditioning', recordedDate: '2026-12-14T15:00:00-06:00' });
+    await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, paymentType: 'Reconditioning', recordedDate: '2026-12-14T15:00:00-06:00' , confirm: true });
     const body = JSON.parse(capturedRequests[0].body!);
     assert.equal(body.paymentType, 'Reconditioning');
     assert.equal(body.recordedDate, '2026-12-14T15:00:00-06:00');
@@ -145,9 +145,17 @@ describe('create_payment', () => {
 
   it('rejects an unknown paymentType or method without calling Shopmonkey', async () => {
     setupMock(mockSuccess({ id: 'pay-new' }));
-    const bad = await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, paymentType: 'Bitcoin' });
-    const legacy = await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, method: 'barter' });
+    const bad = await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, paymentType: 'Bitcoin' , confirm: true });
+    const legacy = await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, method: 'barter' , confirm: true });
     assert.ok(bad.isError && legacy.isError);
+    assert.equal(capturedRequests.length, 0);
+  });
+
+  it('refuses to record money without confirm: true', async () => {
+    setupMock(mockSuccess({ id: 'pay-new' }));
+    const result = await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000 });
+    assert.ok(result.isError);
+    assert.match(result.content[0].text, /confirm: true/);
     assert.equal(capturedRequests.length, 0);
   });
 
@@ -183,7 +191,7 @@ describe('create_payment', () => {
 
   it('rejects unknown fields (pickFields security)', async () => {
     setupMock(mockSuccess({ id: 'pay-new' }));
-    await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, hackerField: 'bad' });
+    await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, hackerField: 'bad' , confirm: true });
     const body = JSON.parse(capturedRequests[0].body!);
     assert.equal(body.hackerField, undefined);
   });
