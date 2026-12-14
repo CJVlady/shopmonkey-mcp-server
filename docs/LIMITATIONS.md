@@ -81,14 +81,21 @@ Use `fields` to interpret each tuple in `rows`. Check the scope, observed count,
 **Impact:** Real-time data feeds and bulk export capabilities are not available through the MCP server.
 **Workaround:** Page the list endpoints for periodic data pulls and filter client-side — date filters are not applied server-side (see below). For real-time notifications, use webhooks.
 
-### Request bodies: documented, checked, not yet executed live
+### Live acceptance
+
+The 2026-12-14 run against the Northwest Motors account is in [LIVE-ACCEPTANCE.md](./LIVE-ACCEPTANCE.md): every
+documented read route answered and 49 write routes passed on test records. In that account, shared inventory,
+inventory transfers and TPI scans are off, so their routes answer with a coded refusal;
+`GET /message_template/:id` answers 404 for listed ids, and `GET /workflow/core_charge` timed out.
+
+### Request bodies: documented, checked, partly executed live
 
 Since v3.0.0 every documented route has a tool path (see [CAPABILITIES.md](./CAPABILITIES.md#full-api-coverage-4-tools)).
 Requests through the catalog and workflow tools are checked against the path parameters, query parameters and
 **top-level** body fields Shopmonkey publishes: undocumented fields, missing required fields, wrong types and
 values outside a documented list are refused before the request is sent. Not checked: fields inside nested
 objects, the required flags of the one route whose docs merge several body shapes (`POST /order/:orderId/service`),
-and the legacy tools, which pick their own fields. Writes have fixture tests, not live provider acceptance. The
+and the legacy tools, which pick their own fields. 49 write routes passed live; the rest have fixture tests only. The
 read-only live check runs inside the deployed service with `railway ssh` (the container already has the key, `dist/` and `scripts/`), then `node scripts/live-smoke.mjs`. Not `railway run` or `railway shell`: those copy the key into a process on your own machine; the key never goes into GitHub.
 
 Shopmonkey publishes a JSON body without its field list for 12 routes (a union or array schema). For these the
@@ -100,14 +107,14 @@ body is passed through unchecked:
 `PUT /line_item_assignment/bulk`, `PUT /order/:orderId/part_bulk`, `PUT /order/:orderId/tire_bulk`,
 `PUT /role_notification_config`, `PUT /user/:id/notification_config`.
 
-`create_payment` therefore sends `orderId`, `amountCents`, `paymentType`, `recordedDate` and `note`: the fields
-the published Payment record and the documented manual refund use. Treat its first live payment as acceptance.
+`create_payment` sends `orderId`, `amountCents`, `paymentType`, `recordedDate`, `note` and `provider: "Manual"`.
+The live run confirmed that body (a 1-cent payment was recorded and deleted); without `provider` the API refuses
+it with 400.
 
 ### Routes outside the published reference
 
-Two legacy tools call routes the reference does not list. They are kept because they are read-only and have no
-documented replacement: `list_locations` (`GET /location`) and `list_webhooks` (`GET /webhook`; read a known
-webhook with `get_webhook` if it is refused). A test scans the literal paths in `src/tools/` and the scoped read
+Two legacy tools call routes the reference does not list: `list_locations` (`GET /location`) and `list_webhooks`
+(`GET /webhook`). Both answered normally in the live run of 2026-12-14. A test scans the literal paths in `src/tools/` and the scoped read
 table and fails on any other undocumented route; a path assembled some other way would not be seen by it.
 
 ### Confirmation and scope on the catalog tools

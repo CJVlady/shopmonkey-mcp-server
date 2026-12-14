@@ -145,7 +145,7 @@ export interface FetchAllResult<T> {
  */
 export async function fetchAllRecords<T extends { id?: unknown }>(
   path: string,
-  params?: Record<string, string>,
+  params?: QueryParams,
   options?: { pageSize?: number; maxRecords?: number }
 ): Promise<FetchAllResult<T>> {
   const pageSize = options?.pageSize ?? DEFAULT_PAGE_SIZE;
@@ -194,6 +194,9 @@ export interface RequestResult<T> {
   meta?: ResponseMeta;
 }
 
+/** Query values; an array is sent as repeated keys (provider=A&provider=B), which is what Shopmonkey parses as a list. */
+export type QueryParams = Record<string, string | string[]>;
+
 /** JSON body: an object for most routes, an array for the few that take a list. */
 export type RequestBody = Record<string, unknown> | unknown[];
 
@@ -215,7 +218,7 @@ export async function shopmonkeyRequest<T>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: RequestBody,
-  params?: Record<string, string>
+  params?: QueryParams
 ): Promise<T> {
   const result = await shopmonkeyRequestWithMeta<T>(method, path, body, params);
   return result.data;
@@ -231,7 +234,7 @@ export async function shopmonkeyRequestWithMeta<T>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: RequestBody,
-  params?: Record<string, string>,
+  params?: QueryParams,
   options: RequestOptions = {}
 ): Promise<RequestResult<T>> {
   const apiKey = getApiKey();
@@ -249,7 +252,7 @@ async function shopmonkeyRequestInner<T>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: RequestBody,
-  params?: Record<string, string>,
+  params?: QueryParams,
   options: RequestOptions = {}
 ): Promise<RequestResult<T>> {
   let url: URL;
@@ -261,7 +264,9 @@ async function shopmonkeyRequestInner<T>(
 
   if (params) {
     for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== '') {
+      if (Array.isArray(value)) {
+        for (const item of value) url.searchParams.append(key, item);
+      } else if (value !== undefined && value !== '') {
         url.searchParams.set(key, value);
       }
     }

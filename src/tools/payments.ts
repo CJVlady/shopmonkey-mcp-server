@@ -107,7 +107,8 @@ export const handlers: ToolHandlerMap = {
     if (Number.isNaN(Date.parse(recordedDate))) {
       return { content: [{ type: 'text', text: 'Error: recordedDate must be an ISO 8601 date-time' }], isError: true };
     }
-    const body: Record<string, unknown> = { orderId: String(args.orderId), amountCents: Number(args.amountCents), paymentType, recordedDate };
+    // provider: "Manual" is required by the live API although the reference does not publish this body.
+    const body: Record<string, unknown> = { orderId: String(args.orderId), amountCents: Number(args.amountCents), paymentType, recordedDate, provider: 'Manual' };
     const note = args.note ?? args.notes;
     if (note !== undefined) body.note = String(note);
     const data = await shopmonkeyRequest<Payment>('POST', '/integration/payment/manual/charge', body);

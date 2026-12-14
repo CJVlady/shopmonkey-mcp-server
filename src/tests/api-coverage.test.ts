@@ -443,3 +443,21 @@ test('docs/CAPABILITIES.md documents every tool the server can list', async () =
     delete process.env.SHOPMONKEY_LOCATION_ID;
   }
 });
+
+test('list query values go out as repeated keys, as the live API expects', async () => {
+  process.env.MCP_ENABLE_WRITES = 'false';
+  replies = [{ body: { success: true, data: [] } }];
+  const result = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /purchase_order/cart/order', query: { orderId: 'o', provider: ['PartsTech', 'Nexpart'] } } });
+  assert.notEqual(result.isError, true, text(result));
+  assert.deepEqual(calls[0].query.getAll('provider'), ['PartsTech', 'Nexpart']);
+  assert.equal(calls[0].query.get('orderId'), 'o');
+});
+
+test('facts verified live are returned with the route contract and in workflow tool descriptions', async () => {
+  const spec = JSON.parse(text(await client.callTool({ name: 'get_api_route', arguments: { routeId: 'GET /vehicle/years/:region/:vehicleGroup' } })));
+  assert.match(spec.liveNote, /LightDuty/);
+  const charge = JSON.parse(text(await client.callTool({ name: 'get_api_route', arguments: { routeId: 'POST /integration/payment/manual/charge' } })));
+  assert.match(charge.liveNote, /provider: "Manual"/);
+  const clockIn = (await client.listTools()).tools.find(t => t.name === 'clock_in')!;
+  assert.match(clockIn.description ?? '', /data\.current/);
+});
