@@ -19,20 +19,26 @@ function summary(route: RouteSpec) {
   return { routeId: route.id, method: route.method, path: `/v3${route.path}`, title: route.title, access: routeAccess(route) };
 }
 
+const asRecord = (v: unknown): Record<string, unknown> | undefined =>
+  v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
+
 /**
- * When SHOPMONKEY_COMPANY_ID or SHOPMONKEY_LOCATION_ID is set, a returned record that names another company or
- * location is refused, as the scoped read tools do. Records that carry no such field are returned as they are.
+ * With SHOPMONKEY_COMPANY_ID or SHOPMONKEY_LOCATION_ID set, names the other company or location a record (or a
+ * line embedded in it) belongs to. A record with no companyId/locationId field is not judged.
  */
-function foreignRecord(data: unknown): string | undefined {
+function foreignScope(value: unknown, depth = 0): string | undefined {
   const company = process.env.SHOPMONKEY_COMPANY_ID || undefined;
   const location = process.env.SHOPMONKEY_LOCATION_ID || undefined;
-  if (!company && !location) return undefined;
-  const rows = Array.isArray(data) ? data : [data];
-  for (const row of rows) {
-    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
-    const r = row as Record<string, unknown>;
-    if (company && typeof r.companyId === 'string' && r.companyId !== company) return `company ${r.companyId}`;
-    if (location && typeof r.locationId === 'string' && r.locationId !== location) return `location ${r.locationId}`;
+  const r = asRecord(value);
+  if ((!company && !location) || !r) return undefined;
+  if (company && typeof r.companyId === 'string' && r.companyId !== company) return `company ${r.companyId}`;
+  if (location && typeof r.locationId === 'string' && r.locationId !== location) return `location ${r.locationId}`;
+  if (depth > 0) return undefined;
+  for (const nested of Object.values(r)) {
+    for (const child of Array.isArray(nested) ? nested : [nested]) {
+      const found = foreignScope(child, depth + 1);
+      if (found) return found;
+    }
   }
   return undefined;
 }
@@ -47,7 +53,7 @@ export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Pro
   const built = buildRequest(route, input);
   if (!built.ok) return fail(`request does not match the documented ${route.method} /v3${route.path}:\n- ${built.errors.join('\n- ')}`);
   const pathParams = (input.pathParams && typeof input.pathParams === 'object' ? input.pathParams : {}) as Record<string, unknown>;
-  if (needsConfirmation(route, pathParams) && input.confirm !== true) {
+  if (needsConfirmation(route, pathParams, input.body) && input.confirm !== true) {
     return fail(`${route.method} /v3${built.path} deletes data, moves money or messages a customer. Confirm with the owner, then repeat the call with confirm: true.`);
   }
   const read = routeAccess(route) === 'read';
@@ -55,14 +61,26 @@ export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Pro
     route.method, built.path, built.body, Object.keys(built.query).length ? built.query : undefined,
     { allowEmptyData: !read },
   );
-  const foreign = foreignRecord(data);
-  if (foreign) return fail(`Shopmonkey returned a record from ${foreign}, outside the configured SHOPMONKEY_COMPANY_ID / SHOPMONKEY_LOCATION_ID scope; nothing is shown.`);
-  return ok({
-    route: summary(route),
-    request: { method: route.method, path: `/v3${built.path}`, query: built.query },
-    data: data ?? null,
-    ...(meta ? { meta } : {}),
-  });
+  const request = { method: route.method, path: `/v3${built.path}`, query: built.query };
+  if (!read) {
+    // The change already happened at Shopmonkey: never hide that, only flag a record outside the scope.
+    const foreign = foreignScope(data);
+    return ok({
+      route: summary(route), request, executed: true, data: data ?? null, ...(meta ? { meta } : {}),
+      ...(foreign ? { scopeWarning: `the written record belongs to ${foreign}, outside the configured scope` } : {}),
+    });
+  }
+  if (Array.isArray(data)) {
+    const kept = data.filter(row => !foreignScope(row));
+    const withheld = data.length - kept.length;
+    return ok({
+      route: summary(route), request, data: kept, ...(meta ? { meta } : {}),
+      ...(withheld ? { scope: { withheldRows: withheld, reason: 'rows from another company or location are not shown' } } : {}),
+    });
+  }
+  const foreign = foreignScope(data);
+  if (foreign) return fail(`Shopmonkey returned a record from ${foreign}, outside the configured SHOPMONKEY_COMPANY_ID / SHOPMONKEY_LOCATION_ID scope; it is not shown.`);
+  return ok({ route: summary(route), request, data: data ?? null, ...(meta ? { meta } : {}) });
 }
 
 const routeRefProperties = {

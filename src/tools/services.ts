@@ -108,45 +108,8 @@ export const definitions: Tool[] = [
     },
   },
 
-  // ── Task 13: Line-item tools (5 types × 3 ops = 15) ──────────────────────
+  // ── Line-item removal (add/update tools are generated from the catalog below) ──
   // Fee line items
-  {
-    name: 'add_canned_service_fee',
-    description: 'Add a fee line item to an existing canned service template.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        cannedServiceId: { type: 'string', description: 'The canned service ID to add the fee to' },
-        name: { type: 'string', description: 'Fee name' },
-        description: { type: 'string', description: 'Fee description' },
-        quantity: { type: 'number', description: 'Quantity' },
-        unitCostCents: { type: 'number', description: 'Unit cost in integer cents' },
-        unitPriceCents: { type: 'number', description: 'Unit price in integer cents' },
-        taxableValueType: { type: 'string', description: 'Taxable value type' },
-        notes: { type: 'string', description: 'Additional notes' },
-      },
-      required: ['cannedServiceId'],
-    },
-  },
-  {
-    name: 'update_canned_service_fee',
-    description: 'Update a fee line item on a canned service template.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        cannedServiceId: { type: 'string', description: 'The canned service ID' },
-        itemId: { type: 'string', description: 'The fee line item ID to update' },
-        name: { type: 'string', description: 'Updated fee name' },
-        description: { type: 'string', description: 'Updated description' },
-        quantity: { type: 'number', description: 'Updated quantity' },
-        unitCostCents: { type: 'number', description: 'Updated unit cost in integer cents' },
-        unitPriceCents: { type: 'number', description: 'Updated unit price in integer cents' },
-        taxableValueType: { type: 'string', description: 'Taxable value type' },
-        notes: { type: 'string', description: 'Additional notes' },
-      },
-      required: ['cannedServiceId', 'itemId'],
-    },
-  },
   {
     name: 'remove_canned_service_fee',
     description: 'Remove a fee line item from a canned service template.',
@@ -161,41 +124,6 @@ export const definitions: Tool[] = [
   },
   // Labor line items
   {
-    name: 'add_canned_service_labor',
-    description: 'Add a labor line item to an existing canned service template.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        cannedServiceId: { type: 'string', description: 'The canned service ID to add labor to' },
-        name: { type: 'string', description: 'Labor name' },
-        hours: { type: 'number', description: 'Labor hours (e.g. 2.5)' },
-        rateCents: { type: 'number', description: 'Billed labor rate per hour, in integer cents' },
-        costRateCents: { type: 'number', description: 'Internal cost rate per hour, in integer cents' },
-        note: { type: 'string', description: 'Additional notes' },
-        taxable: { type: 'boolean', description: 'Whether this labor line is taxable' },
-      },
-      required: ['cannedServiceId'],
-    },
-  },
-  {
-    name: 'update_canned_service_labor',
-    description: 'Update a labor line item on a canned service template.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        cannedServiceId: { type: 'string', description: 'The canned service ID' },
-        itemId: { type: 'string', description: 'The labor line item ID to update' },
-        name: { type: 'string', description: 'Updated labor name' },
-        hours: { type: 'number', description: 'Updated labor hours' },
-        rateCents: { type: 'number', description: 'Updated billed rate per hour, in integer cents' },
-        costRateCents: { type: 'number', description: 'Updated internal cost rate per hour, in integer cents' },
-        note: { type: 'string', description: 'Additional notes' },
-        taxable: { type: 'boolean', description: 'Whether this labor line is taxable' },
-      },
-      required: ['cannedServiceId', 'itemId'],
-    },
-  },
-  {
     name: 'remove_canned_service_labor',
     description: 'Remove a labor line item from a canned service template.',
     inputSchema: {
@@ -208,44 +136,6 @@ export const definitions: Tool[] = [
     },
   },
   // Part line items
-  {
-    name: 'add_canned_service_part',
-    description: 'Add a part line item to an existing canned service template.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        cannedServiceId: { type: 'string', description: 'The canned service ID to add the part to' },
-        name: { type: 'string', description: 'Part name' },
-        quantity: { type: 'number', description: 'Quantity of parts' },
-        retailCostCents: { type: 'number', description: 'Price charged to the customer, per unit, in integer cents' },
-        wholesaleCostCents: { type: 'number', description: 'Cost paid to the vendor, per unit, in integer cents' },
-        partNumber: { type: 'string', description: 'Vendor part number' },
-        note: { type: 'string', description: 'Additional notes' },
-        taxable: { type: 'boolean', description: 'Whether this part line is taxable' },
-      },
-      required: ['cannedServiceId'],
-    },
-  },
-  {
-    name: 'update_canned_service_part',
-    description: 'Update a part line item on a canned service template.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        cannedServiceId: { type: 'string', description: 'The canned service ID' },
-        itemId: { type: 'string', description: 'The part line item ID to update' },
-        name: { type: 'string', description: 'Updated part name' },
-        quantity: { type: 'number', description: 'Updated quantity' },
-        retailCostCents: { type: 'number', description: 'Updated customer price, per unit, in integer cents' },
-        wholesaleCostCents: { type: 'number', description: 'Updated vendor cost, per unit, in integer cents' },
-        partNumber: { type: 'string', description: 'Vendor part number' },
-        note: { type: 'string', description: 'Additional notes' },
-        taxable: { type: 'boolean', description: 'Whether this part line is taxable' },
-        notes: { type: 'string', description: 'Additional notes' },
-      },
-      required: ['cannedServiceId', 'itemId'],
-    },
-  },
   {
     name: 'remove_canned_service_part',
     description: 'Remove a part line item from a canned service template.',
@@ -260,43 +150,6 @@ export const definitions: Tool[] = [
   },
   // Subcontract line items
   {
-    name: 'add_canned_service_subcontract',
-    description: 'Add a subcontract line item to an existing canned service template.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        cannedServiceId: { type: 'string', description: 'The canned service ID to add the subcontract to' },
-        name: { type: 'string', description: 'Subcontract name' },
-        description: { type: 'string', description: 'Subcontract description' },
-        quantity: { type: 'number', description: 'Quantity' },
-        unitCostCents: { type: 'number', description: 'Unit cost in integer cents' },
-        unitPriceCents: { type: 'number', description: 'Unit price in integer cents' },
-        taxableValueType: { type: 'string', description: 'Taxable value type' },
-        notes: { type: 'string', description: 'Additional notes' },
-      },
-      required: ['cannedServiceId'],
-    },
-  },
-  {
-    name: 'update_canned_service_subcontract',
-    description: 'Update a subcontract line item on a canned service template.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        cannedServiceId: { type: 'string', description: 'The canned service ID' },
-        itemId: { type: 'string', description: 'The subcontract line item ID to update' },
-        name: { type: 'string', description: 'Updated subcontract name' },
-        description: { type: 'string', description: 'Updated description' },
-        quantity: { type: 'number', description: 'Updated quantity' },
-        unitCostCents: { type: 'number', description: 'Updated unit cost in integer cents' },
-        unitPriceCents: { type: 'number', description: 'Updated unit price in integer cents' },
-        taxableValueType: { type: 'string', description: 'Taxable value type' },
-        notes: { type: 'string', description: 'Additional notes' },
-      },
-      required: ['cannedServiceId', 'itemId'],
-    },
-  },
-  {
     name: 'remove_canned_service_subcontract',
     description: 'Remove a subcontract line item from a canned service template.',
     inputSchema: {
@@ -309,43 +162,6 @@ export const definitions: Tool[] = [
     },
   },
   // Tire line items
-  {
-    name: 'add_canned_service_tire',
-    description: 'Add a tire line item to an existing canned service template.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        cannedServiceId: { type: 'string', description: 'The canned service ID to add the tire to' },
-        name: { type: 'string', description: 'Tire name or description' },
-        description: { type: 'string', description: 'Additional description' },
-        quantity: { type: 'number', description: 'Number of tires' },
-        unitCostCents: { type: 'number', description: 'Unit cost in integer cents' },
-        unitPriceCents: { type: 'number', description: 'Unit price in integer cents' },
-        taxableValueType: { type: 'string', description: 'Taxable value type' },
-        notes: { type: 'string', description: 'Additional notes' },
-      },
-      required: ['cannedServiceId'],
-    },
-  },
-  {
-    name: 'update_canned_service_tire',
-    description: 'Update a tire line item on a canned service template.',
-    inputSchema: {
-      type: 'object' as const,
-      properties: {
-        cannedServiceId: { type: 'string', description: 'The canned service ID' },
-        itemId: { type: 'string', description: 'The tire line item ID to update' },
-        name: { type: 'string', description: 'Updated tire name' },
-        description: { type: 'string', description: 'Updated description' },
-        quantity: { type: 'number', description: 'Updated quantity' },
-        unitCostCents: { type: 'number', description: 'Updated unit cost in integer cents' },
-        unitPriceCents: { type: 'number', description: 'Updated unit price in integer cents' },
-        taxableValueType: { type: 'string', description: 'Taxable value type' },
-        notes: { type: 'string', description: 'Additional notes' },
-      },
-      required: ['cannedServiceId', 'itemId'],
-    },
-  },
   {
     name: 'remove_canned_service_tire',
     description: 'Remove a tire line item from a canned service template.',
@@ -390,12 +206,14 @@ type LineKind = typeof LINE_KINDS[number];
 const lineRoute = (kind: LineKind, op: 'add' | 'update') =>
   findRoute({ routeId: op === 'add' ? `POST /canned_service/:id/${kind}` : `PUT /canned_service/:id/${kind}/:itemId` })!;
 const LINE_FIELDS = Object.fromEntries(LINE_KINDS.map(k => [k, lineRoute(k, 'add').body!.fields.map(f => f.name)])) as Record<LineKind, string[]>;
+/** Refuses a field the route does not document instead of dropping it: a silent drop is a $0 line that reports success. */
+function undocumentedLineFields(args: Record<string, unknown>, allowed: string[]) {
+  const unknown = Object.keys(args).filter(k => k !== 'cannedServiceId' && k !== 'itemId' && !allowed.includes(k));
+  return unknown.length
+    ? { content: [{ type: 'text', text: `Error: ${unknown.join(', ')} ${unknown.length > 1 ? 'are' : 'is'} not documented for this line item (allowed: ${allowed.join(', ')})` }], isError: true }
+    : undefined;
+}
 const LINE_UPDATE_FIELDS = Object.fromEntries(LINE_KINDS.map(k => [k, lineRoute(k, 'update').body!.fields.map(f => f.name)])) as Record<LineKind, string[]>;
-
-// Fee, subcontract and tire keep the original pass-through allowlist. They are
-// very likely affected the same way, but their schemas have not been verified
-// against a live account, and guessing is what caused this bug in the first
-// place. See docs/LIMITATIONS.md.
 
 function applyDefaultLocation(params: Record<string, string>): void {
   if (!params.locationId) {
@@ -559,6 +377,8 @@ export const handlers: ToolHandlerMap = {
   // Fee
   async add_canned_service_fee(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
+    const unknown = undocumentedLineFields(args, LINE_FIELDS.fee);
+    if (unknown) return unknown;
     const body = pickFields(args, LINE_FIELDS.fee);
     const data = await shopmonkeyRequest<CannedServiceFee>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/fee`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -567,6 +387,8 @@ export const handlers: ToolHandlerMap = {
   async update_canned_service_fee(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
     if (!args.itemId) return { content: [{ type: 'text', text: 'Error: itemId is required' }], isError: true };
+    const unknown = undocumentedLineFields(args, LINE_UPDATE_FIELDS.fee);
+    if (unknown) return unknown;
     const body = pickFields(args, LINE_UPDATE_FIELDS.fee);
     const data = await shopmonkeyRequest<CannedServiceFee>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/fee/${sanitizePathParam(String(args.itemId))}`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -582,6 +404,8 @@ export const handlers: ToolHandlerMap = {
   // Labor
   async add_canned_service_labor(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
+    const unknown = undocumentedLineFields(args, LINE_FIELDS.labor);
+    if (unknown) return unknown;
     const body = pickFields(args, LINE_FIELDS.labor);
     const data = await shopmonkeyRequest<CannedServiceLabor>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/labor`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -590,6 +414,8 @@ export const handlers: ToolHandlerMap = {
   async update_canned_service_labor(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
     if (!args.itemId) return { content: [{ type: 'text', text: 'Error: itemId is required' }], isError: true };
+    const unknown = undocumentedLineFields(args, LINE_UPDATE_FIELDS.labor);
+    if (unknown) return unknown;
     const body = pickFields(args, LINE_UPDATE_FIELDS.labor);
     const data = await shopmonkeyRequest<CannedServiceLabor>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/labor/${sanitizePathParam(String(args.itemId))}`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -605,6 +431,8 @@ export const handlers: ToolHandlerMap = {
   // Part
   async add_canned_service_part(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
+    const unknown = undocumentedLineFields(args, LINE_FIELDS.part);
+    if (unknown) return unknown;
     const body = pickFields(args, LINE_FIELDS.part);
     const data = await shopmonkeyRequest<CannedServicePart>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/part`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -613,6 +441,8 @@ export const handlers: ToolHandlerMap = {
   async update_canned_service_part(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
     if (!args.itemId) return { content: [{ type: 'text', text: 'Error: itemId is required' }], isError: true };
+    const unknown = undocumentedLineFields(args, LINE_UPDATE_FIELDS.part);
+    if (unknown) return unknown;
     const body = pickFields(args, LINE_UPDATE_FIELDS.part);
     const data = await shopmonkeyRequest<CannedServicePart>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/part/${sanitizePathParam(String(args.itemId))}`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -628,6 +458,8 @@ export const handlers: ToolHandlerMap = {
   // Subcontract
   async add_canned_service_subcontract(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
+    const unknown = undocumentedLineFields(args, LINE_FIELDS.subcontract);
+    if (unknown) return unknown;
     const body = pickFields(args, LINE_FIELDS.subcontract);
     const data = await shopmonkeyRequest<CannedServiceSubcontract>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/subcontract`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -636,6 +468,8 @@ export const handlers: ToolHandlerMap = {
   async update_canned_service_subcontract(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
     if (!args.itemId) return { content: [{ type: 'text', text: 'Error: itemId is required' }], isError: true };
+    const unknown = undocumentedLineFields(args, LINE_UPDATE_FIELDS.subcontract);
+    if (unknown) return unknown;
     const body = pickFields(args, LINE_UPDATE_FIELDS.subcontract);
     const data = await shopmonkeyRequest<CannedServiceSubcontract>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/subcontract/${sanitizePathParam(String(args.itemId))}`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -651,6 +485,8 @@ export const handlers: ToolHandlerMap = {
   // Tire
   async add_canned_service_tire(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
+    const unknown = undocumentedLineFields(args, LINE_FIELDS.tire);
+    if (unknown) return unknown;
     const body = pickFields(args, LINE_FIELDS.tire);
     const data = await shopmonkeyRequest<CannedServiceTire>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/tire`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -659,6 +495,8 @@ export const handlers: ToolHandlerMap = {
   async update_canned_service_tire(args) {
     if (!args.cannedServiceId) return { content: [{ type: 'text', text: 'Error: cannedServiceId is required' }], isError: true };
     if (!args.itemId) return { content: [{ type: 'text', text: 'Error: itemId is required' }], isError: true };
+    const unknown = undocumentedLineFields(args, LINE_UPDATE_FIELDS.tire);
+    if (unknown) return unknown;
     const body = pickFields(args, LINE_UPDATE_FIELDS.tire);
     const data = await shopmonkeyRequest<CannedServiceTire>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/tire/${sanitizePathParam(String(args.itemId))}`, body);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -682,16 +520,20 @@ export const handlers: ToolHandlerMap = {
   },
 };
 
-for (const def of definitions) {
-  const m = /^(add|update)_canned_service_(fee|labor|part|subcontract|tire)$/.exec(def.name);
-  if (!m) continue;
-  const op = m[1] as 'add' | 'update';
-  const route = lineRoute(m[2] as LineKind, op);
-  const properties: Record<string, object> = {
-    cannedServiceId: { type: 'string', description: 'The canned service ID' },
-    ...(op === 'update' ? { itemId: { type: 'string', description: `The ${m[2]} line item ID` } } : {}),
-  };
-  for (const field of route.body!.fields) properties[field.name] = fieldSchema(field);
-  const required = ['cannedServiceId', ...(op === 'update' ? ['itemId'] : []), ...route.body!.fields.filter(f => f.required).map(f => f.name)];
-  def.inputSchema = { type: 'object', properties, required };
+// add_/update_canned_service_<kind>: schemas come from the documented line routes.
+for (const op of ['add', 'update'] as const) {
+  for (const kind of LINE_KINDS) {
+    const route = lineRoute(kind, op);
+    const properties: Record<string, object> = {
+      cannedServiceId: { type: 'string', description: 'The canned service ID' },
+      ...(op === 'update' ? { itemId: { type: 'string', description: `The ${kind} line item ID` } } : {}),
+    };
+    for (const field of route.body!.fields) properties[field.name] = fieldSchema(field);
+    const required = ['cannedServiceId', ...(op === 'update' ? ['itemId'] : []), ...route.body!.fields.filter(f => f.required).map(f => f.name)];
+    definitions.push({
+      name: `${op}_canned_service_${kind}`,
+      description: `${op === 'add' ? 'Add a' : 'Update a'} ${kind} line item ${op === 'add' ? 'to' : 'on'} a canned service template (documented ${route.method} /v3${route.path}). Fields outside that contract are refused.`,
+      inputSchema: { type: 'object', properties, required, additionalProperties: false },
+    });
+  }
 }

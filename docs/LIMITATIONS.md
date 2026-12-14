@@ -83,14 +83,13 @@ Use `fields` to interpret each tuple in `rows`. Check the scope, observed count,
 
 ### Request bodies: documented, checked, not yet executed live
 
-Since v2.1.0 every documented route has a tool path (see [CAPABILITIES.md](./CAPABILITIES.md#full-api-coverage-4-tools)).
+Since v3.0.0 every documented route has a tool path (see [CAPABILITIES.md](./CAPABILITIES.md#full-api-coverage-4-tools)).
 Requests through the catalog and workflow tools are checked against the path parameters, query parameters and
 **top-level** body fields Shopmonkey publishes: undocumented fields, missing required fields, wrong types and
 values outside a documented list are refused before the request is sent. Not checked: fields inside nested
 objects, the required flags of the one route whose docs merge several body shapes (`POST /order/:orderId/service`),
 and the legacy tools, which pick their own fields. Writes have fixture tests, not live provider acceptance. The
-read-only live check `npm run smoke:live` must run where the key is already injected (the Railway service shell);
-the key never goes into GitHub.
+read-only live check runs inside the deployed service with `railway ssh` (the container already has the key, `dist/` and `scripts/`), then `node scripts/live-smoke.mjs`. Not `railway run` or `railway shell`: those copy the key into a process on your own machine; the key never goes into GitHub.
 
 Shopmonkey publishes a JSON body without its field list for 12 routes (a union or array schema). For these the
 body is passed through unchecked:
@@ -113,11 +112,20 @@ table and fails on any other undocumented route; a path assembled some other way
 
 ### Confirmation and scope on the catalog tools
 
-With writes enabled, deletions (DELETE routes and `/:action` soft deletes with `delete`), payments and refunds,
-payment types and terms, statements and customer messages need `confirm: true`, and so does `create_payment`.
-When `SHOPMONKEY_COMPANY_ID` or `SHOPMONKEY_LOCATION_ID` is set, `get_api_data`, `execute_api_write` and the
-workflow tools refuse any returned record whose `companyId` or `locationId` names another company or location.
-They do not add a location filter to the request; pass one in `query` or `body` where the route documents it.
+With writes enabled, the catalog and workflow tools need `confirm: true` for deletions (DELETE routes and
+`/:action` soft deletes with `delete`), payments and refunds, payment types and terms, statements, customer
+messages, appointment writes that send a confirmation, reminder, SMS or email, and webhook registrations (they
+send shop events to an outside URL). `create_payment` needs it too. `confirm` is set by the calling model: it is a
+deliberate second step after asking the owner, not proof that the owner approved. The legacy `delete_webhook`,
+`create_webhook`, `update_webhook`, `delete_canned_service` and `remove_canned_service_*` tools are gated only by
+`MCP_ENABLE_WRITES`.
+
+When `SHOPMONKEY_COMPANY_ID` or `SHOPMONKEY_LOCATION_ID` is set, the catalog and workflow tools check every
+returned record and the lines embedded in it. A list keeps its in-scope rows and reports `scope.withheldRows`; a
+single record from another company or location is refused; a write is never hidden (the change already happened)
+but carries a `scopeWarning`. Records without `companyId`/`locationId` are not judged, and no location filter is
+added to the request: pass one in `query` or `body` where the route documents it. Set both variables in production;
+without them `get_api_data` reads every company, location and account setting the key can see.
 
 ### Keeping up with the reference
 
@@ -151,7 +159,7 @@ Filtered order queries scan first and then apply the requested page in ID order.
 
 ### Unknown body fields are accepted, ignored, and answered with 200
 
-**Status:** Fixed for every canned-service line item (v2.1.0); catalog tools refuse undocumented top-level fields
+**Status:** Fixed for every canned-service line item (v3.0.0); catalog tools refuse undocumented top-level fields
 **Behaviour:** Shopmonkey does not reject unrecognised keys in a request body. It
 drops them, applies its own defaults for the fields you meant to set, and returns
 HTTP 200. A write that sets nothing is indistinguishable from a write that worked.
@@ -172,7 +180,7 @@ The schemas differ per line-item type:
 | Labor | `hours`, `rateCents`, `costRateCents`, `note` |
 | Part | `quantity`, `retailCostCents`, `wholesaleCostCents`, `note` |
 
-Since v2.1.0 every canned-service line-item tool (fee, labor, part, subcontract,
+Since v3.0.0 every canned-service line-item tool (fee, labor, part, subcontract,
 tire) takes its field list from the published contract of its route in the
 generated catalog, so the fee tools send `amountCents`, `feeType` and `percent`
 instead of the unit price fields that Shopmonkey ignored. Fields outside the

@@ -18,9 +18,18 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
-## [2.1.0] — 2026-12-14
+## [3.0.0] — 2026-12-14
 
 Full coverage of the published Shopmonkey API.
+
+### Breaking
+
+- `create_payment` requires `confirm: true`. It called `POST /payment`, which is not a documented route, so no
+  existing call recorded a payment.
+- `add_/update_canned_service_*` refuse fields their documented route does not have, instead of dropping them.
+  Fee, subcontract and tire take the documented fields (`amountCents`, `feeType`, `percent`, ...); the unit price
+  fields they accepted before were ignored by Shopmonkey and never set anything. `add_canned_service_fee`,
+  `_subcontract` and `_tire` require `name`, as the reference does.
 
 ### Added
 
@@ -28,8 +37,9 @@ Full coverage of the published Shopmonkey API.
   across 46 resource pages, with path, query and body field contracts.
 - `search_api_routes`, `get_api_route`, `get_api_data` and `execute_api_write`: any documented route can be
   read or written. Path, query and top-level body fields are checked against the documented contract before
-  they are sent. Deletions, payments and customer messages need `confirm: true`; with a configured company or
-  location scope, records from another company or location are refused.
+  they are sent. Deletions, payments, customer messages, appointment notifications and webhook registrations
+  need `confirm: true`. With a configured company or location scope, reads withhold records (and records with
+  embedded lines) from another company or location, and writes report them.
 - 65 typed shop workflow tools built from the catalog: service line items (labor, parts, fees, subcontracts,
   tires), approvals, pricing, board moves, order PDFs and files, inspections, time clock, inventory parts,
   purchase orders, part returns, customer email and phone, mileage, messages, refunds.
@@ -44,9 +54,6 @@ Full coverage of the published Shopmonkey API.
 - `create_payment` now records through the documented `POST /integration/payment/manual/charge` with a
   `paymentType`; `method` and `notes` remain as aliases. `POST /payment` is not a documented route. It now
   requires `confirm: true`.
-- `add_/update_canned_service_fee`, `_subcontract` and `_tire` send the documented fields of their routes
-  (`amountCents`, `feeType`, ...) instead of unit price fields Shopmonkey ignored; labor and part take their field
-  lists from the catalog too.
 - `delete_canned_service` uses the documented soft delete `PATCH /canned_service/:id/delete`.
 - `list_inventory_parts` and `search_parts` use the documented `POST /inventory_part/search`.
 - Read-only POST routes (searches and lookups) are retried like GETs; writes never are. Retry safety is decided

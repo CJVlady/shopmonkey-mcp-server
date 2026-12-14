@@ -16,9 +16,9 @@ Tools serve two primary integration patterns:
 Every route in Shopmonkey's published API reference (390 routes across 46 resource pages, captured in
 `src/catalog/routes.generated.ts`) is reachable through these tools. Each request is checked against the
 documented path parameters, query parameters and top-level body fields before it is sent; Shopmonkey itself
-accepts unknown fields and silently ignores them. Deletions, payments and customer messages need
-`confirm: true`. With `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, a record from another company or
-location is refused. `src/tests/api-coverage.test.ts` calls every route through the MCP
+accepts unknown fields and silently ignores them. Deletions, payments, customer messages and webhook
+registrations need `confirm: true`. With `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from
+another company or location are withheld (see [LIMITATIONS.md](./LIMITATIONS.md#confirmation-and-scope-on-the-catalog-tools)). `src/tests/api-coverage.test.ts` calls every route through the MCP
 protocol and checks the exact method, path, query and body that reach the API.
 
 | Tool | Access | Use Case |

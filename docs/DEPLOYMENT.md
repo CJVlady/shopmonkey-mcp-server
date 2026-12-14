@@ -42,7 +42,8 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `OAUTH_STATE_PATH` | Required; `/data/oauth-state.sqlite` |
 | `NODE_ENV` | Required; `production` |
 | `MCP_ENABLE_WRITES` | Required for this rollout; `false` |
-| `SHOPMONKEY_LOCATION_ID` | Optional location scope |
+| `SHOPMONKEY_COMPANY_ID` | Required for production; with the location ID, scopes every catalog read |
+| `SHOPMONKEY_LOCATION_ID` | Required for production; default location for legacy tools and scope check for catalog tools |
 | `MCP_AUTH_TOKEN` | Optional independent CLI/diagnostic credential |
 
 Do not print secret values while verifying configuration.

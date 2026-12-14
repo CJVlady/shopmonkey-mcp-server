@@ -38,7 +38,7 @@ Also set `EXTERNAL_URL`, `OAUTH_SIGNING_SECRET`, `OAUTH_PASSWORD`, and `SHOPMONK
 
 The server has 156 tools: 70 legacy, 17 scoped reads, 4 catalog tools that reach every documented route, and 65 workflow tools built from the catalog (`SHOPMONKEY_TOOL_PROFILE=compact` hides the 65). With `MCP_ENABLE_WRITES=false`, the remote server exposes 56 read-only tools by default, or 73 when both `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` are configured with verified scope. Hidden write calls are rejected. With that scope configured, the catalog tools also refuse any returned record that names another company or location. With writes enabled, deletions, payments and customer messages additionally need `confirm: true`. The new read and write tools require live acceptance of their exact fields, pagination and permissions before production use. Mutations never retry automatically after uncertain network or retryable HTTP errors; reconcile the native object first. Search tools may use HTTP POST against Shopmonkey search endpoints without mutating provider records; retry safety is decided by the documented route a request matches.
 
-Run the read-only live check (`npm run smoke:live`) only where `SHOPMONKEY_API_KEY` is already injected from the approved secret store, for example the Railway service shell. Do not copy the key into GitHub to run it.
+Run the read-only live check inside the deployed service with `railway ssh` (the container already has the key, `dist/` and `scripts/`), then `node scripts/live-smoke.mjs`. Not `railway run` or `railway shell`: those copy the key into a process on your own machine. Never copy the key into GitHub to run it.
 
 ## Client acceptance
 

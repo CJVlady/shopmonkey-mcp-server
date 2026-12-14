@@ -2,8 +2,8 @@
 // Read-only live check against a real Shopmonkey account. Calls every documented
 // read route that needs no record ID (GET lists and POST searches, one row each)
 // and reports what the API answered. It never calls a write route.
-// Run it where the key is already injected from the approved secret store (the Railway service shell);
-// never copy the key into GitHub, chat or a file to run it.
+// Run it inside the deployed service (`railway ssh`, then `node scripts/live-smoke.mjs`), where the key is
+// already injected. Never copy the key into GitHub, chat or a file to run it.
 //
 //   npm run build && npm run smoke:live
 import { ROUTES, routeAccess } from '../dist/catalog/index.js';

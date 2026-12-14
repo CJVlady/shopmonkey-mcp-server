@@ -128,7 +128,7 @@ export function inputSchemaFor(route: RouteSpec): Tool['inputSchema'] {
     }
   }
   // Soft deletes (/:action) are confirmed only for action=delete; executeRoute checks the actual call.
-  if (needsConfirmation(route, { action: 'delete' })) {
+  if (needsConfirmation(route, { action: 'delete' }, { sendConfirmation: true })) {
     properties.confirm = { type: 'boolean', description: 'true after the owner approved this deletion, payment or customer message' };
   }
   return { type: 'object', properties, additionalProperties: false, ...(required.length ? { required } : {}) };

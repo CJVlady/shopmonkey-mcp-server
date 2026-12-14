@@ -147,9 +147,9 @@ and the reports simply took the first 100 records and called it the answer.
 Fixed in `adacf3a`: `shopmonkeyRequestWithMeta` preserves it and `fetchAllRecords`
 terminates on `hasMore` where the API provides it.
 
-## v2.1.0: the catalog is generated, not transcribed
+## v3.0.0: the catalog is generated, not transcribed
 
-The failure described above was hand-copying routes. Since v2.1.0 the route list, parameters and body fields
+The failure described above was hand-copying routes. Since v3.0.0 the route list, parameters and body fields
 are parsed from the published resource pages by `scripts/generate-api-catalog.mjs` into
 `src/catalog/routes.generated.ts`. Tests prove every catalog route is reachable and that hand-written tools call
 only catalog routes (two read-only exceptions are named in LIMITATIONS.md). A weekly workflow fails when the

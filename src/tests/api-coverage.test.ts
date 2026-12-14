@@ -309,24 +309,46 @@ test('deletions, money and customer messages need confirm: true', async () => {
     assert.match(text(result), /confirm: true/, tool);
   }
   assert.equal(calls.length, 0);
+  const notify = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PUT /appointment/:id', pathParams: { id: 'a' }, body: { sendRescheduleConfirmation: true } } });
+  assert.match(text(notify), /confirm: true/);
+  const hook = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'POST /webhook', body: { name: 'x', url: 'https://example.com', triggers: [] } } });
+  assert.match(text(hook), /confirm: true/);
+  assert.equal(calls.length, 0);
+  const quiet = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PUT /appointment/:id', pathParams: { id: 'a' }, body: { sendRescheduleConfirmation: false } } });
+  assert.notEqual(quiet.isError, true, text(quiet));
   const restore = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PATCH /order/:id/:action', pathParams: { id: 'o', action: 'undelete' } } });
   assert.notEqual(restore.isError, true, text(restore));
   const ordinary = await client.callTool({ name: 'move_order', arguments: { id: 'o', body: fixtureFor(findRoute({ routeId: 'PUT /order/:id/move' })!).body } });
   assert.notEqual(ordinary.isError, true, text(ordinary));
 });
 
-test('with a configured scope, records from another company or location are refused', async () => {
+test('with a configured scope, reads withhold records from another company or location; writes report them', async () => {
   process.env.SHOPMONKEY_COMPANY_ID = 'c1';
   process.env.SHOPMONKEY_LOCATION_ID = 'l1';
   try {
-    replies = [{ body: { success: true, data: [{ id: 'a', companyId: 'c1', locationId: 'l1' }, { id: 'b', companyId: 'c1', locationId: 'l2' }] } }];
-    const foreign = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /vendor' } });
+    replies = [{ body: { success: true, data: [
+      { id: 'a', companyId: 'c1', locationId: 'l1' },
+      { id: 'b', companyId: 'c1', locationId: 'l2' },
+      { id: 'c', companyId: 'c1', locationId: 'l1', items: [{ id: 'c1-line', locationId: 'l9' }] },
+    ] } }];
+    const list = JSON.parse(text(await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /vendor' } })));
+    assert.deepEqual(list.data.map((r: { id: string }) => r.id), ['a']);
+    assert.equal(list.scope.withheldRows, 2);
+
+    replies = [{ body: { success: true, data: { id: 'v', companyId: 'c2' } } }];
+    const foreign = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /vendor/:id', pathParams: { id: 'v' } } });
     assert.equal(foreign.isError, true);
     assert.match(text(foreign), /outside the configured/);
     assert.doesNotMatch(text(foreign), /"id"/);
+
     replies = [{ body: { success: true, data: { id: 'v', companyId: 'c1', locationId: 'l1' } } }];
     const own = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /vendor/:id', pathParams: { id: 'v' } } });
     assert.notEqual(own.isError, true, text(own));
+
+    replies = [{ body: { success: true, data: { id: 't', locationId: 'l2' } } }];
+    const write = JSON.parse(text(await client.callTool({ name: 'update_timesheet_note', arguments: { id: 't', body: { note: 'x' } } })));
+    assert.equal(write.executed, true);
+    assert.match(write.scopeWarning, /location l2/);
   } finally {
     delete process.env.SHOPMONKEY_COMPANY_ID;
     delete process.env.SHOPMONKEY_LOCATION_ID;

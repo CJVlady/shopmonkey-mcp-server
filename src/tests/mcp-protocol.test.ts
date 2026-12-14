@@ -172,7 +172,7 @@ describe('MCP Protocol — Tool Count Verification', () => {
   });
 });
 
-describe('Private v2.1 release metadata', () => {
+describe('Private v3 release metadata', () => {
   it('identifies the CJVlady fork and Node 24 release', () => {
     const root = join(__dirname, '..', '..');
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
@@ -182,7 +182,7 @@ describe('Private v2.1 release metadata', () => {
       homepage: string;
       engines: { node: string };
     };
-    assert.equal(pkg.version, '2.1.0');
+    assert.equal(pkg.version, '3.0.0');
     assert.equal(pkg.repository.url, 'https://github.com/CJVlady/shopmonkey-mcp-server.git');
     assert.equal(pkg.bugs.url, 'https://github.com/CJVlady/shopmonkey-mcp-server/issues');
     assert.equal(pkg.homepage, 'https://github.com/CJVlady/shopmonkey-mcp-server#readme');

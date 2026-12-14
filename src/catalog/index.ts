@@ -26,14 +26,22 @@ export function isSafeReadRequest(method: string, concretePath: string): boolean
   return route ? routeAccess(route) === 'read' : method.toUpperCase() === 'GET';
 }
 
+const NOTIFY_FLAGS = ['sendConfirmation', 'sendReminder', 'sendRescheduleConfirmation', 'useSMS', 'useEmail'];
+
 /**
- * Writes that need an explicit `confirm: true`: deletions, money (payments, refunds, payment types) and
- * messages that reach customers. Everything else is already gated by MCP_ENABLE_WRITES.
+ * Writes that need an explicit `confirm: true`: deletions, money (payments, refunds, payment settings,
+ * statements), anything that reaches a customer (messages, appointment notifications) and webhook registrations,
+ * which send shop events to an outside URL. Everything else is already gated by MCP_ENABLE_WRITES.
  */
-export function needsConfirmation(route: RouteSpec, pathParams: Record<string, unknown> = {}): boolean {
+export function needsConfirmation(route: RouteSpec, pathParams: Record<string, unknown> = {}, body?: unknown): boolean {
   if (routeAccess(route) === 'read') return false;
-  return isDestructive(route, pathParams)
-    || /^\/(integration\/payment|payment_type_config|payment_term|message|statement)(\/|$)/.test(route.path);
+  if (isDestructive(route, pathParams)) return true;
+  if (/^\/(integration\/payment|payment_type_config|payment_term|message|statement|webhook)(\/|$)/.test(route.path)) return true;
+  if (/^\/appointment(\/|$)/.test(route.path)) {
+    const items = Array.isArray(body) ? body : [body];
+    return items.some(item => isPlainObject(item) && NOTIFY_FLAGS.some(flag => item[flag] === true));
+  }
+  return false;
 }
 
 /** DELETE, and the PATCH `/:action` soft-delete routes when the action is `delete`. */

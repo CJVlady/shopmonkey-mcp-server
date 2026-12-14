@@ -130,11 +130,13 @@ describe('Canned Service — Fee line items', () => {
     assert.ok(!result.isError);
   });
 
-  it('add_canned_service_fee drops fields the documented Fee body does not have', async () => {
-    // unitPriceCents/description were sent before v2.1.0; Shopmonkey ignores them and keeps a $0 fee.
+  it('add_canned_service_fee refuses fields the documented Fee body does not have', async () => {
+    // unitPriceCents/description were sent before v3.0.0; Shopmonkey ignores them and keeps a $0 fee.
     setupMock(mockSuccess({ id: 'fee-1' }));
-    await services.handlers.add_canned_service_fee({ cannedServiceId: 'cs-1', name: 'Shop Fee', unitPriceCents: 500, description: 'x' });
-    assert.deepEqual(JSON.parse(capturedRequests[0].body!), { name: 'Shop Fee' });
+    const result = await services.handlers.add_canned_service_fee({ cannedServiceId: 'cs-1', name: 'Shop Fee', unitPriceCents: 500, description: 'x' });
+    assert.ok(result.isError);
+    assert.match(result.content[0].text, /unitPriceCents, description are not documented/);
+    assert.equal(capturedRequests.length, 0);
   });
 
   it('fee, subcontract and tire tools advertise the documented body fields', () => {
@@ -186,14 +188,16 @@ describe('Canned Service — Labor line items', () => {
     assert.ok(!result.isError);
   });
 
-  it('add_canned_service_labor drops fields the Labor schema does not have', async () => {
+  it('add_canned_service_labor refuses fields the Labor schema does not have', async () => {
     // quantity/unitPriceCents are not Labor fields. Shopmonkey would accept them,
-    // ignore them, default hours to 1 and return 200. Issue #1.
+    // ignore them, default hours to 1 and return 200. Issue #1. Refusing is safer than dropping.
     setupMock(mockSuccess({ id: 'labor-line-1' }));
-    await services.handlers.add_canned_service_labor({
+    const result = await services.handlers.add_canned_service_labor({
       cannedServiceId: 'cs-1', name: 'Fab', quantity: 10, unitPriceCents: 20000, description: 'x',
     });
-    assert.deepEqual(JSON.parse(capturedRequests[0].body!), { name: 'Fab' });
+    assert.ok(result.isError);
+    assert.match(result.content[0].text, /quantity, unitPriceCents, description are not documented/);
+    assert.equal(capturedRequests.length, 0);
   });
 
   it('update_canned_service_labor sends PUT with the Labor schema', async () => {
@@ -224,15 +228,15 @@ describe('Canned Service — Part line items', () => {
     assert.ok(!result.isError);
   });
 
-  it('add_canned_service_part drops fields the Part schema does not have', async () => {
+  it('add_canned_service_part refuses fields the Part schema does not have', async () => {
     // The API ignores unknown keys and applies defaults while returning 200, so
     // sending unitPriceCents here silently persisted a zero price. Issue #1.
     setupMock(mockSuccess({ id: 'part-line-1' }));
-    await services.handlers.add_canned_service_part({
+    const result = await services.handlers.add_canned_service_part({
       cannedServiceId: 'cs-1', name: 'Oil Filter', unitPriceCents: 1299, unitCostCents: 700, description: 'x',
     });
-    const body = JSON.parse(capturedRequests[0].body!);
-    assert.deepEqual(body, { name: 'Oil Filter' });
+    assert.ok(result.isError);
+    assert.equal(capturedRequests.length, 0);
   });
 
   it('update_canned_service_part sends PUT', async () => {
