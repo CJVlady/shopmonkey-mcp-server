@@ -20,12 +20,12 @@ Mount one persistent Railway volume at `/data`, then set:
 ```text
 NODE_ENV=production
 OAUTH_STATE_PATH=/data/oauth-state.sqlite
-MCP_ENABLE_WRITES=false
+MCP_ENABLE_WRITES=true
 SHOPMONKEY_COMPANY_ID=<native company id>
 SHOPMONKEY_LOCATION_ID=<native location id>
 ```
 
-The two scope IDs are not secrets. Set them before production use: without them `get_api_data` reads every
+Writes are on in production since 2026-12-14 (CJ), after the live write acceptance in LIVE-ACCEPTANCE.md; set `false` to return to read-only. The two scope IDs are not secrets. Set them before production use: without them `get_api_data` reads every
 company, location and account setting the key can see. The server does not refuse to start without them yet.
 
 Also set `EXTERNAL_URL`, `OAUTH_SIGNING_SECRET`, `OAUTH_PASSWORD`, and `SHOPMONKEY_API_KEY` directly in the approved secret store. Never place their values in GitHub, chat, Drive, Linear, logs or test fixtures. `MCP_AUTH_TOKEN` is optional and must be independent from every other credential.

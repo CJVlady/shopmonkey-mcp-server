@@ -27,6 +27,23 @@ jobs:
       - name: Test
         run: npm test
 
+      # Railway runs `npm test` during the build with the service variables set.
+      # Same names, placeholder values: the suite must still pass and never use them.
+      - name: Test with deployment variables present
+        run: npm test
+        env:
+          NODE_ENV: production
+          MCP_ENABLE_WRITES: 'true'
+          SHOPMONKEY_API_KEY: placeholder-not-a-key
+          SHOPMONKEY_COMPANY_ID: placeholder-company
+          SHOPMONKEY_LOCATION_ID: placeholder-location
+          SHOPMONKEY_TOOL_PROFILE: compact
+          EXTERNAL_URL: https://placeholder.invalid
+          OAUTH_SIGNING_SECRET: placeholder-signing-secret-of-at-least-32-bytes
+          OAUTH_PASSWORD: placeholder-password-24-chars
+          OAUTH_STATE_PATH: /nonexistent/oauth-state.sqlite
+          MCP_AUTH_TOKEN: placeholder-token
+
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 

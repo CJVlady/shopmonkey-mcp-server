@@ -13,7 +13,7 @@ This deployment is single-tenant and private. It is not a public hosted Shopmonk
 
 `railway.json` is authoritative:
 
-- Build: `npm ci && npm run build && npm test`
+- Build: `npm ci && npm run build && npm test`. Railway exposes the service variables during the build; `npm test` (scripts/run-tests.mjs) removes every `SHOPMONKEY_*`, `OAUTH_*` and `MCP_*` variable plus `EXTERNAL_URL`, `NODE_ENV` and `PORT` before the suite runs, so the build never sees the production key or scope. CI runs the suite a second time with those variables set to placeholders.
 - Start: `npm run start:http`
 - Readiness check: `/ready`
 - Restart policy: on failure, at most three retries
@@ -41,7 +41,7 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `OAUTH_PASSWORD` | Required; independent owner password of at least 24 characters |
 | `OAUTH_STATE_PATH` | Required; `/data/oauth-state.sqlite` |
 | `NODE_ENV` | Required; `production` |
-| `MCP_ENABLE_WRITES` | Required for this rollout; `false` |
+| `MCP_ENABLE_WRITES` | Required; `true` in production since 2026-12-14 (CJ), after the live write acceptance in LIVE-ACCEPTANCE.md |
 | `SHOPMONKEY_COMPANY_ID` | Required for production; with the location ID, scopes every catalog read |
 | `SHOPMONKEY_LOCATION_ID` | Required for production; default location for legacy tools and scope check for catalog tools |
 | `MCP_AUTH_TOKEN` | Optional independent CLI/diagnostic credential |
@@ -62,7 +62,7 @@ curl --silent --show-error --dump-header - --output /dev/null \
 
 Expected results are `{"status":"ok"}`, `{"status":"ready"}`, and HTTP 401 with a `WWW-Authenticate` protected-resource pointer.
 
-Complete the OAuth flow in each approved client. With writes disabled, `tools/list` exposes 56 read-only tools (73 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
+Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 156 tools. With writes disabled, `tools/list` exposes 56 read-only tools (73 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
 
 ## Controlled restart test
 

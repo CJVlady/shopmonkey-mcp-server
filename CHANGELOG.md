@@ -18,6 +18,18 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.0.2] — 2026-12-14
+
+### Fixed
+- The Railway build runs `npm test` with the service variables present. With writes enabled and both scope IDs set,
+  14 tests failed there (tool counts and scoped fixtures changed), so v3.0.0 and v3.0.1 could not deploy with the
+  production configuration, and the suite could see the production key. `npm test` now runs through
+  `scripts/run-tests.mjs`, which removes the deployment variables first. CI runs the suite a second time with those
+  variables set to placeholders.
+
+### Changed
+- Docs: production runs with `MCP_ENABLE_WRITES=true` since 2026-12-14 (CJ).
+
 ## [3.0.1] — 2026-12-14
 
 Live acceptance against the Northwest Motors account (docs/LIVE-ACCEPTANCE.md): all 146 read routes answered
