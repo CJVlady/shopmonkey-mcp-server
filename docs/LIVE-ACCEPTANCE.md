@@ -5,10 +5,15 @@ finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v
 
 ## Method
 
-Every request was built by the MCP's own `buildRequest` from the generated catalog, so it is byte for byte what
-`get_api_data` / `execute_api_write` and the workflow tools send. It was executed inside the signed-in
-`app.shopmonkey.cloud` tab with that tab's session token; the token never left the page, and only verdicts came
-back. Scripts: `scripts/live-acceptance/`.
+The owner asked for a full live confirmation of reads and writes, including a test payment on test records, and
+approved it in chat on 2026-12-14 ("do everything yourself, bring it to ideal", in reply to that plan).
+
+The route, method, path template, query and body of every request were produced and checked by the MCP's own
+`buildRequest` from the generated catalog (with placeholder IDs); the in-page runner then filled in the real IDs
+and sent the requests from the signed-in `app.shopmonkey.cloud` tab with that tab's session token. The token never
+left the page, and only verdicts came back. This tests the documented routes and the request shapes the MCP
+produces against the live API. It does not run the server's own client layer (retry rules, envelope checks,
+confirm and scope gates); those are covered by the fixture tests. Scripts: `scripts/live-acceptance/`.
 
 ## Reads: all 146 documented read routes
 
@@ -176,10 +181,11 @@ No route answered `Route ... not found`: every documented read route exists.
 
 ## Writes: 49 write routes on test records
 
-A test customer, vehicle and order (no email or phone, so no notification could reach anyone) were created,
-changed and removed. After each line-item update the service was read back: labor hours, part and tire
+A test customer, vehicle and order were created, changed and removed. The customer never had a phone; an
+`example.com` email was added and deleted before the order existed, so no notification could reach anyone. After each line-item update the service was read back: labor hours, part and tire
 quantities, the fee amount, the sublet price and the service note all held the new values. Everything was
-soft-deleted at the end and no longer reads back (404); no time clock was left open.
+soft-deleted at the end and no longer reads back (404); no time clock was left open. Soft-deleted records stay in
+Shopmonkey's database, and the test order used one order number.
 
 | Route | Result |
 |---|---|
@@ -220,16 +226,16 @@ soft-deleted at the end and no longer reads back (404); no time clock was left o
 | `PUT /inspection/:id/item/:itemId` | Pass: update item |
 | `DELETE /inspection/:id/item/:itemId` | Pass: delete item |
 | `DELETE /inspection/:id` | Pass: delete inspection |
-| `POST /integration/payment/manual/charge` | Pass: 1 cent, needs provider: "Manual" |
-| `DELETE /integration/payment/manual/:id` | Pass: payment gone from search |
+| `POST /integration/payment/manual/charge` | Pass: 1 cent, needs provider: "Manual" (the script's first attempt without it got 400 and recorded nothing; passed in the follow-up step) |
+| `DELETE /integration/payment/manual/:id` | Pass: payment gone from search (follow-up step) |
 | `POST /timesheet/clock_in` | Pass: entry in data.current |
-| `PUT /timesheet/:id/clock_out` | Pass: closed |
-| `DELETE /timesheet/:id` | Pass: removed; no open clock left |
+| `PUT /timesheet/:id/clock_out` | Pass: closed (follow-up step; the script misread the id from `data.current`) |
+| `DELETE /timesheet/:id` | Pass: removed; no open clock left (follow-up step) |
 | `POST /webhook` | Pass: disabled, example.com |
 | `PUT /webhook/:id` | Pass: update |
 | `DELETE /webhook/:id` | Pass: delete |
 | `DELETE /order/:orderId/service/:id` | Pass: delete service |
-| `PATCH /order/:id/:action` | Pass: delete and undelete |
+| `PATCH /order/:id/:action` | Pass: delete (script), undelete and delete again (follow-up payment step) |
 | `PATCH /vehicle/:id/:action` | Pass: soft delete |
 | `PATCH /customer/:id/:action` | Pass: soft delete |
 
@@ -255,6 +261,6 @@ soft-deleted at the end and no longer reads back (404); no time clock was left o
 
 - 12 reads blocked by account features or a provider quirk, 15 reads with no record to read, and
   `GET /workflow/core_charge` (provider timeout).
-- 214 of 263 write routes were not executed live: settings, users, roles, inventory, tax, pricing
+- 195 of the 244 write routes in the catalog were not executed live: settings, users, roles, inventory, tax, pricing
   matrices, statements, messages and other company-wide records. Changing them in the live shop to prove a route
   is not worth the risk; they are covered by the documented contract and the fixture tests only.
