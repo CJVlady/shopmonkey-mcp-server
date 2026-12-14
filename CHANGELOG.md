@@ -28,7 +28,7 @@ because the previous route returned 404 and no working call could break.
   variables set to placeholders.
 
 ### Changed
-- Docs: production runs with `MCP_ENABLE_WRITES=true` since 2026-12-14 (CJ).
+- Docs: the production value of `MCP_ENABLE_WRITES` is `true` (CJ's decision, 2026-12-14), with the 195 write routes not executed live accepted as a known gap. Deployment acceptance step 4 now follows the configuration.
 
 ## [3.0.1] — 2026-12-14
 

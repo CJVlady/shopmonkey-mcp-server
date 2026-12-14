@@ -14,6 +14,7 @@
 
 - The live Railway URL must not be published to HAPI or the official MCP Registry.
 - Production must keep `MCP_ENABLE_WRITES=false`.
+> Superseded on 2026-12-14: CJ decided production runs with `MCP_ENABLE_WRITES=true` (docs/STANDALONE-BRIDGE.md).
 - No raw credentials, tokens, OAuth payloads, Shopmonkey payloads or customer data may be persisted or logged.
 - Production requires `OAUTH_STATE_PATH=/data/oauth-state.sqlite` on a Railway persistent volume.
 - The service remains single-replica.
