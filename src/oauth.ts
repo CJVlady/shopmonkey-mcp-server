@@ -153,9 +153,22 @@ function json(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-function html(res: ServerResponse, status: number, body: string): void {
-  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', ...securityHeaders('html') });
+function html(res: ServerResponse, status: number, body: string, formRedirectTarget?: string): void {
+  const headers = securityHeaders('html');
+  // A form on this page ends in a redirect to the client; browsers check form-action against that redirect too.
+  const origin = formRedirectTarget ? safeOrigin(formRedirectTarget) : null;
+  if (origin) headers['Content-Security-Policy'] = headers['Content-Security-Policy'].replace("form-action 'self'", `form-action 'self' ${origin}`);
+  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
   res.end(body);
+}
+
+function safeOrigin(uri: string): string | null {
+  try {
+    const u = new URL(uri);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : null;
+  } catch {
+    return null;
+  }
 }
 
 async function readBody(req: IncomingMessage, limit = 1024 * 64): Promise<string> {
@@ -207,7 +220,9 @@ interface ClientRecord extends Record<string, unknown> {
 }
 
 function issueClient(redirectUris: string[], name?: string): string {
-  return sign({ ru: redirectUris, name, iat: Math.floor(Date.now() / 1000) } satisfies ClientRecord);
+  // The name is shown on the consent page: no control or direction-override characters, at most 60 characters.
+  const clean = name?.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 60) || undefined;
+  return sign({ ru: redirectUris, name: clean, iat: Math.floor(Date.now() / 1000) } satisfies ClientRecord);
 }
 
 function readClient(clientId: string): ClientRecord | null {
@@ -341,16 +356,19 @@ function audit(event: string, fields: Record<string, string>): void {
   process.stderr.write(`${JSON.stringify({ event, at: new Date().toISOString(), ...fields })}\n`);
 }
 
-function consentPage(clientName: string | undefined, redirectHost: string, email: string, approval: string): string {
+function consentPage(clientName: string | undefined, registeredAt: number, redirectHost: string, email: string, approval: string): string {
   const esc = (v: string): string => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const hostname = redirectHost.split(':')[0];
   const known = KNOWN_CLIENT_HOSTS.includes(hostname) || redirectHost === safeHost(EXTERNAL_URL);
-  const warning = known ? '' : `<p style="background:#fde8e8;color:#8a1c1c;padding:10px 12px;border-radius:8px">`
-    + `${esc(redirectHost)} is not Claude or ChatGPT. Allow only if you started this connection yourself.</p>`;
+  const minutes = Math.max(0, Math.round((Date.now() / 1000 - registeredAt) / 60));
+  const age = minutes < 1 ? 'just now' : minutes < 120 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
+  const foreign = known ? '' : `<p style="background:#fde8e8;color:#8a1c1c;padding:10px 12px;border-radius:8px">`
+    + `<b>${esc(redirectHost)} is not Claude or ChatGPT.</b></p>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Allow access to Shopmonkey</title>`
-    + `<style>body{font:16px system-ui;max-width:420px;margin:12vh auto;padding:0 16px;color:#1a1a1a}button{font:600 16px system-ui;padding:12px 22px;border:0;border-radius:8px;background:#3b6ef6;color:#fff;cursor:pointer}</style></head>`
-    + `<body><h1 style="font-size:20px">Allow ${esc(clientName || 'this client')} to use the Shopmonkey MCP?</h1>`
-    + `<p>Access goes to <b>${esc(redirectHost)}</b>. Signed in as ${esc(email)}.</p>${warning}`
+    + `<style>body{font:16px system-ui;max-width:440px;margin:12vh auto;padding:0 16px;color:#1a1a1a}button{font:600 16px system-ui;padding:12px 22px;border:0;border-radius:8px;background:#3b6ef6;color:#fff;cursor:pointer}</style></head>`
+    + `<body><h1 style="font-size:20px">Give ${esc(redirectHost)} access to the Shopmonkey MCP?</h1>${foreign}`
+    + `<p>Allow only if you started this connection yourself just now. Shopmonkey reads and writes for Northwest Motors go through it.</p>`
+    + `<p style="opacity:.7;font-size:14px">The client calls itself "${esc(clientName || 'unnamed')}", registered ${esc(age)}. Signed in as ${esc(email)}.</p>`
     + `<form method="post" action="${GOOGLE_APPROVE_PATH}"><input type="hidden" name="approval" value="${esc(approval)}"><button type="submit">Allow</button></form>`
     + `</body></html>`;
 }
@@ -554,7 +572,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
     }
 
     if (req.method === 'GET') {
-      html(res, 200, loginPage(carry));
+      html(res, 200, loginPage(carry), redirectUri);
       return true;
     }
 
@@ -623,7 +641,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
     }
     audit('google_sign_in', { email: checked.email, redirectHost });
     const approval = sign({ t: 'approve', p: handoff.p, sub: checked.email, exp: Math.floor(Date.now() / 1000) + APPROVAL_TTL });
-    html(res, 200, consentPage(client.name, redirectHost, checked.email, approval));
+    html(res, 200, consentPage(client.name, client.iat, redirectHost, checked.email, approval), p.get('redirect_uri') ?? '');
     return true;
   }
 
@@ -683,8 +701,9 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
 
     if (grant === 'refresh_token') {
       const rt = verify<{ t: string; cid: string; aud: string; exp: number; sub?: string }>(p.get('refresh_token') ?? '');
-      // A Google-signed client keeps access only while its account is still listed in OWNER_EMAILS.
-      if (rt && rt.sub && rt.sub.includes('@') && !OWNER_EMAILS.includes(rt.sub)) {
+      // With Google sign-in a client keeps access only while its account is listed in OWNER_EMAILS;
+      // password-era tokens stop renewing, so those clients reconnect once through Google.
+      if (rt && googleSignIn() && !(rt.sub && OWNER_EMAILS.includes(rt.sub))) {
         json(res, 400, { error: 'invalid_grant', error_description: 'account no longer allowed' });
         return true;
       }

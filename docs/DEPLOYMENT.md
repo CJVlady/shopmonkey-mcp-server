@@ -58,8 +58,9 @@ Google Workspace account use an Internal consent screen. Put the client ID and s
 `OWNER_EMAILS`, then redeploy. Connecting a client then goes through Google instead of the password form, followed
 by one consent page that names the client and the host that receives access (a host other than Claude or ChatGPT
 gets a warning). Each client still needs its own live connection and bounded read before it counts as accepted.
-Clients signed in with the password stay connected until their refresh token lapses; rotate
-`OAUTH_SIGNING_SECRET` to end every existing session at once. A Google-signed client loses access at its next
+With Google sign-in on, clients signed in with the password stop renewing within the hour (their access token
+lapses and refresh is refused) and reconnect once through Google. Rotate `OAUTH_SIGNING_SECRET` to end every session
+at once. A Google-signed client loses access at its next
 refresh when its address leaves `OWNER_EMAILS`. Each sign-in decision is logged as one line (`event`
 `google_sign_in`, `google_sign_in_refused` or `client_approved`, with the account and the client's host).
 

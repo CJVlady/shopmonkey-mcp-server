@@ -168,6 +168,35 @@ test('a client on a foreign host is named with a warning and gets nothing withou
   assert.doesNotMatch(page, /code=/);
 });
 
+test('the consent page lets its form end at the client and shows a cleaned, short client name', async () => {
+  const reg = await post('/register', { redirect_uris: [redirect], client_name: 'Claude\u202e verified ' + 'x'.repeat(200) });
+  const named = (await reg.json()).client_id;
+  const { state, nonce } = await startSignIn(named, redirect);
+  const r = await finish(state, goodClaims(nonce));
+  assert.match(r.headers.get('content-security-policy') ?? '', /form-action 'self' https:\/\/claude\.ai/);
+  const page = await r.text();
+  assert.doesNotMatch(page, /\u202e/);
+  const name = page.match(/calls itself "([^"]*)"/)![1];
+  assert.ok(name.length <= 60, `name shown with ${name.length} characters`);
+  assert.match(page, /Allow only if you started this connection yourself just now/);
+});
+
+test('password-era tokens stop renewing once Google sign-in is on', async () => {
+  const old = await startServer(serverEnv({ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', OAUTH_PASSWORD: 'p'.repeat(32) }));
+  try {
+    const reg = await fetch(`${old.url}/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: [redirect] }) });
+    const cid = (await reg.json()).client_id;
+    const a = await fetch(`${old.url}/authorize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'manual', body: JSON.stringify({ client_id: cid, redirect_uri: redirect, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', resource, password: 'p'.repeat(32) }) });
+    const code = new URL(a.headers.get('location')!).searchParams.get('code');
+    const t = await fetch(`${old.url}/token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grant_type: 'authorization_code', client_id: cid, redirect_uri: redirect, code, code_verifier: verifier }) });
+    const { refresh_token: refresh } = await t.json();
+    const r = await post('/token', { grant_type: 'refresh_token', refresh_token: refresh, client_id: cid });
+    assert.equal(r.status, 400);
+  } finally {
+    old.proc.kill();
+  }
+});
+
 test('a tampered approval is refused', async () => {
   const { approval } = await consent();
   const r = await approve(approval.slice(0, -2) + 'xx');

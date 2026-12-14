@@ -28,7 +28,10 @@ because the previous route returned 404 and no working call could break.
   mode and `OAUTH_PASSWORD` is no longer required. After Google, a consent page names the client and the host
   that receives access, with a warning for any host other than Claude or ChatGPT; the code is issued only after
   Allow. Tokens now carry the account; a Google-signed client loses access at its next refresh when its address
-  leaves `OWNER_EMAILS`. Calls to Google time out after 10 s; each sign-in decision is logged. Clients keep the
+  leaves `OWNER_EMAILS`; password-era tokens stop renewing, so those clients reconnect once through Google. The
+  consent page always asks for a connection the owner started just now, shows the client's age, and the client name
+  is cut to 60 characters without control or direction characters; its CSP allows the redirect to the client. Calls
+  to Google time out after 10 s; each sign-in decision is logged. Clients keep the
   same connection flow; each still needs its own live check. Tool contract unchanged.
 - `npm test` also removes `GOOGLE_*` and `OWNER_EMAILS` during the Railway build; CI sets them as placeholders.
 
