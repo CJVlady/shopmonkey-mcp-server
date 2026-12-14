@@ -43,6 +43,9 @@ jobs:
           OAUTH_PASSWORD: placeholder-password-24-chars
           OAUTH_STATE_PATH: /nonexistent/oauth-state.sqlite
           MCP_AUTH_TOKEN: placeholder-token
+          GOOGLE_CLIENT_ID: placeholder.apps.googleusercontent.com
+          GOOGLE_CLIENT_SECRET: placeholder-google-secret
+          OWNER_EMAILS: owner@example.com
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high

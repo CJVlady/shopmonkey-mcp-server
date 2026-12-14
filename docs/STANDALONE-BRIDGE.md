@@ -28,13 +28,13 @@ SHOPMONKEY_LOCATION_ID=<native location id>
 `MCP_ENABLE_WRITES=true` is CJ's production decision of 2026-12-14, made in chat ("Сам обнови эти все данные... чтобы все работало как должно быть") after the live acceptance report (LIVE-ACCEPTANCE.md), which states that 195 of the 244 write routes were not executed live. That gap is accepted: those routes are covered by fixture tests only, and the first live use of each one is its acceptance. Set `false` to return to read-only. Operator summary in the DexDMS Manual: page `SHOPMONKEY-MCP-SERVER` (Integrations and AI agents). The two scope IDs are not secrets. Set them before production use: without them `get_api_data` reads every
 company, location and account setting the key can see. The server does not refuse to start without them yet.
 
-Also set `EXTERNAL_URL`, `OAUTH_SIGNING_SECRET`, `OAUTH_PASSWORD`, and `SHOPMONKEY_API_KEY` directly in the approved secret store. Never place their values in GitHub, chat, Drive, Linear, logs or test fixtures. `MCP_AUTH_TOKEN` is optional and must be independent from every other credential.
+Also set `EXTERNAL_URL`, `OAUTH_SIGNING_SECRET`, `SHOPMONKEY_API_KEY`, and either `OAUTH_PASSWORD` or `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `OWNER_EMAILS` directly in the approved secret store. Never place their values in GitHub, chat, Drive, Linear, logs or test fixtures. `MCP_AUTH_TOKEN` is optional and must be independent from every other credential.
 
 ## OAuth behavior
 
 - OAuth is always required for remote MCP requests.
 - Authorization Code with PKCE S256, exact redirect matching and resource audience checks are enforced.
-- Owner sign-in is the owner password, or Google sign-in for the accounts in `OWNER_EMAILS` when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set (the password form is then off). The Google ID token is checked against Google's signing keys, issuer, audience, expiry, nonce and verified email.
+- Owner sign-in is the owner password, or Google sign-in for the accounts in `OWNER_EMAILS` when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set (the password form is then off). The Google ID token is checked against Google's signing keys, issuer, audience, expiry, nonce and verified email, and the owner then approves each client on a consent page that names the host receiving access.
 - Authorization codes are single-use. Refresh tokens rotate and cannot be replayed.
 - Durable state stores only SHA-256 token hashes, token kind and expiry.
 - Valid access tokens and replay denial survive normal restarts while the signing secret and `/data` volume remain intact.

@@ -22,6 +22,7 @@ let nextClaims: Record<string, unknown> = {};
 let nextKey: KeyObject = privateKey;
 let nextKid = 'k1';
 let lastTokenRequest: URLSearchParams | null = null;
+let jwksBroken = false;
 
 const b64u = (v: string | Buffer): string => Buffer.from(v).toString('base64url');
 function idToken(claims: Record<string, unknown>, key: KeyObject, kid: string): string {
@@ -34,6 +35,27 @@ let google: Server;
 let child: ChildProcess;
 let base: string;
 let clientId: string;
+let googleBase: string;
+
+function serverEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
+  return {
+    ...process.env, NODE_ENV: 'test', OAUTH_STATE_PATH: '', PORT: '0', SHOPMONKEY_API_KEY: 'test-only',
+    OAUTH_SIGNING_SECRET: 's'.repeat(48), OAUTH_PASSWORD: '', EXTERNAL_URL: resource, MCP_ENABLE_WRITES: 'false',
+    GOOGLE_CLIENT_ID: GOOGLE_CLIENT, GOOGLE_CLIENT_SECRET: 'test-secret', OWNER_EMAILS: 'CJ@nw-motors.com',
+    GOOGLE_AUTH_URL: `${googleBase}/auth`, GOOGLE_TOKEN_URL: `${googleBase}/token`, GOOGLE_JWKS_URL: `${googleBase}/certs`,
+    ...overrides,
+  };
+}
+
+async function startServer(env: NodeJS.ProcessEnv): Promise<{ proc: ChildProcess; url: string }> {
+  const proc = spawn(process.execPath, ['dist/http.js'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+  const port = await new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('startup timeout')), 5000);
+    proc.stderr!.on('data', (d) => { const m = String(d).match(/listening on :(\d+)/); if (m) { clearTimeout(timer); resolve(m[1]); } });
+    proc.on('exit', () => { clearTimeout(timer); reject(Error('startup failed')); });
+  });
+  return { proc, url: `http://localhost:${port}` };
+}
 
 before(async () => {
   google = createServer((req, res) => {
@@ -41,7 +63,7 @@ before(async () => {
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
       res.setHeader('Content-Type', 'application/json');
-      if (req.url === '/certs') { res.end(JSON.stringify({ keys: [jwk] })); return; }
+      if (req.url === '/certs') { res.end(jwksBroken ? 'not json' : JSON.stringify({ keys: [jwk] })); return; }
       if (req.url === '/token') {
         lastTokenRequest = new URLSearchParams(raw);
         res.end(JSON.stringify({ id_token: idToken(nextClaims, nextKey, nextKid), access_token: 'unused' }));
@@ -52,23 +74,10 @@ before(async () => {
     });
   });
   await new Promise<void>((r) => google.listen(0, r));
-  const g = `http://127.0.0.1:${(google.address() as { port: number }).port}`;
-
-  child = spawn(process.execPath, ['dist/http.js'], {
-    env: {
-      ...process.env, NODE_ENV: 'test', OAUTH_STATE_PATH: '', PORT: '0', SHOPMONKEY_API_KEY: 'test-only',
-      OAUTH_SIGNING_SECRET: 's'.repeat(48), OAUTH_PASSWORD: '', EXTERNAL_URL: resource, MCP_ENABLE_WRITES: 'false',
-      GOOGLE_CLIENT_ID: GOOGLE_CLIENT, GOOGLE_CLIENT_SECRET: 'test-secret', OWNER_EMAILS: 'CJ@nw-motors.com',
-      GOOGLE_AUTH_URL: `${g}/auth`, GOOGLE_TOKEN_URL: `${g}/token`, GOOGLE_JWKS_URL: `${g}/certs`,
-    },
-    stdio: ['ignore', 'ignore', 'pipe'],
-  });
-  const port = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error('startup timeout')), 5000);
-    child.stderr!.on('data', (d) => { const m = String(d).match(/listening on :(\d+)/); if (m) { clearTimeout(timer); resolve(m[1]); } });
-    child.on('exit', () => { clearTimeout(timer); reject(Error('startup failed')); });
-  });
-  base = `http://localhost:${port}`;
+  googleBase = `http://127.0.0.1:${(google.address() as { port: number }).port}`;
+  const started = await startServer(serverEnv());
+  child = started.proc;
+  base = started.url;
   const r = await post('/register', { redirect_uris: [redirect], client_name: 'Google sign-in test' });
   clientId = (await r.json()).client_id;
 });
@@ -80,8 +89,8 @@ function post(path: string, body: unknown) {
 }
 
 /** GET /authorize -> the redirect to Google; returns the state and nonce the server put on it. */
-async function startSignIn(): Promise<{ state: string; nonce: string; to: URL }> {
-  const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', resource, state: 'client-state' });
+async function startSignIn(cid = clientId, ru = redirect): Promise<{ state: string; nonce: string; to: URL }> {
+  const q = new URLSearchParams({ client_id: cid, redirect_uri: ru, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', resource, state: 'client-state' });
   const r = await fetch(`${base}/authorize?${q}`, { redirect: 'manual' });
   assert.equal(r.status, 302);
   const to = new URL(r.headers.get('location')!);
@@ -98,28 +107,49 @@ async function finish(state: string, claims: Record<string, unknown>, key = priv
   return fetch(`${base}/oauth/google/callback?${new URLSearchParams({ code: 'google-code', state })}`, { redirect: 'manual' });
 }
 
-test('authorize sends the browser to Google with the callback, nonce and owner hint', async () => {
+/** Signs in as the owner and returns the consent page and its approval token. */
+async function consent(cid = clientId, ru = redirect): Promise<{ page: string; approval: string }> {
+  const { state, nonce } = await startSignIn(cid, ru);
+  const r = await finish(state, goodClaims(nonce));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('location'), null);
+  const page = await r.text();
+  const approval = page.match(/name="approval" value="([^"]+)"/)![1].replace(/&#(\d+);/g, (_, c) => String.fromCharCode(Number(c)));
+  return { page, approval };
+}
+
+function approve(approval: string) {
+  return fetch(`${base}/oauth/google/approve`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ approval }), redirect: 'manual' });
+}
+
+async function tokensFor(approval: string): Promise<{ access_token: string; refresh_token: string }> {
+  const r = await approve(approval);
+  assert.equal(r.status, 302);
+  const back = new URL(r.headers.get('location')!);
+  assert.equal(back.origin + back.pathname, redirect);
+  assert.equal(back.searchParams.get('state'), 'client-state');
+  const t = await post('/token', { grant_type: 'authorization_code', client_id: clientId, redirect_uri: redirect, code: back.searchParams.get('code'), code_verifier: verifier });
+  assert.equal(t.status, 200);
+  return t.json();
+}
+
+test('authorize sends the browser to Google with the callback and a nonce', async () => {
   const { to, nonce, state } = await startSignIn();
   assert.equal(to.pathname, '/auth');
   assert.equal(to.searchParams.get('client_id'), GOOGLE_CLIENT);
   assert.equal(to.searchParams.get('redirect_uri'), `${resource}/oauth/google/callback`);
   assert.equal(to.searchParams.get('scope'), 'openid email');
-  assert.equal(to.searchParams.get('login_hint'), 'cj@nw-motors.com');
+  assert.equal(to.searchParams.get('login_hint'), null, 'the owner address is not handed out');
   assert.ok(nonce.length >= 16 && state.length > 20);
 });
 
-test('the allowed Google account gets a code that works end to end', async () => {
-  const { state, nonce } = await startSignIn();
-  const r = await finish(state, goodClaims(nonce));
-  assert.equal(r.status, 302);
-  const back = new URL(r.headers.get('location')!);
-  assert.equal(back.origin + back.pathname, redirect);
-  assert.equal(back.searchParams.get('state'), 'client-state');
+test('the allowed account approves the client on a consent page, and the code works end to end', async () => {
+  const { page, approval } = await consent();
+  assert.match(page, /claude\.ai/);
+  assert.doesNotMatch(page, /is not Claude or ChatGPT/);
   assert.equal(lastTokenRequest?.get('client_secret'), 'test-secret');
   assert.equal(lastTokenRequest?.get('redirect_uri'), `${resource}/oauth/google/callback`);
-  const t = await post('/token', { grant_type: 'authorization_code', client_id: clientId, redirect_uri: redirect, code: back.searchParams.get('code'), code_verifier: verifier });
-  assert.equal(t.status, 200);
-  const { access_token: access } = await t.json();
+  const { access_token: access } = await tokensFor(approval);
   const list = await fetch(`${base}/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${access}` },
@@ -127,6 +157,60 @@ test('the allowed Google account gets a code that works end to end', async () =>
   });
   assert.equal(list.status, 200);
   assert.match(await list.text(), /get_api_data/);
+});
+
+test('a client on a foreign host is named with a warning and gets nothing without Allow', async () => {
+  const evil = 'https://evil.example/cb';
+  const reg = await post('/register', { redirect_uris: [evil], client_name: 'Look-alike' });
+  const evilClient = (await reg.json()).client_id;
+  const { page } = await consent(evilClient, evil);
+  assert.match(page, /evil\.example is not Claude or ChatGPT/);
+  assert.doesNotMatch(page, /code=/);
+});
+
+test('a tampered approval is refused', async () => {
+  const { approval } = await consent();
+  const r = await approve(approval.slice(0, -2) + 'xx');
+  assert.equal(r.status, 400);
+  assert.equal(r.headers.get('location'), null);
+});
+
+test('an account removed from OWNER_EMAILS loses access at the next refresh', async () => {
+  const { approval } = await consent();
+  const { refresh_token: refresh } = await tokensFor(approval);
+  const second = await startServer(serverEnv({ OWNER_EMAILS: 'someone-else@nw-motors.com' }));
+  try {
+    const r = await fetch(`${second.url}/token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId }) });
+    assert.equal(r.status, 400);
+  } finally {
+    second.proc.kill();
+  }
+});
+
+test('Google cancelling the sign-in gives no code', async () => {
+  const { state } = await startSignIn();
+  const r = await fetch(`${base}/oauth/google/callback?${new URLSearchParams({ error: 'access_denied', state })}`, { redirect: 'manual' });
+  assert.equal(r.status, 403);
+  assert.equal(r.headers.get('location'), null);
+});
+
+test('unreadable Google signing keys refuse the sign-in with a page', async () => {
+  const { state, nonce } = await startSignIn();
+  jwksBroken = true;
+  try {
+    const r = await finish(state, goodClaims(nonce), privateKey, 'k-rotated');
+    assert.equal(r.status, 403);
+    assert.match(await r.text(), /signing keys could not be read/);
+  } finally {
+    jwksBroken = false;
+  }
+});
+
+test('the server refuses to start with half a Google configuration', async () => {
+  const halves: Array<Record<string, string>> = [{ GOOGLE_CLIENT_SECRET: '' }, { OWNER_EMAILS: '' }];
+  for (const overrides of halves) {
+    await assert.rejects(startServer(serverEnv(overrides)), /startup failed/);
+  }
 });
 
 for (const [name, change, key, kid] of [

@@ -25,8 +25,12 @@ because the previous route returned 404 and no working call could break.
   `/authorize` sends the browser to Google; `/oauth/google/callback` takes the ID token from Google's token
   endpoint, checks its RS256 signature against Google's keys, the issuer, audience, expiry, nonce and verified
   email, and issues the client's code only for an address in `OWNER_EMAILS`. The password form is off in this
-  mode and `OAUTH_PASSWORD` is no longer required. Claude and ChatGPT connect the same way as before; only the
-  sign-in page changes. Tool contract unchanged.
+  mode and `OAUTH_PASSWORD` is no longer required. After Google, a consent page names the client and the host
+  that receives access, with a warning for any host other than Claude or ChatGPT; the code is issued only after
+  Allow. Tokens now carry the account; a Google-signed client loses access at its next refresh when its address
+  leaves `OWNER_EMAILS`. Calls to Google time out after 10 s; each sign-in decision is logged. Clients keep the
+  same connection flow; each still needs its own live check. Tool contract unchanged.
+- `npm test` also removes `GOOGLE_*` and `OWNER_EMAILS` during the Railway build; CI sets them as placeholders.
 
 ## [3.0.2] — 2026-12-14
 

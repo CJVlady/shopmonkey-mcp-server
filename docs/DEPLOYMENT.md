@@ -13,7 +13,7 @@ This deployment is single-tenant and private. It is not a public hosted Shopmonk
 
 `railway.json` is authoritative:
 
-- Build: `npm ci && npm run build && npm test`. Railway exposes the service variables during the build; `npm test` (scripts/run-tests.mjs) removes every `SHOPMONKEY_*`, `OAUTH_*` and `MCP_*` variable plus `EXTERNAL_URL`, `NODE_ENV`, `PORT`, `ACCESS_TOKEN_TTL` and `REFRESH_TOKEN_TTL` before the suite runs, so the test suite never sees the production key, scope or write switch. `npm ci` and `npm run build` still run with them set. CI runs the suite a second time with those variables set to placeholders.
+- Build: `npm ci && npm run build && npm test`. Railway exposes the service variables during the build; `npm test` (scripts/run-tests.mjs) removes every `SHOPMONKEY_*`, `OAUTH_*`, `MCP_*` and `GOOGLE_*` variable plus `OWNER_EMAILS`, `EXTERNAL_URL`, `NODE_ENV`, `PORT`, `ACCESS_TOKEN_TTL` and `REFRESH_TOKEN_TTL` before the suite runs, so the test suite never sees the production key, scope or write switch. `npm ci` and `npm run build` still run with them set. CI runs the suite a second time with those variables set to placeholders.
 - Start: `npm run start:http`
 - Readiness check: `/ready`
 - Restart policy: on failure, at most three retries
@@ -55,8 +55,13 @@ Do not print secret values while verifying configuration.
 Instead of the owner password, clients can sign in with an allowed Google account. In Google Cloud, create an OAuth
 client of type Web application with the authorized redirect URI `<EXTERNAL_URL>/oauth/google/callback`; for a
 Google Workspace account use an Internal consent screen. Put the client ID and secret in the Railway variables with
-`OWNER_EMAILS`, then redeploy. Connecting Claude or ChatGPT then opens Google's account chooser instead of the
-password form. Existing clients stay connected: their tokens do not depend on how they signed in.
+`OWNER_EMAILS`, then redeploy. Connecting a client then goes through Google instead of the password form, followed
+by one consent page that names the client and the host that receives access (a host other than Claude or ChatGPT
+gets a warning). Each client still needs its own live connection and bounded read before it counts as accepted.
+Clients signed in with the password stay connected until their refresh token lapses; rotate
+`OAUTH_SIGNING_SECRET` to end every existing session at once. A Google-signed client loses access at its next
+refresh when its address leaves `OWNER_EMAILS`. Each sign-in decision is logged as one line (`event`
+`google_sign_in`, `google_sign_in_refused` or `client_approved`, with the account and the client's host).
 
 ## Verification
 

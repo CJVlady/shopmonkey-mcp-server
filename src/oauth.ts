@@ -42,6 +42,10 @@ const GOOGLE_JWKS_URL = process.env.GOOGLE_JWKS_URL ?? 'https://www.googleapis.c
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 const GOOGLE_STATE_TTL = 600;
 const GOOGLE_CALLBACK_PATH = '/oauth/google/callback';
+const GOOGLE_APPROVE_PATH = '/oauth/google/approve';
+const APPROVAL_TTL = 300;
+// Redirect hosts of the clients this server is meant for; any other host gets a warning on the consent page.
+const KNOWN_CLIENT_HOSTS = ['claude.ai', 'claude.com', 'chatgpt.com', 'chat.openai.com', 'localhost', '127.0.0.1'];
 const googleSignIn = (): boolean => GOOGLE_CLIENT_ID !== '';
 let stateStore: OAuthStateStore | null = null;
 const endpointLimiters = {
@@ -272,7 +276,7 @@ let googleKeyCache: { at: number; keys: Array<Record<string, unknown>> } | null 
 
 async function googleKeys(refresh: boolean): Promise<Array<Record<string, unknown>>> {
   if (!refresh && googleKeyCache && Date.now() - googleKeyCache.at < 3_600_000) return googleKeyCache.keys;
-  const answer = await fetch(GOOGLE_JWKS_URL);
+  const answer = await fetch(GOOGLE_JWKS_URL, { signal: AbortSignal.timeout(10_000) });
   const body = (await answer.json()) as { keys?: Array<Record<string, unknown>> };
   googleKeyCache = { at: Date.now(), keys: Array.isArray(body.keys) ? body.keys : [] };
   return googleKeyCache.keys;
@@ -326,6 +330,29 @@ function grantCode(res: ServerResponse, p: URLSearchParams, subject: string): vo
   if (state) to.searchParams.set('state', state);
   res.writeHead(302, { Location: to.toString(), 'Cache-Control': 'no-store' });
   res.end();
+}
+
+function safeHost(uri: string): string {
+  try { return new URL(uri).host; } catch { return 'unknown'; }
+}
+
+/** One redacted line per sign-in decision: who, for which client host, and the outcome. No tokens or codes. */
+function audit(event: string, fields: Record<string, string>): void {
+  process.stderr.write(`${JSON.stringify({ event, at: new Date().toISOString(), ...fields })}\n`);
+}
+
+function consentPage(clientName: string | undefined, redirectHost: string, email: string, approval: string): string {
+  const esc = (v: string): string => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const hostname = redirectHost.split(':')[0];
+  const known = KNOWN_CLIENT_HOSTS.includes(hostname) || redirectHost === safeHost(EXTERNAL_URL);
+  const warning = known ? '' : `<p style="background:#fde8e8;color:#8a1c1c;padding:10px 12px;border-radius:8px">`
+    + `${esc(redirectHost)} is not Claude or ChatGPT. Allow only if you started this connection yourself.</p>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Allow access to Shopmonkey</title>`
+    + `<style>body{font:16px system-ui;max-width:420px;margin:12vh auto;padding:0 16px;color:#1a1a1a}button{font:600 16px system-ui;padding:12px 22px;border:0;border-radius:8px;background:#3b6ef6;color:#fff;cursor:pointer}</style></head>`
+    + `<body><h1 style="font-size:20px">Allow ${esc(clientName || 'this client')} to use the Shopmonkey MCP?</h1>`
+    + `<p>Access goes to <b>${esc(redirectHost)}</b>. Signed in as ${esc(email)}.</p>${warning}`
+    + `<form method="post" action="${GOOGLE_APPROVE_PATH}"><input type="hidden" name="approval" value="${esc(approval)}"><button type="submit">Allow</button></form>`
+    + `</body></html>`;
 }
 
 function messagePage(title: string, text: string): string {
@@ -382,12 +409,13 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
     path === '/register' ||
     path === '/authorize' ||
     path === GOOGLE_CALLBACK_PATH ||
+    path === GOOGLE_APPROVE_PATH ||
     path === '/token';
   if (!isOAuthPath) return false;
 
   const limiterName = req.method === 'POST' && path === '/register'
     ? 'register'
-    : (req.method === 'POST' && path === '/authorize') || path === GOOGLE_CALLBACK_PATH
+    : (req.method === 'POST' && path === '/authorize') || path === GOOGLE_CALLBACK_PATH || path === GOOGLE_APPROVE_PATH
       ? 'authorize'
       : req.method === 'POST' && path === '/token'
         ? 'token'
@@ -520,7 +548,6 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
       to.searchParams.set('scope', 'openid email');
       to.searchParams.set('state', handoff);
       to.searchParams.set('nonce', nonce);
-      if (OWNER_EMAILS.length === 1) to.searchParams.set('login_hint', OWNER_EMAILS[0]);
       res.writeHead(302, { Location: to.toString(), 'Cache-Control': 'no-store' });
       res.end();
       return true;
@@ -566,6 +593,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
     try {
       const answer = await fetch(GOOGLE_TOKEN_URL, {
         method: 'POST',
+        signal: AbortSignal.timeout(10_000),
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
           code: googleCode, client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET,
@@ -581,12 +609,40 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
       html(res, 502, messagePage('Sign-in failed', 'Google did not return an ID token. Try again.'));
       return true;
     }
-    const checked = await checkGoogleIdToken(idToken, handoff.n);
+    let checked: { email: string } | { refused: string };
+    try {
+      checked = await checkGoogleIdToken(idToken, handoff.n);
+    } catch {
+      checked = { refused: 'Google signing keys could not be read. Try again.' };
+    }
+    const redirectHost = safeHost(p.get('redirect_uri') ?? '');
     if ('refused' in checked) {
+      audit('google_sign_in_refused', { reason: checked.refused, redirectHost });
       html(res, 403, messagePage('Sign-in refused', checked.refused));
       return true;
     }
-    grantCode(res, p, checked.email);
+    audit('google_sign_in', { email: checked.email, redirectHost });
+    const approval = sign({ t: 'approve', p: handoff.p, sub: checked.email, exp: Math.floor(Date.now() / 1000) + APPROVAL_TTL });
+    html(res, 200, consentPage(client.name, redirectHost, checked.email, approval));
+    return true;
+  }
+
+  /* ---- consent: the owner approves this client after Google sign-in ---- */
+  if (path === GOOGLE_APPROVE_PATH && req.method === 'POST' && googleSignIn()) {
+    const form = await readParams(req);
+    const approval = verify<{ t: string; p: Record<string, string>; sub: string }>(form.get('approval') ?? '');
+    if (!approval || approval.t !== 'approve' || !approval.p || !OWNER_EMAILS.includes(approval.sub)) {
+      html(res, 400, messagePage('Approval expired', 'Start the connection again from the client.'));
+      return true;
+    }
+    const p = new URLSearchParams(approval.p);
+    const client = readClient(p.get('client_id') ?? '');
+    if (!client || !client.ru.includes(p.get('redirect_uri') ?? '')) {
+      html(res, 400, messagePage('Sign-in refused', 'The connecting client is not registered here.'));
+      return true;
+    }
+    audit('client_approved', { email: approval.sub, redirectHost: safeHost(p.get('redirect_uri') ?? '') });
+    grantCode(res, p, approval.sub);
     return true;
   }
 
@@ -596,7 +652,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
     const grant = p.get('grant_type');
 
     if (grant === 'authorization_code') {
-      const code = verify<{ t: string; cid: string; ru: string; cc: string; aud: string; exp: number }>(p.get('code') ?? '');
+      const code = verify<{ t: string; sub?: string; cid: string; ru: string; cc: string; aud: string; exp: number }>(p.get('code') ?? '');
       if (!code || code.t !== 'code') {
         json(res, 400, { error: 'invalid_grant', error_description: 'authorization code invalid or expired' });
         return true;
@@ -621,17 +677,22 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
         json(res, 400, { error: 'invalid_grant' });
         return true;
       }
-      json(res, 200, issueTokens(code.cid, code.aud));
+      json(res, 200, issueTokens(code.cid, code.aud, code.sub));
       return true;
     }
 
     if (grant === 'refresh_token') {
-      const rt = verify<{ t: string; cid: string; aud: string; exp: number }>(p.get('refresh_token') ?? '');
+      const rt = verify<{ t: string; cid: string; aud: string; exp: number; sub?: string }>(p.get('refresh_token') ?? '');
+      // A Google-signed client keeps access only while its account is still listed in OWNER_EMAILS.
+      if (rt && rt.sub && rt.sub.includes('@') && !OWNER_EMAILS.includes(rt.sub)) {
+        json(res, 400, { error: 'invalid_grant', error_description: 'account no longer allowed' });
+        return true;
+      }
       if (!rt || rt.t !== 'refresh' || p.get('client_id') !== rt.cid || rt.aud !== EXTERNAL_URL || (p.has('resource') && p.get('resource') !== rt.aud) || !consume(p.get('refresh_token')!, 'refresh', rt.exp)) {
         json(res, 400, { error: 'invalid_grant', error_description: 'refresh token invalid or expired' });
         return true;
       }
-      json(res, 200, issueTokens(rt.cid, rt.aud));
+      json(res, 200, issueTokens(rt.cid, rt.aud, rt.sub));
       return true;
     }
 
@@ -643,13 +704,14 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
   return true;
 }
 
-function issueTokens(cid: string, aud?: string): Record<string, unknown> {
+function issueTokens(cid: string, aud?: string, subject = 'owner'): Record<string, unknown> {
   const now = Math.floor(Date.now() / 1000);
+  const sub = subject || 'owner';
   return {
-    access_token: sign({ t: 'access', sub: 'owner', cid, aud, scope: 'mcp', exp: now + ACCESS_TTL }),
+    access_token: sign({ t: 'access', sub, cid, aud, scope: 'mcp', exp: now + ACCESS_TTL }),
     token_type: 'Bearer',
     expires_in: ACCESS_TTL,
-    refresh_token: sign({ t: 'refresh', sub: 'owner', cid, aud, jti: b64u(randomBytes(24)), exp: now + REFRESH_TTL }),
+    refresh_token: sign({ t: 'refresh', sub, cid, aud, jti: b64u(randomBytes(24)), exp: now + REFRESH_TTL }),
     scope: 'mcp',
   };
 }
