@@ -9,7 +9,8 @@
  *   POST /register                               dynamic client registration (RFC 7591)
  *   GET  /authorize                              login form, or a redirect to Google sign-in
  *   POST /authorize                              password check -> authorization code
- *   GET  /oauth/google/callback                  Google sign-in -> authorization code
+ *   POST /oauth/google/callback                  Google's ID token (form_post) -> consent page
+ *   POST /oauth/google/approve                   owner's Allow -> authorization code
  *   POST /token                                  code -> access token, refresh
  *
  * Clients and tokens are signed. A durable replay ledger tracks consumed grants,
@@ -32,12 +33,11 @@ const ACCESS_TTL = Number(process.env.ACCESS_TOKEN_TTL ?? 3600);
 const REFRESH_TTL = Number(process.env.REFRESH_TOKEN_TTL ?? 2592000);
 const CODE_TTL = 60;
 
-// Google sign-in (OpenID Connect, authorization code flow). The *_URL overrides exist for tests.
+// Google sign-in (OpenID Connect, ID token delivered by form_post: no client secret exists or is needed).
+// The *_URL overrides exist for tests.
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID ?? '';
-const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET ?? '';
 const OWNER_EMAILS = (process.env.OWNER_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
 const GOOGLE_AUTH_URL = process.env.GOOGLE_AUTH_URL ?? 'https://accounts.google.com/o/oauth2/v2/auth';
-const GOOGLE_TOKEN_URL = process.env.GOOGLE_TOKEN_URL ?? 'https://oauth2.googleapis.com/token';
 const GOOGLE_JWKS_URL = process.env.GOOGLE_JWKS_URL ?? 'https://www.googleapis.com/oauth2/v3/certs';
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 const GOOGLE_STATE_TTL = 600;
@@ -84,8 +84,7 @@ function consume(token: string, kind: ConsumableTokenKind, expiry: number): bool
 export function oauthConfigError(): string | null {
   if (!SECRET) return 'OAUTH_SIGNING_SECRET is not set';
   if (Buffer.from(SECRET, 'utf8').length < 32) return 'OAUTH_SIGNING_SECRET must be at least 32 bytes';
-  if (GOOGLE_CLIENT_ID || GOOGLE_CLIENT_SECRET) {
-    if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) return 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together';
+  if (GOOGLE_CLIENT_ID) {
     if (OWNER_EMAILS.length === 0) return 'OWNER_EMAILS must list the Google accounts allowed to sign in';
   } else if (PASSWORD.length < 24) {
     return 'OAUTH_PASSWORD must contain at least 24 characters';
@@ -290,7 +289,9 @@ export function unauthorized(res: ServerResponse): void {
 let googleKeyCache: { at: number; keys: Array<Record<string, unknown>> } | null = null;
 
 async function googleKeys(refresh: boolean): Promise<Array<Record<string, unknown>>> {
-  if (!refresh && googleKeyCache && Date.now() - googleKeyCache.at < 3_600_000) return googleKeyCache.keys;
+  const age = googleKeyCache ? Date.now() - googleKeyCache.at : Infinity;
+  // An unknown key id forces a refetch, at most once a minute (ID tokens arrive from the browser and can be forged).
+  if (googleKeyCache && (age < 60_000 || (!refresh && age < 3_600_000))) return googleKeyCache.keys;
   const answer = await fetch(GOOGLE_JWKS_URL, { signal: AbortSignal.timeout(10_000) });
   const body = (await answer.json()) as { keys?: Array<Record<string, unknown>> };
   googleKeyCache = { at: Date.now(), keys: Array.isArray(body.keys) ? body.keys : [] };
@@ -562,7 +563,8 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
       const to = new URL(GOOGLE_AUTH_URL);
       to.searchParams.set('client_id', GOOGLE_CLIENT_ID);
       to.searchParams.set('redirect_uri', `${EXTERNAL_URL}${GOOGLE_CALLBACK_PATH}`);
-      to.searchParams.set('response_type', 'code');
+      to.searchParams.set('response_type', 'id_token');
+      to.searchParams.set('response_mode', 'form_post');
       to.searchParams.set('scope', 'openid email');
       to.searchParams.set('state', handoff);
       to.searchParams.set('nonce', nonce);
@@ -589,9 +591,10 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
     return true;
   }
 
-  /* ---- Google sign-in callback ---- */
-  if (path === GOOGLE_CALLBACK_PATH && req.method === 'GET' && googleSignIn()) {
-    const handoff = verify<{ t: string; p: Record<string, string>; n: string }>(url.searchParams.get('state') ?? '');
+  /* ---- Google sign-in callback: Google posts the ID token here (form_post) ---- */
+  if (path === GOOGLE_CALLBACK_PATH && (req.method === 'POST' || req.method === 'GET') && googleSignIn()) {
+    const answer = req.method === 'POST' ? await readParams(req) : url.searchParams;
+    const handoff = verify<{ t: string; p: Record<string, string>; n: string }>(answer.get('state') ?? '');
     if (!handoff || handoff.t !== 'google' || !handoff.p || typeof handoff.n !== 'string') {
       html(res, 400, messagePage('Sign-in expired', 'Start the connection again from the client.'));
       return true;
@@ -602,29 +605,9 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
       html(res, 400, messagePage('Sign-in refused', 'The connecting client is not registered here.'));
       return true;
     }
-    const googleCode = url.searchParams.get('code');
-    if (!googleCode) {
-      html(res, 403, messagePage('Sign-in cancelled', 'Google did not confirm the account.'));
-      return true;
-    }
-    let idToken = '';
-    try {
-      const answer = await fetch(GOOGLE_TOKEN_URL, {
-        method: 'POST',
-        signal: AbortSignal.timeout(10_000),
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          code: googleCode, client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET,
-          redirect_uri: `${EXTERNAL_URL}${GOOGLE_CALLBACK_PATH}`, grant_type: 'authorization_code',
-        }),
-      });
-      const body = (await answer.json()) as { id_token?: string };
-      idToken = typeof body.id_token === 'string' ? body.id_token : '';
-    } catch {
-      idToken = '';
-    }
+    const idToken = answer.get('id_token') ?? '';
     if (!idToken) {
-      html(res, 502, messagePage('Sign-in failed', 'Google did not return an ID token. Try again.'));
+      html(res, 403, messagePage('Sign-in cancelled', 'Google did not confirm the account.'));
       return true;
     }
     let checked: { email: string } | { refused: string };
