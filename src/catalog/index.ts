@@ -87,6 +87,28 @@ export function matchRoute(method: string, concretePath: string): RouteSpec | un
   return best?.route;
 }
 
+/**
+ * Facts verified against the live API on 2026-12-14 (docs/LIVE-ACCEPTANCE.md) that the published reference does
+ * not state. They are shown by get_api_route and in the matching workflow tools' descriptions.
+ */
+const VEHICLE_GROUP = 'vehicleGroup takes LightDuty for cars and light trucks (verified live; the reference lists no values).';
+export const LIVE_NOTES: Record<string, string> = {
+  'GET /vehicle/years/:region/:vehicleGroup': VEHICLE_GROUP,
+  'GET /vehicle/makes/:region/:vehicleGroup/:year': VEHICLE_GROUP,
+  'GET /vehicle/models/:region/:vehicleGroup/:year/:makeId': VEHICLE_GROUP,
+  'GET /vehicle/submodels/:region/:vehicleGroup/:year/:makeId/:modelId': VEHICLE_GROUP,
+  'GET /vehicle/:region/:vehicleGroup/:year/:makeId/:modelId/:submodelId?': VEHICLE_GROUP,
+  'POST /integration/payment/manual/charge':
+    'Body (verified live): orderId, amountCents, paymentType, recordedDate, note and provider: "Manual" (required although unpublished). Remove a test payment with DELETE /integration/payment/manual/:id.',
+  'POST /timesheet/clock_in': 'The new time entry comes back as data.current; use data.current.id for clock_out and delete.',
+  'POST /timesheet/search': 'Filters take operators: where.orderId.equals, where.inProgress.equals, where.technicianId.in (a list).',
+  'POST /order/:id/authorization': 'The answer holds data.authorization and the updated data.order.',
+  'GET /purchase_order/cart/order': 'provider is a list; give it as an array, sent as repeated keys.',
+  'GET /role/:id': 'Built-in roles from GET /role answer 404 here; company roles read normally.',
+  'GET /message_template/:id': 'Answered 404 "Resource not found" for every template id from GET /message_template in the NWM account; read templates from the list.',
+  'GET /workflow/core_charge': 'Timed out (504) twice on the NWM account; use GET /workflow/part and /workflow/tire for the board instead.',
+};
+
 export interface RouteQuery {
   text?: string;
   resource?: string;
@@ -120,7 +142,7 @@ export interface RouteInput {
 }
 
 export type BuiltRequest =
-  | { ok: true; route: RouteSpec; path: string; query: Record<string, string>; body?: Record<string, unknown> | unknown[] }
+  | { ok: true; route: RouteSpec; path: string; query: Record<string, string | string[]>; body?: Record<string, unknown> | unknown[] }
   | { ok: false; errors: string[] };
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
@@ -220,7 +242,7 @@ export function buildRequest(route: RouteSpec, input: RouteInput): BuiltRequest 
 
   // Query string
   const queryArgs = input.query ?? {};
-  const query: Record<string, string> = {};
+  const query: Record<string, string | string[]> = {};
   if (!isPlainObject(queryArgs)) {
     errors.push('query must be an object');
   } else {
@@ -232,13 +254,17 @@ export function buildRequest(route: RouteSpec, input: RouteInput): BuiltRequest 
         continue;
       }
       if (value === undefined || value === null) continue;
-      const text = typeof value === 'object' ? JSON.stringify(value) : scalarString(value);
-      if (text === undefined) { errors.push(`query parameter "${key}" has an unsupported value`); continue; }
-      if (spec.enum && !spec.enum.map(String).includes(text)) {
+      // A list goes out as repeated keys (verified live: provider=PartsTech&provider=Nexpart); objects such as
+      // `where` go out as JSON.
+      const texts = Array.isArray(value)
+        ? value.map(v => (v !== null && typeof v === 'object' ? JSON.stringify(v) : scalarString(v)))
+        : [typeof value === 'object' ? JSON.stringify(value) : scalarString(value)];
+      if (texts.some(t => t === undefined)) { errors.push(`query parameter "${key}" has an unsupported value`); continue; }
+      if (spec.enum && texts.some(t => !spec.enum!.map(String).includes(t as string))) {
         errors.push(`query parameter "${key}" must be one of: ${spec.enum.join(', ')}`);
         continue;
       }
-      query[key] = text;
+      query[key] = Array.isArray(value) ? texts as string[] : texts[0] as string;
     }
     for (const spec of route.query) {
       if (spec.required && query[spec.name] === undefined) errors.push(`query parameter "${spec.name}" is required`);

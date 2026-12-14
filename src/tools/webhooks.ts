@@ -16,7 +16,7 @@ const WEBHOOK_FIELDS = ['name', 'url', 'triggers', 'enabled', 'secret', 'version
 export const definitions: Tool[] = [
   {
     name: 'list_webhooks',
-    description: 'List all registered webhooks in Shopmonkey. Calls GET /webhook, which is not in the published API reference; if it is refused, read a known webhook with get_webhook.',
+    description: 'List all registered webhooks in Shopmonkey. Calls GET /webhook: not in the published API reference, verified live 2026-12-14.',
     inputSchema: {
       type: 'object' as const,
       properties: {

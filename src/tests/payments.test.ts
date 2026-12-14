@@ -121,6 +121,7 @@ describe('create_payment', () => {
     assert.equal(body.orderId, 'ord-1');
     assert.equal(body.amountCents, 15050);
     assert.equal(body.paymentType, 'Other');
+    assert.equal(body.provider, 'Manual', 'the live API requires provider: Manual (docs/LIVE-ACCEPTANCE.md)');
     assert.ok(!Number.isNaN(Date.parse(body.recordedDate)));
     assert.ok(!result.isError);
   });

@@ -1,7 +1,7 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { shopmonkeyRequestWithMeta } from '../client.js';
 import {
-  buildRequest, coverageSummary, findRoute, needsConfirmation, routeAccess, searchRoutes,
+  buildRequest, coverageSummary, findRoute, LIVE_NOTES, needsConfirmation, routeAccess, searchRoutes,
   type RouteInput, type RouteSpec,
 } from '../catalog/index.js';
 import type { ToolHandlerMap, ToolResponse } from '../types/tools.js';
@@ -182,6 +182,7 @@ export const handlers: ToolHandlerMap = {
       pathParams: route.pathParams,
       query: route.query,
       body: route.body ?? null,
+      ...(LIVE_NOTES[route.id] ? { liveNote: LIVE_NOTES[route.id] } : {}),
       callWith: routeAccess(route) === 'read' ? 'get_api_data' : 'execute_api_write',
     });
   },

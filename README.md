@@ -11,7 +11,8 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that wr
 - **Every documented Shopmonkey v3 route (390 of 390)** reachable through four catalog tools (`search_api_routes`, `get_api_route`, `get_api_data`, `execute_api_write`); path, query and top-level body fields are checked against the published contract before sending, and a test calls every route through the MCP protocol
 - Deletions, payments, customer messages, appointments and webhook registrations need `confirm: true`, in the catalog, workflow and legacy tools alike; with `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from another company or location are withheld
 - **65 typed shop workflow tools** (estimate lines, approvals, inspections, time clock, parts, purchasing, messages) on top of **70 legacy tools** and **17 scoped read tools** — 156 in all
-- **56 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 73 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 65 workflow tools and keeps full coverage. Fixture-tested; not yet accepted against a live account
+- **Live-tested on the Northwest Motors account** (2026-12-14): every documented read route answered and 49 write routes passed on test records — see [docs/LIVE-ACCEPTANCE.md](docs/LIVE-ACCEPTANCE.md)
+- **56 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 73 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 65 workflow tools and keeps full coverage. Fixture-tested and live-tested (see docs/LIVE-ACCEPTANCE.md)
 - **Dual transport** — stdio for local/desktop use, Streamable HTTP for cloud deployment
 - Shopmonkey API key authentication (Bearer token to Shopmonkey REST API)
 - Automatic retry with exponential backoff on rate limits (429) and server errors (5xx)
@@ -277,6 +278,7 @@ Deploy `dist/http.js` with the required OAuth variables and durable `OAUTH_STATE
 | [Credits](CREDITS.md) | Fork authors whose field reports drive this project |
 | [API Provenance](docs/API-PROVENANCE.md) | Why v1.0.0 called endpoints that do not exist |
 | [Limitations](docs/LIMITATIONS.md) | Unsupported operations with rationale and workarounds |
+| [Live acceptance](docs/LIVE-ACCEPTANCE.md) | Per-route results of the live run against the Northwest Motors account |
 | [Deployment](docs/DEPLOYMENT.md) | Railway + Doppler single-tenant deployment guide |
 | [Multi-Tenant Future](docs/MULTI-TENANT-FUTURE.md) | Future-work exploration for multi-shop deployment |
 

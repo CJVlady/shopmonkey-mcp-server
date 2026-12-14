@@ -1,0 +1,260 @@
+# Live acceptance — 2026-12-14
+
+Account: Northwest Motors (Shopmonkey, plan Clever). Run from CJ's signed-in Chrome on the MacBook on 2026-12-14,
+finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v3.0.1.
+
+## Method
+
+Every request was built by the MCP's own `buildRequest` from the generated catalog, so it is byte for byte what
+`get_api_data` / `execute_api_write` and the workflow tools send. It was executed inside the signed-in
+`app.shopmonkey.cloud` tab with that tab's session token; the token never left the page, and only verdicts came
+back. Scripts: `scripts/live-acceptance/`.
+
+## Reads: all 146 documented read routes
+
+| Verdict | Routes | Meaning |
+|---|---:|---|
+| Pass | 118 | 2xx with `success: true` |
+| Reached | 12 | The route answered with a coded refusal: a feature that is off in this account, or a provider quirk |
+| No data | 15 | The account has no record of that kind to read |
+| Timeout | 1 | Provider gave no answer in 40 s (504) |
+
+No route answered `Route ... not found`: every documented read route exists.
+
+<details><summary>Every read route</summary>
+
+| Route | Verdict | Note |
+|---|---|---|
+| `GET /appointment` | Pass |  |
+| `GET /appointment/:id` | Pass |  |
+| `POST /appointment/search` | Pass |  |
+| `GET /brand` | Pass |  |
+| `GET /brand/:id` | Pass |  |
+| `GET /brand/template` | Reached | account: shared inventory is off (400 API-67d396) |
+| `GET /brand/template/:id` | No data | the account has no such record |
+| `GET /canned_service` | Pass |  |
+| `GET /canned_service/:id` | Pass |  |
+| `GET /company/:id` | Pass |  |
+| `GET /company/:id/config` | Pass |  |
+| `GET /customer/:id` | Pass |  |
+| `GET /customer/:id/order` | Pass |  |
+| `GET /customer/:id/vehicle` | Pass |  |
+| `GET /customer/:parentId/deferred_service` | Pass |  |
+| `POST /customer/email/search` | Pass |  |
+| `POST /customer/phone_number/search` | Pass |  |
+| `POST /customer/search` | Pass |  |
+| `GET /inspection` | Pass |  |
+| `GET /inspection_template` | Pass |  |
+| `GET /inspection_template/:id` | Pass |  |
+| `GET /inspection_template/item/:parentId/status_detail/:id` | No data | the account has no such record |
+| `GET /inspection/:id` | Pass |  |
+| `GET /inspection/item` | Pass |  |
+| `GET /inspection/item/:id` | Pass |  |
+| `GET /inspection/item/quicknote` | Pass |  |
+| `POST /integration/payment/search` | Pass |  |
+| `GET /inventory_category` | Pass |  |
+| `GET /inventory_category/:id` | Pass |  |
+| `GET /inventory_category/template` | Reached | account: shared inventory is off (400 API-67d396) |
+| `GET /inventory_category/template/:id` | No data | the account has no such record |
+| `GET /inventory_fee` | Pass |  |
+| `GET /inventory_fee/:id` | Pass |  |
+| `POST /inventory_fee/search` | Pass |  |
+| `GET /inventory_labor` | Pass |  |
+| `GET /inventory_labor/:id` | No data | the account has no such record |
+| `POST /inventory_labor/search` | Pass |  |
+| `GET /inventory_part/:id` | Pass |  |
+| `GET /inventory_part/:sku/availability` | Pass | with a part that has a SKU (probe) |
+| `POST /inventory_part/search` | Pass |  |
+| `POST /inventory_part/sku_exists` | Pass |  |
+| `GET /inventory_part/template/:id` | No data | the account has no such record |
+| `POST /inventory_part/template/search` | Reached | account: shared inventory is off (400 API-67d396) |
+| `GET /inventory_tire/:id` | No data | the account has no such record |
+| `GET /inventory_tire/:sku/availability` | No data | the account has no such record |
+| `POST /inventory_tire/search` | Pass |  |
+| `POST /inventory_tire/sku_exists` | Pass |  |
+| `GET /inventory_tire/template` | Reached | account: shared inventory is off (400 API-67d396) |
+| `GET /inventory_tire/template/:id` | No data | the account has no such record |
+| `POST /inventory_tire/template/search` | Reached | account: shared inventory is off (400 API-67d396) |
+| `GET /inventory_transfer/:id` | No data | the account has no such record |
+| `GET /inventory_transfer/:transferId/item` | No data | the account has no such record |
+| `POST /inventory_transfer/search` | Reached | account: inventory transfers are off (400) |
+| `GET /label` | Pass |  |
+| `GET /label/:id` | Pass |  |
+| `GET /labor_matrix` | Pass |  |
+| `GET /labor_matrix/:id` | Pass |  |
+| `GET /labor_rate` | Pass |  |
+| `GET /labor_rate/:id` | Pass |  |
+| `GET /line_item_assignment` | Pass |  |
+| `GET /message` | Pass |  |
+| `GET /message_template` | Pass |  |
+| `GET /message_template/:id` | Reached | 404 "Resource not found" for every listed template id (provider quirk) |
+| `GET /message_thread_metadata` | Pass |  |
+| `GET /message_thread_metadata/:id` | Pass |  |
+| `GET /message/:id` | Pass |  |
+| `GET /order` | Pass |  |
+| `GET /order/:id` | Pass |  |
+| `GET /order/:id/authorization` | Pass |  |
+| `GET /order/:id/pdf` | Pass |  |
+| `GET /order/:orderId/part` | Pass |  |
+| `GET /order/:orderId/part/summary` | Pass |  |
+| `GET /order/:orderId/service` | Pass |  |
+| `GET /order/:orderId/tire` | Pass |  |
+| `GET /order/:orderId/tire/summary` | Pass |  |
+| `POST /part_return/search` | Pass |  |
+| `POST /part/compatible_options` | Pass |  |
+| `GET /payment_term` | Pass |  |
+| `GET /payment_term/:id` | Pass |  |
+| `GET /payment_type_config` | Pass |  |
+| `GET /payment_type_config/available` | Pass |  |
+| `GET /pricing_matrix` | Pass |  |
+| `GET /pricing_matrix/:id` | Pass |  |
+| `GET /pricing_matrix/template` | Reached | account: shared inventory is off (400 API-67d396) |
+| `GET /pricing_matrix/template/:id` | No data | the account has no such record |
+| `GET /purchase_order` | Pass |  |
+| `GET /purchase_order/:id` | Pass |  |
+| `GET /purchase_order/:id/activity` | Pass |  |
+| `GET /purchase_order/:id/pdf` | Pass |  |
+| `GET /purchase_order/cart/order` | Pass | provider as repeated keys (fixed in this release) |
+| `GET /purchase_order/cart/swap` | Pass |  |
+| `POST /purchase_order/search` | Pass |  |
+| `GET /referral_source` | Pass |  |
+| `GET /referral_source/:id` | Pass |  |
+| `GET /role` | Pass |  |
+| `GET /role_notification_config` | Pass |  |
+| `GET /role/:id` | Pass | company role; built-in roles answer 404 |
+| `GET /statement/:id` | No data | the account has no such record |
+| `GET /statement/:parentId/order` | No data | the account has no such record |
+| `POST /statement/search` | Pass |  |
+| `GET /tax_config` | Pass |  |
+| `GET /tax_config/:id` | Pass |  |
+| `GET /timesheet` | Pass |  |
+| `GET /timesheet/:id` | Pass |  |
+| `POST /timesheet/search` | Pass |  |
+| `GET /timesheet/user` | Pass |  |
+| `GET /timesheet/user/detail` | Pass |  |
+| `GET /tire_model` | Pass |  |
+| `GET /tire_model/:id` | Pass |  |
+| `GET /tire_model/template` | Reached | account: shared inventory is off (400 API-67d396) |
+| `GET /tire_model/template/:id` | No data | the account has no such record |
+| `GET /tpi_scan` | Reached | account: TPI not included (403) |
+| `GET /tpi_scan/inspection` | Reached | account: TPI not included (403) |
+| `GET /user` | Pass |  |
+| `GET /user/:id` | Pass |  |
+| `GET /user/:id/notification_config` | Pass |  |
+| `GET /user/me` | Pass |  |
+| `GET /vehicle/:id` | Pass |  |
+| `GET /vehicle/:id/image` | Pass |  |
+| `GET /vehicle/:id/order` | Pass |  |
+| `GET /vehicle/:parentId/deferred_service` | Pass |  |
+| `GET /vehicle/:parentId/engine_log` | Pass |  |
+| `GET /vehicle/:parentId/mileage` | Pass |  |
+| `GET /vehicle/:parentId/order_detail` | Pass |  |
+| `GET /vehicle/:parentId/owners` | Pass |  |
+| `GET /vehicle/:parentId/tire_pressure_log` | Pass |  |
+| `GET /vehicle/:region/:vehicleGroup/:year/:makeId/:modelId/:submodelId?` | Pass | with vehicleGroup LightDuty (probe) |
+| `GET /vehicle/license_plate/:region/:plate` | Pass |  |
+| `GET /vehicle/makes/:region/:vehicleGroup/:year` | Pass | with vehicleGroup LightDuty (probe) |
+| `GET /vehicle/models/:region/:vehicleGroup/:year/:makeId` | Pass | with vehicleGroup LightDuty (probe) |
+| `GET /vehicle/submodels/:region/:vehicleGroup/:year/:makeId/:modelId` | Pass | with vehicleGroup LightDuty (probe) |
+| `GET /vehicle/vin/:vin` | Pass |  |
+| `GET /vehicle/years/:region/:vehicleGroup` | Pass | with vehicleGroup LightDuty (probe) |
+| `GET /vendor` | Pass |  |
+| `GET /vendor/:id` | Pass |  |
+| `GET /vendor/template` | Reached | account: shared inventory is off (400 API-67d396) |
+| `GET /vendor/template/:id` | No data | the account has no such record |
+| `GET /webhook/:id` | Pass | with a real webhook id |
+| `GET /workflow` | Pass |  |
+| `GET /workflow_status` | Pass |  |
+| `GET /workflow_status/:id` | Pass |  |
+| `GET /workflow/:id` | Pass |  |
+| `GET /workflow/core_charge` | Timeout | provider 504 / no answer in 40 s, twice |
+| `GET /workflow/list/:statusId` | Pass |  |
+| `GET /workflow/part` | Pass |  |
+| `GET /workflow/tire` | Pass |  |
+
+</details>
+
+## Writes: 49 write routes on test records
+
+A test customer, vehicle and order (no email or phone, so no notification could reach anyone) were created,
+changed and removed. After each line-item update the service was read back: labor hours, part and tire
+quantities, the fee amount, the sublet price and the service note all held the new values. Everything was
+soft-deleted at the end and no longer reads back (404); no time clock was left open.
+
+| Route | Result |
+|---|---|
+| `POST /customer` | Pass: create test customer |
+| `PUT /customer/:id` | Pass: update |
+| `POST /customer/:id/email` | Pass: add email |
+| `PUT /customer/:id/email/:emailId` | Pass: update email |
+| `DELETE /customer/:id/email/:emailId` | Pass: delete email |
+| `POST /vehicle` | Pass: create test vehicle |
+| `PUT /vehicle/:id` | Pass: update |
+| `POST /vehicle/:id/mileage` | Pass: add mileage log |
+| `DELETE /vehicle/:id/mileage/:mileageLogId` | Pass: delete mileage log |
+| `POST /order` | Pass: create test order |
+| `PUT /order/:id` | Pass: update |
+| `POST /order/:orderId/service` | Pass: add service |
+| `PUT /order/:orderId/service/:id` | Pass: update service |
+| `POST /order/:orderId/service/:serviceId/labor` | Pass: add labor |
+| `PUT /order/:orderId/service/:serviceId/labor/:id` | Pass: update labor (read back: new value stored) |
+| `DELETE /order/:orderId/service/:serviceId/labor/:id` | Pass: delete labor |
+| `POST /order/:orderId/service/:serviceId/part` | Pass: add part |
+| `PUT /order/:orderId/service/:serviceId/part/:id` | Pass: update part (read back: new value stored) |
+| `DELETE /order/:orderId/service/:serviceId/part/:id` | Pass: delete part |
+| `POST /order/:orderId/service/:serviceId/fee` | Pass: add fee |
+| `PUT /order/:orderId/service/:serviceId/fee/:id` | Pass: update fee (read back: new value stored) |
+| `DELETE /order/:orderId/service/:serviceId/fee/:id` | Pass: delete fee |
+| `POST /order/:orderId/service/:serviceId/subcontract` | Pass: add subcontract |
+| `PUT /order/:orderId/service/:serviceId/subcontract/:id` | Pass: update subcontract (read back: new value stored) |
+| `DELETE /order/:orderId/service/:serviceId/subcontract/:id` | Pass: delete subcontract |
+| `POST /order/:orderId/service/:serviceId/tire` | Pass: add tire |
+| `PUT /order/:orderId/service/:serviceId/tire/:id` | Pass: update tire (read back: new value stored) |
+| `DELETE /order/:orderId/service/:serviceId/tire/:id` | Pass: delete tire |
+| `POST /order/:id/calculated_pricing` | Pass: totals returned |
+| `PUT /label/:id/assign` | Pass: label on order |
+| `PUT /order/:id/move` | Pass: board column change |
+| `POST /order/:id/authorization` | Pass: service approved in person |
+| `POST /inspection` | Pass: create inspection |
+| `POST /inspection/:id/item` | Pass: add item |
+| `PUT /inspection/:id/item/:itemId` | Pass: update item |
+| `DELETE /inspection/:id/item/:itemId` | Pass: delete item |
+| `DELETE /inspection/:id` | Pass: delete inspection |
+| `POST /integration/payment/manual/charge` | Pass: 1 cent, needs provider: "Manual" |
+| `DELETE /integration/payment/manual/:id` | Pass: payment gone from search |
+| `POST /timesheet/clock_in` | Pass: entry in data.current |
+| `PUT /timesheet/:id/clock_out` | Pass: closed |
+| `DELETE /timesheet/:id` | Pass: removed; no open clock left |
+| `POST /webhook` | Pass: disabled, example.com |
+| `PUT /webhook/:id` | Pass: update |
+| `DELETE /webhook/:id` | Pass: delete |
+| `DELETE /order/:orderId/service/:id` | Pass: delete service |
+| `PATCH /order/:id/:action` | Pass: delete and undelete |
+| `PATCH /vehicle/:id/:action` | Pass: soft delete |
+| `PATCH /customer/:id/:action` | Pass: soft delete |
+
+## Fixed because of this run (v3.0.1)
+
+- `create_payment` and `POST /integration/payment/manual/charge`: the API requires `provider: "Manual"`, which the
+  reference does not publish. `create_payment` now sends it; the first attempt without it was refused (400) and
+  recorded nothing.
+- List query values (`provider` on `GET /purchase_order/cart/order`) were sent as JSON; the API expects repeated
+  keys. Fixed for every route.
+
+## Facts the reference does not state (shown by `get_api_route` as `liveNote`)
+
+- `vehicleGroup` is `LightDuty` for cars and light trucks.
+- `POST /timesheet/clock_in` returns the new entry as `data.current`; `POST /order/:id/authorization` returns
+  `data.authorization` and `data.order`.
+- Timesheet search filters use operators: `where.orderId.equals`, `where.technicianId.in`.
+- An unknown route answers `Route GET:/v3/... not found`; `Resource not found` means a missing record.
+- `GET /location` and `GET /webhook` (used by `list_locations` and `list_webhooks`) are not in the reference
+  but work.
+
+## Not covered live
+
+- 12 reads blocked by account features or a provider quirk, 15 reads with no record to read, and
+  `GET /workflow/core_charge` (provider timeout).
+- 214 of 263 write routes were not executed live: settings, users, roles, inventory, tax, pricing
+  matrices, statements, messages and other company-wide records. Changing them in the live shop to prove a route
+  is not worth the risk; they are covered by the documented contract and the fixture tests only.

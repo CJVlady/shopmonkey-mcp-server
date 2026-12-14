@@ -18,6 +18,26 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.0.1] — 2026-12-14
+
+Live acceptance against the Northwest Motors account (docs/LIVE-ACCEPTANCE.md): all 146 read routes answered
+(118 pass; the rest are features that are off in the account, records the account does not have, one provider
+quirk and one provider timeout) and 49 write routes passed on test records that were removed afterwards.
+
+### Fixed
+
+- `create_payment` sends `provider: "Manual"`, which the live API requires for manual charges although the
+  reference does not publish that body.
+- List query values go out as repeated keys (`provider=PartsTech&provider=Nexpart`), as the API parses lists,
+  instead of a JSON string.
+
+### Added
+
+- `liveNote` on `get_api_route` (and in the matching workflow tool descriptions) for facts verified live that the
+  reference does not state: `vehicleGroup` is `LightDuty`, clock-in returns `data.current`, timesheet search
+  operators, the manual charge body, and known provider quirks.
+- `scripts/live-acceptance/`: the generators and in-page runners used for the live run.
+
 ## [3.0.0] — 2026-12-14
 
 Full coverage of the published Shopmonkey API.

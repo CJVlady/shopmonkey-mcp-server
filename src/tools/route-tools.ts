@@ -1,5 +1,5 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { findRoute, needsConfirmation, routeAccess, type FieldSpec, type RouteSpec } from '../catalog/index.js';
+import { findRoute, LIVE_NOTES, needsConfirmation, routeAccess, type FieldSpec, type RouteSpec } from '../catalog/index.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { executeRoute } from './api.js';
 
@@ -145,7 +145,7 @@ export const definitions: Tool[] = NAMED_ROUTES.map(([name, routeId]) => {
   const verb = routeAccess(route) === 'read' ? 'Reads' : 'Changes live data';
   return {
     name,
-    description: `${route.title}${route.description && route.description !== route.title ? ` — ${route.description}` : ''}. ${verb}: Shopmonkey ${route.method} /v3${route.path}.`,
+    description: `${route.title}${route.description && route.description !== route.title ? ` — ${route.description}` : ''}. ${verb}: Shopmonkey ${route.method} /v3${route.path}.${LIVE_NOTES[routeId] ? ` ${LIVE_NOTES[routeId]}` : ''}`,
     inputSchema: inputSchemaFor(route),
   };
 });

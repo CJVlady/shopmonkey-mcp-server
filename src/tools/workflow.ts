@@ -16,7 +16,7 @@ export const definitions: Tool[] = [
   },
   {
     name: 'list_locations',
-    description: 'List all shop locations in Shopmonkey. Useful for multi-location shops to identify location IDs for filtering other resources. Calls GET /location, which works but is not in the published API reference.',
+    description: 'List all shop locations in Shopmonkey. Useful for multi-location shops to identify location IDs for filtering other resources. Calls GET /location: not in the published API reference, verified live 2026-12-14.',
     inputSchema: {
       type: 'object' as const,
       properties: {
