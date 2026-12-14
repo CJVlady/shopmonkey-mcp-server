@@ -296,7 +296,7 @@ Deploy `dist/http.js` with the required OAuth variables and durable `OAUTH_STATE
 | `OAUTH_PASSWORD` | HTTP, without Google sign-in | — | Owner authorization password, at least 24 characters |
 | `OAUTH_STATE_PATH` | Production HTTP: Yes | — | SQLite path on persistent storage; `/data/oauth-state.sqlite` on Railway |
 | `MCP_AUTH_TOKEN` | No | — | Optional separate bearer credential for controlled diagnostics |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | No | — | Google sign-in instead of the owner password (see docs/DEPLOYMENT.md) |
+| `GOOGLE_CLIENT_ID` | No | — | Google sign-in instead of the owner password; not a secret, no client secret is used (see docs/DEPLOYMENT.md) |
 | `OWNER_EMAILS` | With Google | — | Google accounts allowed to connect clients, comma-separated |
 | `MCP_ENABLE_WRITES` | No | `false` | Set to `true` only after separate write acceptance (NWM production: `true`, CJ's decision of 2026-12-14) |
 | `NODE_ENV` | Production HTTP: Yes | — | Must be `production` on Railway |

@@ -18,6 +18,15 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.1.1] — 2026-12-14
+
+### Changed
+- Google sign-in no longer uses a client secret. Google posts the signed ID token straight to
+  `/oauth/google/callback` (`response_type=id_token`, `response_mode=form_post`); the checks on it (Google's keys,
+  issuer, audience, expiry, nonce, verified email, `OWNER_EMAILS`) and the consent page are unchanged.
+  `GOOGLE_CLIENT_SECRET` and the token-endpoint call are gone, so only `GOOGLE_CLIENT_ID` and `OWNER_EMAILS` are
+  configured, and neither is a secret.
+
 ## [3.1.0] — 2026-12-14
 
 ### Added

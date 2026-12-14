@@ -1,6 +1,6 @@
-// Google sign-in: the server sends the browser to Google, takes the ID token from Google's token endpoint,
-// checks it and the account, and only then issues the client's authorization code. A local stand-in plays
-// Google (its own RSA key, JWKS and token endpoint), so every refusal can be driven.
+// Google sign-in: the server sends the browser to Google, Google posts the ID token back (form_post, no client
+// secret), the server checks it and the account, the owner approves the client, and only then is the client's
+// authorization code issued. A local stand-in plays Google's keys, so every refusal can be driven.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -18,10 +18,6 @@ const { privateKey: strangerKey } = generateKeyPairSync('rsa', { modulusLength: 
 const jwk = { ...(publicKey.export({ format: 'jwk' }) as Record<string, unknown>), kid: 'k1', alg: 'RS256', use: 'sig' };
 
 // What the stand-in Google returns for the next token request.
-let nextClaims: Record<string, unknown> = {};
-let nextKey: KeyObject = privateKey;
-let nextKid = 'k1';
-let lastTokenRequest: URLSearchParams | null = null;
 let jwksBroken = false;
 
 const b64u = (v: string | Buffer): string => Buffer.from(v).toString('base64url');
@@ -41,8 +37,8 @@ function serverEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
     ...process.env, NODE_ENV: 'test', OAUTH_STATE_PATH: '', PORT: '0', SHOPMONKEY_API_KEY: 'test-only',
     OAUTH_SIGNING_SECRET: 's'.repeat(48), OAUTH_PASSWORD: '', EXTERNAL_URL: resource, MCP_ENABLE_WRITES: 'false',
-    GOOGLE_CLIENT_ID: GOOGLE_CLIENT, GOOGLE_CLIENT_SECRET: 'test-secret', OWNER_EMAILS: 'CJ@nw-motors.com',
-    GOOGLE_AUTH_URL: `${googleBase}/auth`, GOOGLE_TOKEN_URL: `${googleBase}/token`, GOOGLE_JWKS_URL: `${googleBase}/certs`,
+    GOOGLE_CLIENT_ID: GOOGLE_CLIENT, OWNER_EMAILS: 'CJ@nw-motors.com',
+    GOOGLE_AUTH_URL: `${googleBase}/auth`, GOOGLE_JWKS_URL: `${googleBase}/certs`,
     ...overrides,
   };
 }
@@ -59,19 +55,10 @@ async function startServer(env: NodeJS.ProcessEnv): Promise<{ proc: ChildProcess
 
 before(async () => {
   google = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
-      res.setHeader('Content-Type', 'application/json');
-      if (req.url === '/certs') { res.end(jwksBroken ? 'not json' : JSON.stringify({ keys: [jwk] })); return; }
-      if (req.url === '/token') {
-        lastTokenRequest = new URLSearchParams(raw);
-        res.end(JSON.stringify({ id_token: idToken(nextClaims, nextKey, nextKid), access_token: 'unused' }));
-        return;
-      }
-      res.statusCode = 404;
-      res.end('{}');
-    });
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/certs') { res.end(jwksBroken ? 'not json' : JSON.stringify({ keys: [jwk] })); return; }
+    res.statusCode = 404;
+    res.end('{}');
   });
   await new Promise<void>((r) => google.listen(0, r));
   googleBase = `http://127.0.0.1:${(google.address() as { port: number }).port}`;
@@ -102,9 +89,12 @@ const goodClaims = (nonce: string): Record<string, unknown> => ({
   nonce, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 300,
 });
 
+/** Plays Google's form_post: the browser posts the signed ID token and the state back to the callback. */
 async function finish(state: string, claims: Record<string, unknown>, key = privateKey, kid = 'k1') {
-  nextClaims = claims; nextKey = key; nextKid = kid;
-  return fetch(`${base}/oauth/google/callback?${new URLSearchParams({ code: 'google-code', state })}`, { redirect: 'manual' });
+  return fetch(`${base}/oauth/google/callback`, {
+    method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ id_token: idToken(claims, key, kid), state }),
+  });
 }
 
 /** Signs in as the owner and returns the consent page and its approval token. */
@@ -139,6 +129,8 @@ test('authorize sends the browser to Google with the callback and a nonce', asyn
   assert.equal(to.searchParams.get('client_id'), GOOGLE_CLIENT);
   assert.equal(to.searchParams.get('redirect_uri'), `${resource}/oauth/google/callback`);
   assert.equal(to.searchParams.get('scope'), 'openid email');
+  assert.equal(to.searchParams.get('response_type'), 'id_token');
+  assert.equal(to.searchParams.get('response_mode'), 'form_post');
   assert.equal(to.searchParams.get('login_hint'), null, 'the owner address is not handed out');
   assert.ok(nonce.length >= 16 && state.length > 20);
 });
@@ -147,8 +139,6 @@ test('the allowed account approves the client on a consent page, and the code wo
   const { page, approval } = await consent();
   assert.match(page, /claude\.ai/);
   assert.doesNotMatch(page, /is not Claude or ChatGPT/);
-  assert.equal(lastTokenRequest?.get('client_secret'), 'test-secret');
-  assert.equal(lastTokenRequest?.get('redirect_uri'), `${resource}/oauth/google/callback`);
   const { access_token: access } = await tokensFor(approval);
   const list = await fetch(`${base}/`, {
     method: 'POST',
@@ -182,7 +172,7 @@ test('the consent page lets its form end at the client and shows a cleaned, shor
 });
 
 test('password-era tokens stop renewing once Google sign-in is on', async () => {
-  const old = await startServer(serverEnv({ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', OAUTH_PASSWORD: 'p'.repeat(32) }));
+  const old = await startServer(serverEnv({ GOOGLE_CLIENT_ID: '', OAUTH_PASSWORD: 'p'.repeat(32) }));
   try {
     const reg = await fetch(`${old.url}/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: [redirect] }) });
     const cid = (await reg.json()).client_id;
@@ -235,11 +225,8 @@ test('unreadable Google signing keys refuse the sign-in with a page', async () =
   }
 });
 
-test('the server refuses to start with half a Google configuration', async () => {
-  const halves: Array<Record<string, string>> = [{ GOOGLE_CLIENT_SECRET: '' }, { OWNER_EMAILS: '' }];
-  for (const overrides of halves) {
-    await assert.rejects(startServer(serverEnv(overrides)), /startup failed/);
-  }
+test('the server refuses to start with Google on and no allowed accounts', async () => {
+  await assert.rejects(startServer(serverEnv({ OWNER_EMAILS: '' })), /startup failed/);
 });
 
 for (const [name, change, key, kid] of [

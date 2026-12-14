@@ -39,7 +39,7 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `EXTERNAL_URL` | Required; exact public HTTPS origin, no trailing slash |
 | `OAUTH_SIGNING_SECRET` | Required; independent secret of at least 32 bytes |
 | `OAUTH_PASSWORD` | Owner password of at least 24 characters; required only without Google sign-in |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (OAuth client of type Web application); set both or neither |
+| `GOOGLE_CLIENT_ID` | Google sign-in (OAuth client of type Web application). Not a secret: Google posts the ID token back, so no client secret is used |
 | `OWNER_EMAILS` | With Google sign-in: comma-separated Google accounts allowed to connect clients, e.g. `cj@nw-motors.com` |
 | `OAUTH_STATE_PATH` | Required; `/data/oauth-state.sqlite` |
 | `NODE_ENV` | Required; `production` |
@@ -54,7 +54,9 @@ Do not print secret values while verifying configuration.
 
 Instead of the owner password, clients can sign in with an allowed Google account. In Google Cloud, create an OAuth
 client of type Web application with the authorized redirect URI `<EXTERNAL_URL>/oauth/google/callback`; for a
-Google Workspace account use an Internal consent screen. Put the client ID and secret in the Railway variables with
+Google Workspace account use an Internal consent screen. Google posts the signed ID token straight back
+(`response_type=id_token`, `response_mode=form_post`), so the client secret is never used and never stored.
+Put the client ID in the Railway variables with
 `OWNER_EMAILS`, then redeploy. Connecting a client then goes through Google instead of the password form, followed
 by one consent page that names the client and the host that receives access (a host other than Claude or ChatGPT
 gets a warning). Each client still needs its own live connection and bounded read before it counts as accepted.
