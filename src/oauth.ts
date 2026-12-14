@@ -7,16 +7,20 @@
  *   GET  /.well-known/oauth-protected-resource   resource metadata (RFC 9728)
  *   GET  /.well-known/oauth-authorization-server AS metadata (RFC 8414)
  *   POST /register                               dynamic client registration (RFC 7591)
- *   GET  /authorize                              login form
+ *   GET  /authorize                              login form, or a redirect to Google sign-in
  *   POST /authorize                              password check -> authorization code
+ *   GET  /oauth/google/callback                  Google sign-in -> authorization code
  *   POST /token                                  code -> access token, refresh
  *
  * Clients and tokens are signed. A durable replay ledger tracks consumed grants,
  * so valid credentials and replay denial survive process restarts.
  *
+ * Owner sign-in is either the owner password (OAUTH_PASSWORD) or, when GOOGLE_CLIENT_ID is set, a Google
+ * account listed in OWNER_EMAILS. With Google configured the password form is off.
+ *
  * Dependencies: node builtins only.
  */
-import { createHmac, timingSafeEqual, randomBytes, createHash } from 'node:crypto';
+import { createHmac, timingSafeEqual, randomBytes, createHash, createPublicKey, verify as verifySignature, type JsonWebKeyInput } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { OAuthStateStore, type ConsumableTokenKind } from './oauth-state.js';
 import { securityHeaders, SlidingWindowLimiter } from './http-security.js';
@@ -27,6 +31,18 @@ const EXTERNAL_URL = (process.env.EXTERNAL_URL ?? '').replace(/\/+$/, '');
 const ACCESS_TTL = Number(process.env.ACCESS_TOKEN_TTL ?? 3600);
 const REFRESH_TTL = Number(process.env.REFRESH_TOKEN_TTL ?? 2592000);
 const CODE_TTL = 60;
+
+// Google sign-in (OpenID Connect, authorization code flow). The *_URL overrides exist for tests.
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID ?? '';
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET ?? '';
+const OWNER_EMAILS = (process.env.OWNER_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+const GOOGLE_AUTH_URL = process.env.GOOGLE_AUTH_URL ?? 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN_URL = process.env.GOOGLE_TOKEN_URL ?? 'https://oauth2.googleapis.com/token';
+const GOOGLE_JWKS_URL = process.env.GOOGLE_JWKS_URL ?? 'https://www.googleapis.com/oauth2/v3/certs';
+const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
+const GOOGLE_STATE_TTL = 600;
+const GOOGLE_CALLBACK_PATH = '/oauth/google/callback';
+const googleSignIn = (): boolean => GOOGLE_CLIENT_ID !== '';
 let stateStore: OAuthStateStore | null = null;
 const endpointLimiters = {
   register: new SlidingWindowLimiter(30, 60_000, 10_000),
@@ -64,7 +80,12 @@ function consume(token: string, kind: ConsumableTokenKind, expiry: number): bool
 export function oauthConfigError(): string | null {
   if (!SECRET) return 'OAUTH_SIGNING_SECRET is not set';
   if (Buffer.from(SECRET, 'utf8').length < 32) return 'OAUTH_SIGNING_SECRET must be at least 32 bytes';
-  if (PASSWORD.length < 24) return 'OAUTH_PASSWORD must contain at least 24 characters';
+  if (GOOGLE_CLIENT_ID || GOOGLE_CLIENT_SECRET) {
+    if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) return 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together';
+    if (OWNER_EMAILS.length === 0) return 'OWNER_EMAILS must list the Google accounts allowed to sign in';
+  } else if (PASSWORD.length < 24) {
+    return 'OAUTH_PASSWORD must contain at least 24 characters';
+  }
   if (!EXTERNAL_URL.startsWith('https://') && !EXTERNAL_URL.startsWith('http://localhost')) {
     return 'EXTERNAL_URL must be set to the public https:// URL of this server';
   }
@@ -243,6 +264,77 @@ export function unauthorized(res: ServerResponse): void {
 /* login page                                                          */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Google sign-in                                                      */
+/* ------------------------------------------------------------------ */
+
+let googleKeyCache: { at: number; keys: Array<Record<string, unknown>> } | null = null;
+
+async function googleKeys(refresh: boolean): Promise<Array<Record<string, unknown>>> {
+  if (!refresh && googleKeyCache && Date.now() - googleKeyCache.at < 3_600_000) return googleKeyCache.keys;
+  const answer = await fetch(GOOGLE_JWKS_URL);
+  const body = (await answer.json()) as { keys?: Array<Record<string, unknown>> };
+  googleKeyCache = { at: Date.now(), keys: Array.isArray(body.keys) ? body.keys : [] };
+  return googleKeyCache.keys;
+}
+
+/** Checks a Google ID token (RS256 signature against Google's keys, issuer, audience, expiry, nonce) and the account. */
+export async function checkGoogleIdToken(idToken: string, nonce: string): Promise<{ email: string } | { refused: string }> {
+  const parts = idToken.split('.');
+  if (parts.length !== 3) return { refused: 'malformed ID token' };
+  let header: { alg?: string; kid?: string };
+  let claims: Record<string, unknown>;
+  try {
+    header = JSON.parse(unb64u(parts[0]).toString('utf8')) as { alg?: string; kid?: string };
+    claims = JSON.parse(unb64u(parts[1]).toString('utf8')) as Record<string, unknown>;
+  } catch {
+    return { refused: 'malformed ID token' };
+  }
+  if (header.alg !== 'RS256') return { refused: 'unexpected signing algorithm' };
+  let jwk = (await googleKeys(false)).find((k) => k.kid === header.kid);
+  if (!jwk) jwk = (await googleKeys(true)).find((k) => k.kid === header.kid);
+  if (!jwk) return { refused: 'unknown signing key' };
+  const key = createPublicKey({ key: jwk, format: 'jwk' } as JsonWebKeyInput);
+  if (!verifySignature('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8'), key, unb64u(parts[2]))) {
+    return { refused: 'bad signature' };
+  }
+  if (!GOOGLE_ISSUERS.includes(String(claims.iss))) return { refused: 'wrong issuer' };
+  if (claims.aud !== GOOGLE_CLIENT_ID) return { refused: 'wrong audience' };
+  if (typeof claims.exp !== 'number' || claims.exp <= Math.floor(Date.now() / 1000)) return { refused: 'expired ID token' };
+  if (claims.nonce !== nonce) return { refused: 'nonce mismatch' };
+  if (claims.email_verified !== true) return { refused: 'email not verified by Google' };
+  const email = String(claims.email ?? '').toLowerCase();
+  if (!OWNER_EMAILS.includes(email)) return { refused: `${email || 'this account'} is not allowed to sign in` };
+  return { email };
+}
+
+/** Issues the authorization code for an approved request and sends the browser back to the client. */
+function grantCode(res: ServerResponse, p: URLSearchParams, subject: string): void {
+  const code = sign({
+    t: 'code',
+    sub: subject,
+    cid: p.get('client_id') ?? '',
+    ru: p.get('redirect_uri') ?? '',
+    cc: p.get('code_challenge') ?? '',
+    aud: p.get('resource') ?? EXTERNAL_URL,
+    jti: b64u(randomBytes(12)),
+    exp: Math.floor(Date.now() / 1000) + CODE_TTL,
+  });
+  const to = new URL(p.get('redirect_uri') ?? '');
+  to.searchParams.set('code', code);
+  const state = p.get('state');
+  if (state) to.searchParams.set('state', state);
+  res.writeHead(302, { Location: to.toString(), 'Cache-Control': 'no-store' });
+  res.end();
+}
+
+function messagePage(title: string, text: string): string {
+  const esc = (v: string): string => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>`
+    + `<style>body{font:16px system-ui;max-width:420px;margin:12vh auto;padding:0 16px;color:#1a1a1a}</style></head>`
+    + `<body><h1 style="font-size:20px">${esc(title)}</h1><p>${esc(text)}</p></body></html>`;
+}
+
 function loginPage(params: URLSearchParams, error?: string): string {
   const hidden = [...params.entries()]
     .map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`)
@@ -289,12 +381,13 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
     path === '/.well-known/openid-configuration' ||
     path === '/register' ||
     path === '/authorize' ||
+    path === GOOGLE_CALLBACK_PATH ||
     path === '/token';
   if (!isOAuthPath) return false;
 
   const limiterName = req.method === 'POST' && path === '/register'
     ? 'register'
-    : req.method === 'POST' && path === '/authorize'
+    : (req.method === 'POST' && path === '/authorize') || path === GOOGLE_CALLBACK_PATH
       ? 'authorize'
       : req.method === 'POST' && path === '/token'
         ? 'token'
@@ -413,6 +506,26 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
       if (v) carry.set(k, v);
     }
 
+    if (googleSignIn()) {
+      if (req.method !== 'GET') {
+        html(res, 405, messagePage('Password sign-in is off', 'This server signs in with Google. Start the connection again from the client.'));
+        return true;
+      }
+      const nonce = b64u(randomBytes(16));
+      const handoff = sign({ t: 'google', p: Object.fromEntries(carry), n: nonce, exp: Math.floor(Date.now() / 1000) + GOOGLE_STATE_TTL });
+      const to = new URL(GOOGLE_AUTH_URL);
+      to.searchParams.set('client_id', GOOGLE_CLIENT_ID);
+      to.searchParams.set('redirect_uri', `${EXTERNAL_URL}${GOOGLE_CALLBACK_PATH}`);
+      to.searchParams.set('response_type', 'code');
+      to.searchParams.set('scope', 'openid email');
+      to.searchParams.set('state', handoff);
+      to.searchParams.set('nonce', nonce);
+      if (OWNER_EMAILS.length === 1) to.searchParams.set('login_hint', OWNER_EMAILS[0]);
+      res.writeHead(302, { Location: to.toString(), 'Cache-Control': 'no-store' });
+      res.end();
+      return true;
+    }
+
     if (req.method === 'GET') {
       html(res, 200, loginPage(carry));
       return true;
@@ -426,22 +539,54 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
       return true;
     }
 
-    const code = sign({
-      t: 'code',
-      sub: 'owner',
-      cid: clientId,
-      ru: redirectUri,
-      cc: challenge,
-      aud: resource,
-      jti: b64u(randomBytes(12)),
-      exp: Math.floor(Date.now() / 1000) + CODE_TTL,
-    });
+    if (!carry.get('resource')) carry.set('resource', resource);
+    grantCode(res, carry, 'owner');
+    return true;
+  }
 
-    const to = new URL(redirectUri);
-    to.searchParams.set('code', code);
-    if (state) to.searchParams.set('state', state);
-    res.writeHead(302, { Location: to.toString(), 'Cache-Control': 'no-store' });
-    res.end();
+  /* ---- Google sign-in callback ---- */
+  if (path === GOOGLE_CALLBACK_PATH && req.method === 'GET' && googleSignIn()) {
+    const handoff = verify<{ t: string; p: Record<string, string>; n: string }>(url.searchParams.get('state') ?? '');
+    if (!handoff || handoff.t !== 'google' || !handoff.p || typeof handoff.n !== 'string') {
+      html(res, 400, messagePage('Sign-in expired', 'Start the connection again from the client.'));
+      return true;
+    }
+    const p = new URLSearchParams(handoff.p);
+    const client = readClient(p.get('client_id') ?? '');
+    if (!client || !client.ru.includes(p.get('redirect_uri') ?? '')) {
+      html(res, 400, messagePage('Sign-in refused', 'The connecting client is not registered here.'));
+      return true;
+    }
+    const googleCode = url.searchParams.get('code');
+    if (!googleCode) {
+      html(res, 403, messagePage('Sign-in cancelled', 'Google did not confirm the account.'));
+      return true;
+    }
+    let idToken = '';
+    try {
+      const answer = await fetch(GOOGLE_TOKEN_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code: googleCode, client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET,
+          redirect_uri: `${EXTERNAL_URL}${GOOGLE_CALLBACK_PATH}`, grant_type: 'authorization_code',
+        }),
+      });
+      const body = (await answer.json()) as { id_token?: string };
+      idToken = typeof body.id_token === 'string' ? body.id_token : '';
+    } catch {
+      idToken = '';
+    }
+    if (!idToken) {
+      html(res, 502, messagePage('Sign-in failed', 'Google did not return an ID token. Try again.'));
+      return true;
+    }
+    const checked = await checkGoogleIdToken(idToken, handoff.n);
+    if ('refused' in checked) {
+      html(res, 403, messagePage('Sign-in refused', checked.refused));
+      return true;
+    }
+    grantCode(res, p, checked.email);
     return true;
   }
 

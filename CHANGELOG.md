@@ -18,6 +18,16 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.1.0] — 2026-12-14
+
+### Added
+- Google sign-in for the OAuth flow. With `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `OWNER_EMAILS` set,
+  `/authorize` sends the browser to Google; `/oauth/google/callback` takes the ID token from Google's token
+  endpoint, checks its RS256 signature against Google's keys, the issuer, audience, expiry, nonce and verified
+  email, and issues the client's code only for an address in `OWNER_EMAILS`. The password form is off in this
+  mode and `OAUTH_PASSWORD` is no longer required. Claude and ChatGPT connect the same way as before; only the
+  sign-in page changes. Tool contract unchanged.
+
 ## [3.0.2] — 2026-12-14
 
 ### Fixed

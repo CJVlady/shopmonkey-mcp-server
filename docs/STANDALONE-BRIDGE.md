@@ -34,6 +34,7 @@ Also set `EXTERNAL_URL`, `OAUTH_SIGNING_SECRET`, `OAUTH_PASSWORD`, and `SHOPMONK
 
 - OAuth is always required for remote MCP requests.
 - Authorization Code with PKCE S256, exact redirect matching and resource audience checks are enforced.
+- Owner sign-in is the owner password, or Google sign-in for the accounts in `OWNER_EMAILS` when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set (the password form is then off). The Google ID token is checked against Google's signing keys, issuer, audience, expiry, nonce and verified email.
 - Authorization codes are single-use. Refresh tokens rotate and cannot be replayed.
 - Durable state stores only SHA-256 token hashes, token kind and expiry.
 - Valid access tokens and replay denial survive normal restarts while the signing secret and `/data` volume remain intact.

@@ -38,7 +38,9 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `SHOPMONKEY_API_KEY` | Required; secret |
 | `EXTERNAL_URL` | Required; exact public HTTPS origin, no trailing slash |
 | `OAUTH_SIGNING_SECRET` | Required; independent secret of at least 32 bytes |
-| `OAUTH_PASSWORD` | Required; independent owner password of at least 24 characters |
+| `OAUTH_PASSWORD` | Owner password of at least 24 characters; required only without Google sign-in |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (OAuth client of type Web application); set both or neither |
+| `OWNER_EMAILS` | With Google sign-in: comma-separated Google accounts allowed to connect clients, e.g. `cj@nw-motors.com` |
 | `OAUTH_STATE_PATH` | Required; `/data/oauth-state.sqlite` |
 | `NODE_ENV` | Required; `production` |
 | `MCP_ENABLE_WRITES` | Required; production value `true` by CJ's decision of 2026-12-14 (see STANDALONE-BRIDGE.md, Required configuration) |
@@ -47,6 +49,14 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `MCP_AUTH_TOKEN` | Optional independent CLI/diagnostic credential |
 
 Do not print secret values while verifying configuration.
+
+## Google sign-in
+
+Instead of the owner password, clients can sign in with an allowed Google account. In Google Cloud, create an OAuth
+client of type Web application with the authorized redirect URI `<EXTERNAL_URL>/oauth/google/callback`; for a
+Google Workspace account use an Internal consent screen. Put the client ID and secret in the Railway variables with
+`OWNER_EMAILS`, then redeploy. Connecting Claude or ChatGPT then opens Google's account chooser instead of the
+password form. Existing clients stay connected: their tokens do not depend on how they signed in.
 
 ## Verification
 
