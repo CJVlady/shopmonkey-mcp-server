@@ -13,7 +13,7 @@ This deployment is single-tenant and private. It is not a public hosted Shopmonk
 
 `railway.json` is authoritative:
 
-- Build: `npm ci && npm run build && npm test`. Railway exposes the service variables during the build; `npm test` (scripts/run-tests.mjs) removes every `SHOPMONKEY_*`, `OAUTH_*` and `MCP_*` variable plus `EXTERNAL_URL`, `NODE_ENV`, `PORT`, `ACCESS_TOKEN_TTL` and `REFRESH_TOKEN_TTL` before the suite runs, so the test suite never sees the production key, scope or write switch. `npm ci` and `npm run build` still run with them set. CI runs the suite a second time with those variables set to placeholders.
+- Build: `npm ci && npm run build && npm test`. Railway exposes the service variables during the build; `npm test` (scripts/run-tests.mjs) removes every `SHOPMONKEY_*`, `OAUTH_*`, `MCP_*` and `GOOGLE_*` variable plus `OWNER_EMAILS`, `EXTERNAL_URL`, `NODE_ENV`, `PORT`, `ACCESS_TOKEN_TTL` and `REFRESH_TOKEN_TTL` before the suite runs, so the test suite never sees the production key, scope or write switch. `npm ci` and `npm run build` still run with them set. CI runs the suite a second time with those variables set to placeholders.
 - Start: `npm run start:http`
 - Readiness check: `/ready`
 - Restart policy: on failure, at most three retries
@@ -38,7 +38,9 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `SHOPMONKEY_API_KEY` | Required; secret |
 | `EXTERNAL_URL` | Required; exact public HTTPS origin, no trailing slash |
 | `OAUTH_SIGNING_SECRET` | Required; independent secret of at least 32 bytes |
-| `OAUTH_PASSWORD` | Required; independent owner password of at least 24 characters |
+| `OAUTH_PASSWORD` | Owner password of at least 24 characters; required only without Google sign-in |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (OAuth client of type Web application); set both or neither |
+| `OWNER_EMAILS` | With Google sign-in: comma-separated Google accounts allowed to connect clients, e.g. `cj@nw-motors.com` |
 | `OAUTH_STATE_PATH` | Required; `/data/oauth-state.sqlite` |
 | `NODE_ENV` | Required; `production` |
 | `MCP_ENABLE_WRITES` | Required; production value `true` by CJ's decision of 2026-12-14 (see STANDALONE-BRIDGE.md, Required configuration) |
@@ -47,6 +49,20 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `MCP_AUTH_TOKEN` | Optional independent CLI/diagnostic credential |
 
 Do not print secret values while verifying configuration.
+
+## Google sign-in
+
+Instead of the owner password, clients can sign in with an allowed Google account. In Google Cloud, create an OAuth
+client of type Web application with the authorized redirect URI `<EXTERNAL_URL>/oauth/google/callback`; for a
+Google Workspace account use an Internal consent screen. Put the client ID and secret in the Railway variables with
+`OWNER_EMAILS`, then redeploy. Connecting a client then goes through Google instead of the password form, followed
+by one consent page that names the client and the host that receives access (a host other than Claude or ChatGPT
+gets a warning). Each client still needs its own live connection and bounded read before it counts as accepted.
+With Google sign-in on, clients signed in with the password stop renewing within the hour (their access token
+lapses and refresh is refused) and reconnect once through Google. Rotate `OAUTH_SIGNING_SECRET` to end every session
+at once. A Google-signed client loses access at its next
+refresh when its address leaves `OWNER_EMAILS`. Each sign-in decision is logged as one line (`event`
+`google_sign_in`, `google_sign_in_refused` or `client_approved`, with the account and the client's host).
 
 ## Verification
 

@@ -1,6 +1,6 @@
 {
   "name": "shopmonkey-mcp-server",
-  "version": "3.0.2",
+  "version": "3.1.0",
   "description": "MCP server for the Shopmonkey REST API (v3) — every documented route: work orders, line items, inspections, parts, time clock, payments and more",
   "type": "module",
   "main": "dist/index.js",
