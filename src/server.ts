@@ -21,6 +21,8 @@ import * as webhooks from './tools/webhooks.js';
 import * as reports from './tools/reports.js';
 import * as labels from './tools/labels.js';
 import * as scopedApi from './tools/scoped-api.js';
+import * as api from './tools/api.js';
+import * as routeTools from './tools/route-tools.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -40,6 +42,8 @@ const toolModules = [
   reports,
   labels,
   scopedApi,
+  api,
+  routeTools,
 ];
 
 const allDefinitions = toolModules.flatMap(m => m.definitions);
@@ -47,7 +51,14 @@ const isRead = (name: string): boolean => /^(get_|list_|search_|report_)/.test(n
 const writesEnabled = (): boolean => process.env.MCP_ENABLE_WRITES === 'true';
 const scopedNames = new Set(scopedApi.definitions.map(t => t.name));
 const scopeConfigured = (): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(process.env.SHOPMONKEY_COMPANY_ID ?? '') && /^[A-Za-z0-9_-]{1,128}$/.test(process.env.SHOPMONKEY_LOCATION_ID ?? '');
-const toolAvailable = (name: string): boolean => (!scopedNames.has(name) || scopeConfigured()) && (writesEnabled() || isRead(name));
+// SHOPMONKEY_TOOL_PROFILE=compact drops the named per-route tools for clients with a small tool budget;
+// every route stays reachable through get_api_data / execute_api_write.
+const routeToolNames = new Set(routeTools.definitions.map(t => t.name));
+const compactProfile = (): boolean => process.env.SHOPMONKEY_TOOL_PROFILE === 'compact';
+const toolAvailable = (name: string): boolean =>
+  (!scopedNames.has(name) || scopeConfigured())
+  && (!routeToolNames.has(name) || !compactProfile())
+  && (writesEnabled() || isRead(name));
 
 const allHandlers: ToolHandlerMap = {};
 for (const mod of toolModules) {

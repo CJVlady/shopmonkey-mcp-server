@@ -112,23 +112,43 @@ describe('create_payment', () => {
   beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test-key-123'; });
   afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; });
 
-  it('sends POST /payment with required fields', async () => {
+  it('sends the documented POST /integration/payment/manual/charge with required fields', async () => {
     setupMock(mockSuccess({ id: 'pay-new' }));
     const result = await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 15050 });
     assert.equal(capturedRequests[0].method, 'POST');
-    assert.ok(capturedRequests[0].url.endsWith('/payment'));
+    assert.ok(capturedRequests[0].url.endsWith('/integration/payment/manual/charge'));
     const body = JSON.parse(capturedRequests[0].body!);
     assert.equal(body.orderId, 'ord-1');
     assert.equal(body.amountCents, 15050);
+    assert.equal(body.paymentType, 'Other');
+    assert.ok(!Number.isNaN(Date.parse(body.recordedDate)));
     assert.ok(!result.isError);
   });
 
-  it('sends optional method and notes in the body', async () => {
+  it('maps the legacy method and notes to paymentType and note', async () => {
     setupMock(mockSuccess({ id: 'pay-new' }));
     await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, method: 'credit_card', notes: 'Visa ending 4242' });
     const body = JSON.parse(capturedRequests[0].body!);
-    assert.equal(body.method, 'credit_card');
-    assert.equal(body.notes, 'Visa ending 4242');
+    assert.equal(body.paymentType, 'Card');
+    assert.equal(body.note, 'Visa ending 4242');
+    assert.equal(body.method, undefined);
+    assert.equal(body.notes, undefined);
+  });
+
+  it('accepts a documented paymentType and recordedDate', async () => {
+    setupMock(mockSuccess({ id: 'pay-new' }));
+    await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, paymentType: 'Reconditioning', recordedDate: '2026-12-14T15:00:00-06:00' });
+    const body = JSON.parse(capturedRequests[0].body!);
+    assert.equal(body.paymentType, 'Reconditioning');
+    assert.equal(body.recordedDate, '2026-12-14T15:00:00-06:00');
+  });
+
+  it('rejects an unknown paymentType or method without calling Shopmonkey', async () => {
+    setupMock(mockSuccess({ id: 'pay-new' }));
+    const bad = await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, paymentType: 'Bitcoin' });
+    const legacy = await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 5000, method: 'barter' });
+    assert.ok(bad.isError && legacy.isError);
+    assert.equal(capturedRequests.length, 0);
   });
 
   it('returns an error when orderId is missing', async () => {

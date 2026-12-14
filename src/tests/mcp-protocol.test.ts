@@ -172,7 +172,7 @@ describe('MCP Protocol — Tool Count Verification', () => {
   });
 });
 
-describe('Private v2 release metadata', () => {
+describe('Private v2.1 release metadata', () => {
   it('identifies the CJVlady fork and Node 24 release', () => {
     const root = join(__dirname, '..', '..');
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
@@ -182,7 +182,7 @@ describe('Private v2 release metadata', () => {
       homepage: string;
       engines: { node: string };
     };
-    assert.equal(pkg.version, '2.0.0');
+    assert.equal(pkg.version, '2.1.0');
     assert.equal(pkg.repository.url, 'https://github.com/CJVlady/shopmonkey-mcp-server.git');
     assert.equal(pkg.bugs.url, 'https://github.com/CJVlady/shopmonkey-mcp-server/issues');
     assert.equal(pkg.homepage, 'https://github.com/CJVlady/shopmonkey-mcp-server#readme');
@@ -192,7 +192,8 @@ describe('Private v2 release metadata', () => {
   it('documents source and production read-only tool counts', () => {
     const root = join(__dirname, '..', '..');
     const readme = readFileSync(join(root, 'README.md'), 'utf8');
-    assert.match(readme, /\*\*70 legacy source tools\*\*/);
-    assert.match(readme, /\*\*34 read-only production tools\*\*/);
+    assert.match(readme, /\*\*Every documented Shopmonkey v3 route \(390 of 390\)\*\*/);
+    assert.match(readme, /\*\*70 legacy tools\*\*/);
+    assert.match(readme, /\*\*56 read-only tools\*\* by default/);
   });
 });

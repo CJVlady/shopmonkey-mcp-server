@@ -32,11 +32,10 @@ that terminates TLS, and set `MCP_AUTH_TOKEN` so the bearer check is active.
 
 ## Unsupported Operations
 
-### `delete_order` — Order Deletion
+### Order Deletion — soft delete only
 
-**Status:** Not available
-**Reason:** The Shopmonkey REST API v3 does not expose a `DELETE /v3/order/:id` endpoint. Orders cannot be deleted through the API.
-**Workaround:** Use `update_order` to change the order status or archive it within Shopmonkey's workflow system. Orders can be archived via the Shopmonkey web UI.
+**Status:** Available through `execute_api_write`
+**Detail:** There is no `DELETE /v3/order/:id`. The reference documents a soft delete instead: `PATCH /v3/order/:id/delete` (and `/undelete` to restore), with optional `reason` and `deleteAppointments` body fields. Call it with `execute_api_write`, routeId `"PATCH /order/:id/:action"`.
 
 ### `create_order` — Order Creation (Documented, unexecuted)
 
@@ -58,15 +57,8 @@ that terminates TLS, and set `MCP_AUTH_TOKEN` so the bearer check is active.
 
 ### Customer Email & Phone — Sub-resource Operations
 
-**Status:** Not yet implemented
-**Reason:** In Shopmonkey, email and phone are sub-resources, not flat fields on the customer entity. Creating or updating contact info requires separate API calls:
-- `POST /v3/customer/:id/email` — add an email address
-- `PUT /v3/customer/:id/email/:emailId` — update an email
-- `DELETE /v3/customer/:id/email/:emailId` — remove an email
-- Same pattern for `phone_number`
-
-**Impact:** `create_customer` and `update_customer` accept name and address fields only. Contact info cannot be attached through the MCP server yet.
-**Workaround:** After creating a customer via MCP, add email/phone through the Shopmonkey web UI or direct API calls. Sub-resource tools are planned for a future release.
+**Status:** Available
+**Detail:** Email and phone are sub-resources. Use `add_customer_email`, `update_customer_email`, `remove_customer_email`, `update_customer_phone` and `remove_customer_phone`. The reference documents update and delete for phone numbers but no route that adds one.
 
 ### Order report coverage
 
@@ -89,18 +81,35 @@ Use `fields` to interpret each tuple in `rows`. Check the scope, observed count,
 **Impact:** Real-time data feeds and bulk export capabilities are not available through the MCP server.
 **Workaround:** Page the list endpoints for periodic data pulls and filter client-side — date filters are not applied server-side (see below). For real-time notifications, use webhooks.
 
-### Unverified Body Schemas
+### Request bodies: documented, checked, not yet executed live
 
-The following API endpoints exist in the Shopmonkey documentation but their request body schemas have **not been verified**. The MCP server does not include create/update tools for these resources:
+Since v2.1.0 every documented route has a tool path (see [CAPABILITIES.md](./CAPABILITIES.md#full-api-coverage-4-tools)).
+Write bodies are checked against the field lists Shopmonkey publishes: undocumented fields, missing required
+fields, wrong types and values outside a documented list are refused before the request is sent. Writes have
+fixture tests, not live provider acceptance; run `scripts/live-smoke.mjs` (read routes only) against a real key.
 
-| Resource | Available Tools | Missing Tools | Notes |
-|----------|----------------|---------------|-------|
-| Inventory | `list_inventory_parts`, `get_inventory_part`, `list_inventory_tires`, `search_parts` | create, update, delete | Body schema not verified |
-| Payments | `list_payments`, `get_payment`, `create_payment` | update, list-by-date | Update schema not verified |
-| Labor | `list_labor` | create, update | Body schema not verified |
-| Timeclock | `list_timeclock` | create, update | Body schema not verified |
+Shopmonkey publishes a JSON body without its field list for 12 routes (a union or array schema). For these the
+body is passed through unchecked:
 
-**Workaround:** Use the Shopmonkey web UI for create/update operations on these resources, and the MCP server for read-only access.
+`POST /canned_service`, `POST /integration/payment/manual/charge`, `POST /integration/payment/manual/charge/bulk/async`,
+`POST /inventory_transfer/:transferId/bulk`, `PUT /inventory_transfer/:transferId/bulk`,
+`POST /inventory_transfer/:transferId/items`, `PUT /inventory_transfer/:transferId/items`,
+`PUT /line_item_assignment/bulk`, `PUT /order/:orderId/part_bulk`, `PUT /order/:orderId/tire_bulk`,
+`PUT /role_notification_config`, `PUT /user/:id/notification_config`.
+
+`create_payment` therefore sends `orderId`, `amountCents`, `paymentType`, `recordedDate` and `note`: the fields
+the published Payment record and the documented manual refund use. Treat its first live payment as acceptance.
+
+### Routes outside the published reference
+
+Two legacy tools call routes the reference does not list. They are kept because they are read-only and have no
+documented replacement: `list_locations` (`GET /location`) and `list_webhooks` (`GET /webhook`; read a known
+webhook with `get_webhook` if it is refused). A test fails if any other tool calls an undocumented route.
+
+### Keeping up with the reference
+
+`.github/workflows/api-drift.yml` compares shopmonkey.dev with the committed catalog every Monday and fails
+when routes, parameters or body fields change. `npm run catalog:update` regenerates the catalog.
 
 ## Undocumented API Behaviour
 

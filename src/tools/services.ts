@@ -96,7 +96,7 @@ export const definitions: Tool[] = [
   },
   {
     name: 'delete_canned_service',
-    description: 'Delete a canned service template by ID.',
+    description: 'Soft-delete a canned service template by ID (documented PATCH /canned_service/:id/delete; restorable with PATCH .../undelete via execute_api_write).',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -544,8 +544,8 @@ export const handlers: ToolHandlerMap = {
 
   async delete_canned_service(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
-    await shopmonkeyRequest<void>('DELETE', `/canned_service/${sanitizePathParam(String(args.id))}`);
-    return { content: [{ type: 'text', text: `Canned service ${String(args.id)} deleted successfully` }] };
+    await shopmonkeyRequestWithMeta<unknown>('PATCH', `/canned_service/${sanitizePathParam(String(args.id))}/delete`, {}, undefined, { allowEmptyData: true });
+    return { content: [{ type: 'text', text: `Canned service ${String(args.id)} deleted (soft delete; it can be restored)` }] };
   },
 
   // ── Task 13: Line-item handlers ───────────────────────────────────────────

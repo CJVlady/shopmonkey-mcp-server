@@ -18,6 +18,32 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [2.1.0] — 2026-12-14
+
+Full coverage of the published Shopmonkey API.
+
+### Added
+
+- Route catalog generated from shopmonkey.dev (`scripts/generate-api-catalog.mjs`): all 390 documented routes
+  across 46 resource pages, with path, query and body field contracts.
+- `search_api_routes`, `get_api_route`, `get_api_data` and `execute_api_write`: any documented route can be
+  read or written. Requests are checked against the documented contract before they are sent.
+- 65 typed shop workflow tools built from the catalog: service line items (labor, parts, fees, subcontracts,
+  tires), approvals, pricing, board moves, order PDFs and files, inspections, time clock, inventory parts,
+  purchase orders, part returns, customer email and phone, mileage, messages, refunds.
+- `SHOPMONKEY_TOOL_PROFILE=compact` for clients with a small tool budget.
+- Coverage test that calls every catalog route through the MCP protocol; a test that fails when a hand-written
+  tool calls an undocumented route; weekly docs drift workflow; manual read-only live check.
+- Binary answers (order and purchase-order PDFs) come back as base64.
+
+### Fixed
+
+- `create_payment` now records through the documented `POST /integration/payment/manual/charge` with a
+  `paymentType`; `method` and `notes` remain as aliases. `POST /payment` is not a documented route.
+- `delete_canned_service` uses the documented soft delete `PATCH /canned_service/:id/delete`.
+- `list_inventory_parts` and `search_parts` use the documented `POST /inventory_part/search`.
+- Read-only POST routes (searches and lookups) are retried like GETs; writes never are.
+
 ## [2.0.0] — 2026-09-16
 
 Private-production hardening for the Northwest Motors standalone bridge.

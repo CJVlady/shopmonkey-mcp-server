@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+// Read-only live check against a real Shopmonkey account. Calls every documented
+// read route that needs no record ID (GET lists and POST searches, one row each)
+// and reports what the API answered. It never calls a write route.
+//
+//   SHOPMONKEY_API_KEY=... npm run build && node scripts/live-smoke.mjs
+import { ROUTES, routeAccess } from '../dist/catalog/index.js';
+
+const key = process.env.SHOPMONKEY_API_KEY;
+if (!key) { console.error('SHOPMONKEY_API_KEY is required'); process.exit(2); }
+const base = (process.env.SHOPMONKEY_BASE_URL ?? 'https://api.shopmonkey.cloud/v3').replace(/\/+$/, '');
+
+const targets = ROUTES.filter(r => routeAccess(r) === 'read' && r.pathParams.length === 0 && !r.query.some(q => q.required));
+const results = [];
+for (const route of targets) {
+  const url = new URL(base + route.path);
+  const init = { method: route.method, headers: { Authorization: `Bearer ${key}` } };
+  if (route.method === 'GET' && route.query.some(q => q.name === 'limit')) url.searchParams.set('limit', '1');
+  if (route.method === 'POST') {
+    init.headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(route.body?.fields.some(f => f.name === 'limit') ? { limit: 1 } : {});
+  }
+  let status = 0;
+  try { status = (await fetch(url, init)).status; } catch { status = -1; }
+  results.push({ route: route.id, status });
+  await new Promise(r => setTimeout(r, 250));
+}
+const missing = results.filter(r => r.status === 404 || r.status === 405 || r.status >= 500 || r.status < 0);
+const denied = results.filter(r => r.status === 401 || r.status === 403);
+for (const r of results) console.log(`${String(r.status).padStart(4)}  ${r.route}`);
+console.log(`\n${results.length} read routes checked: ${results.length - missing.length - denied.length} answered, ${denied.length} denied by key permissions, ${missing.length} missing or failing.`);
+process.exit(missing.length ? 1 : 0);

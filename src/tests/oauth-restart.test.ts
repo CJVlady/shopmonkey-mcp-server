@@ -147,7 +147,7 @@ test('access token and replay denial survive a server restart', async () => {
   });
   assert.equal(tools.status, 200);
   const toolNames = await readToolNames(tools);
-  assert.equal(toolNames.length, 34);
+  assert.equal(toolNames.length, 56);
   assert.ok(toolNames.every(name => /^(get_|list_|search_|report_)/.test(name)));
 
   const replay = await post(second.base, '/token', {

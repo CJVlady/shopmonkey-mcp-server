@@ -1,4 +1,5 @@
 import { failedPage } from './tools/read-page.js';
+import { isSafeReadRequest } from './catalog/index.js';
 import type { ResponseMeta, ShopmonkeyResponse } from './types/shopmonkey.js';
 
 const RAW_BASE_URL = process.env.SHOPMONKEY_BASE_URL ?? 'https://api.shopmonkey.cloud/v3';
@@ -193,10 +194,27 @@ export interface RequestResult<T> {
   meta?: ResponseMeta;
 }
 
+/** JSON body: an object for most routes, an array for the few that take a list. */
+export type RequestBody = Record<string, unknown> | unknown[];
+
+export interface RequestOptions {
+  /** Return `data: null` instead of failing when a successful write answers without a payload. */
+  allowEmptyData?: boolean;
+}
+
+/** A non-JSON answer (for example a PDF), returned instead of failing the JSON parse. */
+export interface BinaryPayload {
+  contentType: string;
+  byteLength: number;
+  base64: string;
+}
+
+const MAX_BINARY_BYTES = 10 * 1024 * 1024;
+
 export async function shopmonkeyRequest<T>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
-  body?: Record<string, unknown>,
+  body?: RequestBody,
   params?: Record<string, string>
 ): Promise<T> {
   const result = await shopmonkeyRequestWithMeta<T>(method, path, body, params);
@@ -212,14 +230,15 @@ export async function shopmonkeyRequest<T>(
 export async function shopmonkeyRequestWithMeta<T>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
-  body?: Record<string, unknown>,
-  params?: Record<string, string>
+  body?: RequestBody,
+  params?: Record<string, string>,
+  options: RequestOptions = {}
 ): Promise<RequestResult<T>> {
   const apiKey = getApiKey();
   await acquireSlot();
 
   try {
-    return await shopmonkeyRequestInner<T>(apiKey, method, path, body, params);
+    return await shopmonkeyRequestInner<T>(apiKey, method, path, body, params, options);
   } finally {
     releaseSlot();
   }
@@ -229,8 +248,9 @@ async function shopmonkeyRequestInner<T>(
   apiKey: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
-  body?: Record<string, unknown>,
-  params?: Record<string, string>
+  body?: RequestBody,
+  params?: Record<string, string>,
+  options: RequestOptions = {}
 ): Promise<RequestResult<T>> {
   let url: URL;
   try {
@@ -255,9 +275,8 @@ async function shopmonkeyRequestInner<T>(
   }
 
   let lastError: Error | null = null;
-  // Explicit semantic read allowlist: never retry an uncertain mutation.
-  const safeSearch = new Set(['/customer/search','/customer/email/search','/customer/phone_number/search','/inventory_tire/search','/appointment/search','/integration/payment/search','/timesheet/search']);
-  const safeRetry = method === 'GET' || (method === 'POST' && safeSearch.has(path));
+  // Only reads (GET and the documented search/lookup POSTs) are retried: an uncertain mutation never is.
+  const safeRetry = isSafeReadRequest(method, path);
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     let response: Response;
@@ -334,6 +353,17 @@ async function shopmonkeyRequestInner<T>(
       return { data: undefined as T };
     }
 
+    // Documents such as order and purchase-order PDFs come back as files, not JSON envelopes.
+    const contentType = response.headers.get('content-type') ?? '';
+    if (/^(application\/(pdf|octet-stream|zip)|image\/|audio\/|video\/)/i.test(contentType)) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength > MAX_BINARY_BYTES) {
+        throw new Error(`Shopmonkey returned ${bytes.byteLength} bytes of ${contentType}; larger than the ${MAX_BINARY_BYTES}-byte limit`);
+      }
+      const payload: BinaryPayload = { contentType, byteLength: bytes.byteLength, base64: Buffer.from(bytes).toString('base64') };
+      return { data: payload as T };
+    }
+
     let data: ShopmonkeyResponse<T>;
     try {
       data = await response.json() as ShopmonkeyResponse<T>;
@@ -373,6 +403,7 @@ async function shopmonkeyRequestInner<T>(
     }
 
     if (data.data === undefined || data.data === null) {
+      if (options.allowEmptyData && !read) return { data: null as T, meta: data.meta };
       throw new Error('Shopmonkey API returned success but no data');
     }
 

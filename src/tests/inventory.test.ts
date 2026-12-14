@@ -41,39 +41,40 @@ describe('list_inventory_parts', () => {
   beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test-key-123'; delete process.env.SHOPMONKEY_LOCATION_ID; });
   afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; if (originalLocationId) process.env.SHOPMONKEY_LOCATION_ID = originalLocationId; });
 
-  it('sends GET /inventory_part', async () => {
+  it('sends the documented POST /inventory_part/search', async () => {
     setupMock(mockSuccess([]));
     const result = await inventory.handlers.list_inventory_parts({});
-    assert.equal(capturedRequests[0].method, 'GET');
-    assert.ok(capturedRequests[0].url.includes('/inventory_part'));
+    assert.equal(capturedRequests[0].method, 'POST');
+    assert.ok(capturedRequests[0].url.endsWith('/inventory_part/search'));
     assert.ok(!result.isError);
   });
 
-  it('passes limit and skip as query params', async () => {
+  it('passes limit and skip in the search body', async () => {
     setupMock(mockSuccess([]));
     await inventory.handlers.list_inventory_parts({ limit: 50, skip: 0 });
-    assert.ok(capturedRequests[0].url.includes('limit=50'));
+    const body = JSON.parse(capturedRequests[0].body!);
+    assert.equal(body.limit, 50);
+    assert.equal(body.skip, 0);
   });
 
-  it('passes explicit locationId as a query param', async () => {
+  it('passes explicit locationId as a where filter', async () => {
     setupMock(mockSuccess([]));
     await inventory.handlers.list_inventory_parts({ locationId: 'loc-1' });
-    assert.ok(capturedRequests[0].url.includes('locationId=loc-1'));
+    assert.deepEqual(JSON.parse(capturedRequests[0].body!).where, { locationId: 'loc-1' });
   });
 
   it('injects SHOPMONKEY_LOCATION_ID env var when no locationId arg is provided', async () => {
     process.env.SHOPMONKEY_LOCATION_ID = 'loc-from-env';
     setupMock(mockSuccess([]));
     await inventory.handlers.list_inventory_parts({});
-    assert.ok(capturedRequests[0].url.includes('locationId=loc-from-env'));
+    assert.deepEqual(JSON.parse(capturedRequests[0].body!).where, { locationId: 'loc-from-env' });
   });
 
   it('does not override an explicit locationId with the env var', async () => {
     process.env.SHOPMONKEY_LOCATION_ID = 'loc-from-env';
     setupMock(mockSuccess([]));
     await inventory.handlers.list_inventory_parts({ locationId: 'loc-explicit' });
-    assert.ok(capturedRequests[0].url.includes('locationId=loc-explicit'));
-    assert.ok(!capturedRequests[0].url.includes('loc-from-env'));
+    assert.deepEqual(JSON.parse(capturedRequests[0].body!).where, { locationId: 'loc-explicit' });
   });
 });
 
@@ -140,11 +141,11 @@ describe('search_parts', () => {
   beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test-key-123'; });
   afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; });
 
-  it('reads /inventory_part and filters the catalog by query tokens', async () => {
+  it('pages the documented POST /inventory_part/search and filters by query tokens', async () => {
     setupMock(mockSuccess([{ id: 'part-1', name: 'Premium Oil Filter' }, { id: 'part-2', name: 'Brake Pad' }]));
     const result = await inventory.handlers.search_parts({ query: 'oil filter' });
-    assert.equal(capturedRequests[0].method, 'GET');
-    assert.ok(capturedRequests[0].url.includes('/inventory_part'));
+    assert.equal(capturedRequests[0].method, 'POST');
+    assert.ok(capturedRequests[0].url.endsWith('/inventory_part/search'));
     assert.equal(JSON.parse(result.content[0].text)[0].id, 'part-1');
     assert.ok(!result.isError);
   });

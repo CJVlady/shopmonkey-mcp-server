@@ -1,0 +1,20 @@
+name: Shopmonkey API drift
+
+# Fails when shopmonkey.dev publishes routes, parameters or body fields that the
+# committed catalog (src/catalog/routes.generated.ts) does not have. Fix with
+# `npm run catalog:update`, then review the diff and the coverage tests.
+on:
+  schedule:
+    - cron: '17 11 * * 1'   # Mondays 05:17 CT
+  workflow_dispatch:
+
+jobs:
+  catalog-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Compare published API with the committed catalog
+        run: node scripts/generate-api-catalog.mjs --check

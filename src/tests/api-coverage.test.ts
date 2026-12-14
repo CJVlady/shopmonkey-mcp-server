@@ -1,0 +1,323 @@
+// Proves that every route in Shopmonkey's published API reference is reachable
+// through this MCP server, end to end: an MCP client calls a tool, and the exact
+// documented method, path, query and body reach the Shopmonkey API.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createServer } from '../server.js';
+import { ROUTES, findRoute, matchRoute, routeAccess, coverageSummary, type FieldSpec, type RouteSpec } from '../catalog/index.js';
+import { NAMED_ROUTES } from '../tools/route-tools.js';
+
+const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src');
+const originalFetch = globalThis.fetch;
+
+type Call = { method: string; path: string; query: URLSearchParams; body?: unknown };
+let calls: Call[] = [];
+let replies: Array<{ status?: number; body?: unknown; contentType?: string; raw?: string }> = [];
+let client: Client;
+let server: ReturnType<typeof createServer>;
+
+before(async () => {
+  process.env.SHOPMONKEY_API_KEY = 'fixture-only';
+  delete process.env.SHOPMONKEY_LOCATION_ID;
+  delete process.env.SHOPMONKEY_COMPANY_ID;
+  delete process.env.SHOPMONKEY_TOOL_PROFILE;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    calls.push({
+      method: init?.method ?? 'GET',
+      path: url.pathname,
+      query: url.searchParams,
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+    });
+    const reply = replies.shift() ?? {};
+    if (reply.raw !== undefined) {
+      return new Response(reply.raw, { status: 200, headers: { 'Content-Type': reply.contentType ?? 'application/pdf' } });
+    }
+    return new Response(JSON.stringify(reply.body ?? { success: true, data: {} }), {
+      status: reply.status ?? 200,
+      headers: { 'Content-Type': 'application/json', 'Retry-After': '0' },
+    });
+  }) as typeof fetch;
+  server = createServer();
+  client = new Client({ name: 'coverage-fixture', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+});
+
+after(async () => {
+  await client?.close();
+  await server?.close();
+  globalThis.fetch = originalFetch;
+});
+
+beforeEach(() => {
+  calls = [];
+  replies = [];
+  process.env.MCP_ENABLE_WRITES = 'true';
+  delete process.env.SHOPMONKEY_TOOL_PROFILE;
+});
+
+function sample(field: FieldSpec): unknown {
+  if (field.enum) return field.enum[0];
+  switch (field.type) {
+    case 'integer': case 'number': return 1;
+    case 'boolean': return true;
+    case 'array': return [];
+    case 'object': return {};
+    default: return 'sample';
+  }
+}
+
+/** Arguments that satisfy a route's documented contract, plus the request they must produce. */
+function fixtureFor(route: RouteSpec) {
+  const pathParams: Record<string, string> = {};
+  let expectedPath = route.path;
+  for (const p of route.pathParams) {
+    const value = p.enum ? String(p.enum[0]) : `v-${p.name}`;
+    pathParams[p.name] = value;
+    expectedPath = expectedPath.replace(new RegExp(`:${p.name}\\??(?=/|$)`), encodeURIComponent(value));
+  }
+  const query: Record<string, unknown> = {};
+  for (const q of route.query) {
+    if (q.required) query[q.name] = q.enum ? q.enum[0] : 'sample';
+  }
+  if (route.query.some(q => q.name === 'limit')) query.limit = 5;
+  let body: unknown;
+  if (route.body) {
+    const fields = route.body.fields;
+    const union = new Set(fields.map(f => f.name)).size !== fields.length;
+    if (union) body = [{ [fields[0].name]: sample(fields[0]) }];
+    else body = Object.fromEntries(fields.filter(f => f.required).map(f => [f.name, sample(f)]));
+  }
+  return { pathParams, query, body, expectedPath: `/v3${expectedPath}` };
+}
+
+function text(result: Awaited<ReturnType<Client['callTool']>>): string {
+  return (result.content as Array<{ text: string }>)[0].text;
+}
+
+test('the catalog holds every route of the published reference, once, with matching path parameters', () => {
+  const summary = coverageSummary();
+  assert.equal(summary.routes, 390);
+  assert.equal(summary.read + summary.write, 390);
+  assert.ok(summary.resources >= 45, `resources: ${summary.resources}`);
+  assert.equal(new Set(ROUTES.map(r => r.id)).size, ROUTES.length);
+  for (const r of ROUTES) {
+    assert.equal(r.id, `${r.method} ${r.path}`);
+    assert.ok(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method), r.id);
+    const placeholders = [...r.path.matchAll(/:([A-Za-z_]+)/g)].map(m => m[1]).sort();
+    assert.deepEqual(r.pathParams.map(p => p.name).sort(), placeholders, r.id);
+  }
+});
+
+for (const route of ROUTES) {
+  test(`reachable through MCP: ${route.id}`, async () => {
+    const f = fixtureFor(route);
+    const tool = routeAccess(route) === 'read' ? 'get_api_data' : 'execute_api_write';
+    const result = await client.callTool({
+      name: tool,
+      arguments: { routeId: route.id, pathParams: f.pathParams, query: f.query, ...(f.body !== undefined ? { body: f.body } : {}) },
+    });
+    assert.notEqual(result.isError, true, text(result));
+    assert.equal(calls.length, 1, 'exactly one provider request');
+    assert.equal(calls[0].method, route.method);
+    assert.equal(calls[0].path, f.expectedPath);
+    for (const [key, value] of Object.entries(f.query)) assert.equal(calls[0].query.get(key), String(value), key);
+    assert.deepEqual(calls[0].body, f.body);
+    const out = JSON.parse(text(result));
+    assert.equal(out.route.routeId, route.id);
+    assert.equal(out.request.path, f.expectedPath);
+  });
+}
+
+test('route discovery tools find routes and give their full contract', async () => {
+  process.env.MCP_ENABLE_WRITES = 'false';
+  const found = JSON.parse(text(await client.callTool({ name: 'search_api_routes', arguments: { text: 'labor service', access: 'write' } })));
+  assert.equal(found.catalog.routes, 390);
+  assert.ok(found.routes.some((r: { routeId: string }) => r.routeId === 'POST /order/:orderId/service/:serviceId/labor'));
+  const all = JSON.parse(text(await client.callTool({ name: 'search_api_routes', arguments: { limit: 400 } })));
+  assert.equal(all.total, 390);
+  assert.equal(all.routes.length, 390);
+  const spec = JSON.parse(text(await client.callTool({ name: 'get_api_route', arguments: { method: 'post', path: '/v3/inventory_part' } })));
+  assert.equal(spec.routeId, 'POST /inventory_part');
+  assert.equal(spec.callWith, 'execute_api_write');
+  assert.ok(spec.body.fields.length > 10);
+  const byShape = JSON.parse(text(await client.callTool({ name: 'get_api_route', arguments: { method: 'GET', path: '/customer/:customerId/deferred_service' } })));
+  assert.equal(byShape.routeId, 'GET /customer/:parentId/deferred_service');
+  const missing = await client.callTool({ name: 'get_api_route', arguments: { routeId: 'GET /nope' } });
+  assert.equal(missing.isError, true);
+  assert.equal(calls.length, 0);
+});
+
+test('writes are hidden and refused unless MCP_ENABLE_WRITES=true; reads stay available', async () => {
+  process.env.MCP_ENABLE_WRITES = 'false';
+  const names = (await client.listTools()).tools.map(t => t.name);
+  for (const n of ['search_api_routes', 'get_api_route', 'get_api_data']) assert.ok(names.includes(n), n);
+  assert.ok(!names.includes('execute_api_write'));
+  for (const [name, routeId] of NAMED_ROUTES) {
+    assert.equal(names.includes(name), routeAccess(findRoute({ routeId })!) === 'read', name);
+  }
+  const refused = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'POST /order', body: {} } });
+  assert.equal(refused.isError, true);
+  assert.match(text(refused), /Unknown tool/);
+  assert.equal(calls.length, 0);
+});
+
+test('read and write executors refuse each other\'s routes', async () => {
+  const a = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'PUT /order/:id', pathParams: { id: 'o' }, body: {} } });
+  const b = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'GET /order/:id', pathParams: { id: 'o' } } });
+  assert.match(text(a), /use execute_api_write/);
+  assert.match(text(b), /use get_api_data/);
+  assert.equal(calls.length, 0);
+});
+
+test('requests that break the documented contract never reach Shopmonkey', async () => {
+  const cases: Array<[string, Record<string, unknown>, RegExp]> = [
+    ['execute_api_write', { routeId: 'POST /order/:orderId/service/:serviceId/labor', pathParams: { orderId: 'o', serviceId: 's' }, body: { hourz: 2 } }, /"hourz" is not documented/],
+    ['execute_api_write', { routeId: 'POST /integration/payment/manual/refund', body: { chargeId: 'c', amountCents: 100, paymentType: 'Cash', recordedDate: '2026-12-14' } }, /"refundReason" is required/],
+    ['execute_api_write', { routeId: 'POST /integration/payment/manual/refund', body: { chargeId: 'c', amountCents: 1.5, paymentType: 'Cash', recordedDate: '2026-12-14', refundReason: 'Duplicate' } }, /must be an integer/],
+    ['execute_api_write', { routeId: 'POST /integration/payment/manual/refund', body: { chargeId: 'c', amountCents: 100, paymentType: 'Bitcoin', recordedDate: '2026-12-14', refundReason: 'Duplicate' } }, /must be one of/],
+    ['execute_api_write', { routeId: 'PATCH /order/:id/:action', pathParams: { id: 'o', action: 'destroy' } }, /must be one of: delete, undelete/],
+    ['get_api_data', { routeId: 'GET /order/:id', pathParams: {} }, /"id" is required/],
+    ['get_api_data', { routeId: 'GET /order/:id', pathParams: { id: '..' } }, /"id" is required/],
+    ['get_api_data', { routeId: 'GET /order/:id', pathParams: { id: 'o', extra: 'x' } }, /"extra" is not part of/],
+    ['get_api_data', { routeId: 'GET /order', query: { sneaky: 1 } }, /"sneaky" is not documented/],
+    ['get_api_data', { routeId: 'GET /order/:id', pathParams: { id: 'o' }, body: { a: 1 } }, /takes no request body/],
+    ['get_api_data', { routeId: 'GET /order/:id/pdf', pathParams: { id: 'o' }, query: { document_type: 'menu' } }, /must be one of/],
+    ['get_api_data', { routeId: 'GET /order/:id/pdf', pathParams: { id: 'o' } }, /"document_type" is required/],
+    ['get_api_data', { method: 'GET' }, /give routeId, or method and path/],
+  ];
+  for (const [tool, args, expected] of cases) {
+    const result = await client.callTool({ name: tool, arguments: args });
+    assert.equal(result.isError, true, JSON.stringify(args));
+    assert.match(text(result), expected, JSON.stringify(args));
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('path values are encoded as one segment', async () => {
+  await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /vehicle/vin/:vin', pathParams: { vin: 'a/b?c' } } });
+  assert.equal(calls[0].path, '/v3/vehicle/vin/a%2Fb%3Fc');
+});
+
+test('an optional trailing path segment may be left out', async () => {
+  const route = ROUTES.find(r => r.path.includes('?'))!;
+  const f = fixtureFor(route);
+  const optional = route.path.match(/:([A-Za-z_]+)\?/)![1];
+  delete f.pathParams[optional];
+  const result = await client.callTool({ name: 'get_api_data', arguments: { routeId: route.id, pathParams: f.pathParams } });
+  assert.notEqual(result.isError, true, text(result));
+  assert.ok(!calls[0].path.includes(':') && !calls[0].path.includes('?'), calls[0].path);
+});
+
+test('an uncertain write is never retried; a failed read is', async () => {
+  replies = [{ status: 503 }, { status: 200 }];
+  const write = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PUT /timesheet/:id/note', pathParams: { id: 't' }, body: {} } });
+  assert.equal(write.isError, true);
+  assert.match(text(write), /uncertain/);
+  assert.equal(calls.length, 1);
+
+  calls = [];
+  replies = [{ status: 503 }, { body: { success: true, data: [] } }];
+  const read = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'POST /purchase_order/search', body: { limit: 1 } } });
+  assert.notEqual(read.isError, true, text(read));
+  assert.equal(calls.length, 2);
+});
+
+test('a write answered without a payload still reports success', async () => {
+  replies = [{ body: { success: true } }];
+  const result = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'DELETE /inspection/:id', pathParams: { id: 'i' } } });
+  assert.notEqual(result.isError, true, text(result));
+  assert.equal(JSON.parse(text(result)).data, null);
+});
+
+test('documents come back as base64 files', async () => {
+  replies = [{ raw: '%PDF-1.7 fixture', contentType: 'application/pdf' }];
+  const result = await client.callTool({ name: 'get_order_pdf', arguments: { id: 'o', query: { document_type: 'invoice' } } });
+  assert.notEqual(result.isError, true, text(result));
+  const out = JSON.parse(text(result));
+  assert.equal(out.data.contentType, 'application/pdf');
+  assert.equal(Buffer.from(out.data.base64, 'base64').toString(), '%PDF-1.7 fixture');
+  assert.equal(calls[0].query.get('document_type'), 'invoice');
+});
+
+for (const [name, routeId] of NAMED_ROUTES) {
+  test(`named tool ${name} -> ${routeId}`, async () => {
+    const route = findRoute({ routeId });
+    assert.ok(route, `${routeId} is in the catalog`);
+    const listed = (await client.listTools()).tools.find(t => t.name === name);
+    assert.ok(listed, `${name} is listed`);
+    assert.equal(listed.annotations?.readOnlyHint, routeAccess(route) === 'read', 'read/write classification follows the route');
+    const f = fixtureFor(route);
+    const args: Record<string, unknown> = { ...f.pathParams };
+    if (Object.keys(f.query).length) args.query = f.query;
+    if (f.body !== undefined) args.body = f.body;
+    const result = await client.callTool({ name, arguments: args });
+    assert.notEqual(result.isError, true, text(result));
+    assert.equal(calls[0].method, route.method);
+    assert.equal(calls[0].path, f.expectedPath);
+    assert.deepEqual(calls[0].body, f.body);
+  });
+}
+
+test('named tools reject arguments outside their contract', async () => {
+  const result = await client.callTool({ name: 'clock_out', arguments: { id: 't', userId: 'u' } });
+  assert.equal(result.isError, true);
+  assert.match(text(result), /unknown argument/);
+  assert.equal(calls.length, 0);
+});
+
+test('the compact profile drops named route tools but keeps full coverage', async () => {
+  process.env.SHOPMONKEY_TOOL_PROFILE = 'compact';
+  const names = (await client.listTools()).tools.map(t => t.name);
+  for (const [name] of NAMED_ROUTES) assert.ok(!names.includes(name), name);
+  for (const n of ['search_api_routes', 'get_api_route', 'get_api_data', 'execute_api_write']) assert.ok(names.includes(n), n);
+});
+
+test('every tool name is unique and every listed tool has a handler', async () => {
+  const tools = (await client.listTools()).tools;
+  assert.equal(new Set(tools.map(t => t.name)).size, tools.length);
+  for (const t of tools) {
+    const r = await client.callTool({ name: t.name, arguments: {} });
+    assert.doesNotMatch(text(r), /Unknown tool/, t.name);
+  }
+});
+
+test('hand-written tools call only documented routes (two known exceptions)', () => {
+  const allowedUndocumented = new Set(['GET /location', 'GET /webhook']);
+  const call = /(?:shopmonkeyRequest(?:WithMeta)?(?:<[^>]*>)?\(\s*'([A-Z]+)',\s*[`']([^`']+)[`']|fetchAllRecords(Post)?(?:<[^>]*>)?\(\s*'([^']+)')/g;
+  const seen: string[] = [];
+  for (const file of readdirSync(join(SRC, 'tools')).filter(f => f.endsWith('.ts'))) {
+    const source = readFileSync(join(SRC, 'tools', file), 'utf8');
+    for (const m of source.matchAll(call)) {
+      const method = m[1] ?? (m[3] ? 'POST' : 'GET');
+      const path = (m[2] ?? m[4]).replace(/\$\{[^}]+\}/g, 'x');
+      const key = `${method} ${path}`;
+      seen.push(key);
+      if (allowedUndocumented.has(key)) continue;
+      assert.ok(matchRoute(method, path), `${file}: ${key} is not a documented Shopmonkey route`);
+    }
+  }
+  assert.ok(seen.length >= 60, `scanned ${seen.length} call sites`);
+});
+
+test('docs/CAPABILITIES.md documents every tool the server can list', async () => {
+  process.env.SHOPMONKEY_COMPANY_ID = 'c';
+  process.env.SHOPMONKEY_LOCATION_ID = 'l';
+  try {
+    const capabilities = readFileSync(join(SRC, '..', 'docs', 'CAPABILITIES.md'), 'utf8');
+    const tools = (await client.listTools()).tools.map(t => t.name);
+    assert.equal(tools.length, 156);
+    const missing = tools.filter(name => !capabilities.includes('`' + name + '`'));
+    assert.deepEqual(missing, []);
+  } finally {
+    delete process.env.SHOPMONKEY_COMPANY_ID;
+    delete process.env.SHOPMONKEY_LOCATION_ID;
+  }
+});

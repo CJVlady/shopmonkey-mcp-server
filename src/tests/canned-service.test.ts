@@ -98,13 +98,13 @@ describe('Canned Service — CRUD', () => {
     assert.equal(body.locationId, undefined);
   });
 
-  it('delete_canned_service sends DELETE /canned_service/:id', async () => {
+  it('delete_canned_service sends the documented soft delete PATCH /canned_service/:id/delete', async () => {
     setupMock(mock204());
     const result = await services.handlers.delete_canned_service({ id: 'cs-1' });
-    assert.equal(capturedRequests[0].method, 'DELETE');
-    assert.ok(capturedRequests[0].url.endsWith('/canned_service/cs-1'));
+    assert.equal(capturedRequests[0].method, 'PATCH');
+    assert.ok(capturedRequests[0].url.endsWith('/canned_service/cs-1/delete'));
     assert.ok(!result.isError);
-    assert.ok(result.content[0].text.includes('deleted successfully'));
+    assert.ok(result.content[0].text.includes('deleted'));
   });
 
   it('delete_canned_service requires id', async () => {

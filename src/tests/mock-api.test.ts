@@ -290,9 +290,10 @@ describe('Mock API — Payments', () => {
     setupMock(mockSuccess({ id: 'pay-new' }));
     await payments.handlers.create_payment({ orderId: 'ord-1', amountCents: 15050, method: 'credit_card' });
     const body = JSON.parse(capturedRequests[0].body!);
+    assert.ok(capturedRequests[0].url.endsWith('/integration/payment/manual/charge'));
     assert.equal(body.orderId, 'ord-1');
     assert.equal(body.amountCents, 15050);
-    assert.equal(body.method, 'credit_card');
+    assert.equal(body.paymentType, 'Card');
   });
 });
 
