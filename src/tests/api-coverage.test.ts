@@ -173,6 +173,27 @@ test('writes are hidden and refused unless MCP_ENABLE_WRITES=true; reads stay av
   assert.equal(calls.length, 0);
 });
 
+test('legacy deletes and webhook writes need confirm: true through MCP', async () => {
+  for (const [name, args] of [
+    ['delete_webhook', { id: 'w' }],
+    ['create_webhook', { name: 'x', url: 'https://example.com', triggers: ['Order'] }],
+    ['delete_canned_service', { id: 'cs' }],
+    ['remove_canned_service_part', { cannedServiceId: 'cs', itemId: 'p' }],
+  ] as const) {
+    const listed = (await client.listTools()).tools.find(t => t.name === name)!;
+    assert.ok(listed.inputSchema.required?.includes('confirm'), name);
+    const refused = await client.callTool({ name, arguments: { ...args } });
+    assert.equal(refused.isError, true, name);
+    assert.match(text(refused), /confirm: true/, name);
+  }
+  assert.equal(calls.length, 0);
+  replies = [{ body: { success: true } }];
+  const ok = await client.callTool({ name: 'remove_canned_service_part', arguments: { cannedServiceId: 'cs', itemId: 'p', confirm: true } });
+  assert.notEqual(ok.isError, true, text(ok));
+  assert.equal(calls[0].method, 'DELETE');
+  assert.equal(calls[0].path, '/v3/canned_service/cs/part/p');
+});
+
 test('read and write executors refuse each other\'s routes', async () => {
   const a = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'PUT /order/:id', pathParams: { id: 'o' }, body: {} } });
   const b = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'GET /order/:id', pathParams: { id: 'o' } } });

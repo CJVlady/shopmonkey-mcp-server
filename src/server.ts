@@ -5,6 +5,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
+  type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolHandlerMap } from './types/tools.js';
 
@@ -46,7 +47,30 @@ const toolModules = [
   routeTools,
 ];
 
-const allDefinitions = toolModules.flatMap(m => m.definitions);
+// Legacy tools that delete data or send shop events to an outside URL need confirm: true, like the
+// catalog tools do (see needsConfirmation in src/catalog/index.ts).
+const LEGACY_CONFIRM = new Set([
+  'create_webhook', 'update_webhook', 'delete_webhook', 'delete_canned_service',
+  'remove_canned_service_fee', 'remove_canned_service_labor', 'remove_canned_service_part',
+  'remove_canned_service_subcontract', 'remove_canned_service_tire',
+]);
+const withConfirm = (tool: Tool): Tool => {
+  if (!LEGACY_CONFIRM.has(tool.name)) return tool;
+  const schema = tool.inputSchema;
+  return {
+    ...tool,
+    inputSchema: {
+      ...schema,
+      properties: {
+        ...(schema.properties ?? {}),
+        confirm: { type: 'boolean', description: 'Must be true: this deletes data or sends shop events outside. Ask the owner first.' },
+      },
+      required: [...(schema.required ?? []), 'confirm'],
+    },
+  };
+};
+
+const allDefinitions = toolModules.flatMap(m => m.definitions).map(withConfirm);
 const isRead = (name: string): boolean => /^(get_|list_|search_|report_)/.test(name);
 const writesEnabled = (): boolean => process.env.MCP_ENABLE_WRITES === 'true';
 const scopedNames = new Set(scopedApi.definitions.map(t => t.name));
@@ -93,8 +117,19 @@ export function createServer(): Server {
       };
     }
 
+    const input = (args ?? {}) as Record<string, unknown>;
+    if (LEGACY_CONFIRM.has(name)) {
+      if (input.confirm !== true) {
+        return {
+          content: [{ type: 'text', text: `Error: ${name} deletes data or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.` }],
+          isError: true,
+        };
+      }
+      delete input.confirm;
+    }
+
     try {
-      return await handler((args ?? {}) as Record<string, unknown>);
+      return await handler(input);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {

@@ -115,10 +115,13 @@ table and fails on any other undocumented route; a path assembled some other way
 With writes enabled, the catalog and workflow tools need `confirm: true` for deletions (DELETE routes and
 `/:action` soft deletes with `delete`), payments and refunds, payment types and terms, statements, customer
 messages, appointment writes that send a confirmation, reminder, SMS or email, and webhook registrations (they
-send shop events to an outside URL). `create_payment` needs it too. `confirm` is set by the calling model: it is a
-deliberate second step after asking the owner, not proof that the owner approved. The legacy `delete_webhook`,
-`create_webhook`, `update_webhook`, `delete_canned_service` and `remove_canned_service_*` tools are gated only by
-`MCP_ENABLE_WRITES`.
+send shop events to an outside URL). The legacy `create_payment`, `create_webhook`, `update_webhook`,
+`delete_webhook`, `delete_canned_service` and `remove_canned_service_*` tools need it too. `confirm` is set by the
+calling model: it is a deliberate second step after asking the owner, not proof that the owner approved.
+
+Nested body fields are not checked. Shopmonkey documents them only for the `where` and `orderBy` filters of five
+search routes, and those filters accept operators (`gte`, `lte`, ...) the field lists do not show; `get_api_route`
+still returns them for reference.
 
 When `SHOPMONKEY_COMPANY_ID` or `SHOPMONKEY_LOCATION_ID` is set, the catalog and workflow tools check every
 returned record and the lines embedded in it. A list keeps its in-scope rows and reports `scope.withheldRows`; a

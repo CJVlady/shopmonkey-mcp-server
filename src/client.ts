@@ -403,7 +403,8 @@ async function shopmonkeyRequestInner<T>(
     }
 
     if (data.data === undefined || data.data === null) {
-      if (options.allowEmptyData && !read) return { data: null as T, meta: data.meta };
+      // A delete often answers { success: true } alone; that is a completed delete, not a failure.
+      if ((options.allowEmptyData || method === 'DELETE') && !read) return { data: null as T, meta: data.meta };
       throw new Error('Shopmonkey API returned success but no data');
     }
 

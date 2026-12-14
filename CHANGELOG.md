@@ -26,6 +26,8 @@ Full coverage of the published Shopmonkey API.
 
 - `create_payment` requires `confirm: true`. It called `POST /payment`, which is not a documented route, so no
   existing call recorded a payment.
+- `create_webhook`, `update_webhook`, `delete_webhook`, `delete_canned_service` and `remove_canned_service_*`
+  require `confirm: true`: they delete data or send shop events to an outside URL.
 - `add_/update_canned_service_*` refuse fields their documented route does not have, instead of dropping them.
   Fee, subcontract and tire take the documented fields (`amountCents`, `feeType`, `percent`, ...); the unit price
   fields they accepted before were ignored by Shopmonkey and never set anything. `add_canned_service_fee`,
