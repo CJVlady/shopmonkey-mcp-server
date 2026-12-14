@@ -255,6 +255,9 @@ async function shopmonkeyRequestInner<T>(
   }
 
   let lastError: Error | null = null;
+  // Explicit semantic read allowlist: never retry an uncertain mutation.
+  const safeSearch = new Set(['/customer/search','/customer/email/search','/customer/phone_number/search','/inventory_tire/search','/appointment/search','/integration/payment/search','/timesheet/search']);
+  const safeRetry = method === 'GET' || (method === 'POST' && safeSearch.has(path));
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     let response: Response;
@@ -275,6 +278,7 @@ async function shopmonkeyRequestInner<T>(
       } else {
         lastError = error instanceof Error ? error : new Error(String(error));
       }
+      if (!safeRetry) throw new Error('Mutation outcome uncertain after network failure; reconcile the native record before retrying.');
       if (attempt < MAX_RETRIES - 1) {
         await sleep(1000 * Math.pow(2, attempt));
         continue;
@@ -285,6 +289,7 @@ async function shopmonkeyRequestInner<T>(
     }
 
     if (RETRYABLE_STATUS_CODES.has(response.status)) {
+      if (!safeRetry) throw new Error('Mutation outcome uncertain after HTTP '+response.status+'; reconcile the native record before retrying.');
       const retryAfter = response.headers.get('Retry-After');
       const waitMs = parseRetryAfter(retryAfter, attempt);
 

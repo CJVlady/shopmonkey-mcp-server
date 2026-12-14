@@ -192,7 +192,7 @@ describe('Private v2 release metadata', () => {
   it('documents source and production read-only tool counts', () => {
     const root = join(__dirname, '..', '..');
     const readme = readFileSync(join(root, 'README.md'), 'utf8');
-    assert.match(readme, /\*\*70 source tools\*\*/);
+    assert.match(readme, /\*\*70 legacy source tools\*\*/);
     assert.match(readme, /\*\*34 read-only production tools\*\*/);
   });
 });

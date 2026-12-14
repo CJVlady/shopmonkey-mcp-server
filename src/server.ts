@@ -20,6 +20,7 @@ import * as workflow from './tools/workflow.js';
 import * as webhooks from './tools/webhooks.js';
 import * as reports from './tools/reports.js';
 import * as labels from './tools/labels.js';
+import * as scopedApi from './tools/scoped-api.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -38,11 +39,15 @@ const toolModules = [
   webhooks,
   reports,
   labels,
+  scopedApi,
 ];
 
 const allDefinitions = toolModules.flatMap(m => m.definitions);
 const isRead = (name: string): boolean => /^(get_|list_|search_|report_)/.test(name);
 const writesEnabled = (): boolean => process.env.MCP_ENABLE_WRITES === 'true';
+const scopedNames = new Set(scopedApi.definitions.map(t => t.name));
+const scopeConfigured = (): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(process.env.SHOPMONKEY_COMPANY_ID ?? '') && /^[A-Za-z0-9_-]{1,128}$/.test(process.env.SHOPMONKEY_LOCATION_ID ?? '');
+const toolAvailable = (name: string): boolean => (!scopedNames.has(name) || scopeConfigured()) && (writesEnabled() || isRead(name));
 
 const allHandlers: ToolHandlerMap = {};
 for (const mod of toolModules) {
@@ -61,7 +66,7 @@ export function createServer(): Server {
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: allDefinitions.filter(t => writesEnabled() || isRead(t.name)).map(t => ({
+    tools: allDefinitions.filter(t => toolAvailable(t.name)).map(t => ({
       ...t, annotations: { readOnlyHint: isRead(t.name), destructiveHint: !isRead(t.name), openWorldHint: true },
     })),
   }));
@@ -70,7 +75,7 @@ export function createServer(): Server {
     const { name, arguments: args } = request.params;
     const handler = allHandlers[name];
 
-    if (!handler || (!writesEnabled() && !isRead(name))) {
+    if (!handler || !toolAvailable(name)) {
       return {
         content: [{ type: 'text', text: `Unknown tool: ${name}` }],
         isError: true,

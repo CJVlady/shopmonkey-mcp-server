@@ -8,8 +8,8 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that wr
 
 ## Features
 
-- **70 source tools** across 12 resource groups covering the Shopmonkey API
-- **34 read-only production tools** when `MCP_ENABLE_WRITES=false`
+- **70 legacy source tools** across 12 resource groups plus **17 scoped read tools** (87 total; documented v3 routes, not full API coverage)
+- **34 read-only production tools** by default when `MCP_ENABLE_WRITES=false`; 51 with valid `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` configured and the scoped read module enabled. New reads have fixture tests, not live provider acceptance.
 - **Dual transport** — stdio for local/desktop use, Streamable HTTP for cloud deployment
 - Shopmonkey API key authentication (Bearer token to Shopmonkey REST API)
 - Automatic retry with exponential backoff on rate limits (429) and server errors (5xx)

@@ -36,7 +36,7 @@ Also set `EXTERNAL_URL`, `OAUTH_SIGNING_SECRET`, `OAUTH_PASSWORD`, and `SHOPMONK
 
 ## Safety boundary
 
-The source contains 70 tools. With `MCP_ENABLE_WRITES=false`, the remote server exposes 34 read-only tools and rejects hidden write calls. Search tools may use HTTP POST against Shopmonkey search endpoints without mutating provider records.
+The legacy source contains 70 tools; the scoped-read extension adds 17 tools (87 total). With `MCP_ENABLE_WRITES=false`, the remote server exposes 34 read-only tools by default, or 51 when both `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` are configured with verified scope. Hidden write calls are rejected. The new read tools require live acceptance of their exact fields, pagination and permissions before production use. Mutations never retry automatically after uncertain network or retryable HTTP errors; reconcile the native object first. Search tools may use HTTP POST against Shopmonkey search endpoints without mutating provider records.
 
 ## Client acceptance
 
