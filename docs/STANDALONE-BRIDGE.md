@@ -25,7 +25,7 @@ SHOPMONKEY_COMPANY_ID=<native company id>
 SHOPMONKEY_LOCATION_ID=<native location id>
 ```
 
-`MCP_ENABLE_WRITES=true` is CJ's production decision of 2026-12-14, made in chat at about 3:45 PM CT ("Сам обнови эти все данные... чтобы все работало как должно быть") after the live acceptance report (LIVE-ACCEPTANCE.md), which states that 195 of the 244 write routes were not executed live. That gap is accepted: those routes are covered by fixture tests only, and the first live use of each one is its acceptance. Set `false` to return to read-only. The two scope IDs are not secrets. Set them before production use: without them `get_api_data` reads every
+`MCP_ENABLE_WRITES=true` is CJ's production decision of 2026-12-14, made in chat ("Сам обнови эти все данные... чтобы все работало как должно быть") after the live acceptance report (LIVE-ACCEPTANCE.md), which states that 195 of the 244 write routes were not executed live. That gap is accepted: those routes are covered by fixture tests only, and the first live use of each one is its acceptance. Set `false` to return to read-only. Operator summary in the DexDMS Manual: page `SHOPMONKEY-MCP-SERVER` (Integrations and AI agents). The two scope IDs are not secrets. Set them before production use: without them `get_api_data` reads every
 company, location and account setting the key can see. The server does not refuse to start without them yet.
 
 Also set `EXTERNAL_URL`, `OAUTH_SIGNING_SECRET`, `OAUTH_PASSWORD`, and `SHOPMONKEY_API_KEY` directly in the approved secret store. Never place their values in GitHub, chat, Drive, Linear, logs or test fixtures. `MCP_AUTH_TOKEN` is optional and must be independent from every other credential.
