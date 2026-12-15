@@ -41,19 +41,19 @@ an empty change and null values. `search_api_routes` lists them
 with `includeWebApp: true`; each answer marks them `source: webapp`. Receiving a purchase order is not among them: the web
 app does it by saving the whole purchase order, which is too broad to expose safely.
 
-### The rest of the web app (677 routes from the census, 149 refused)
+### The rest of the web app (672 routes from the census, 154 refused)
 The web app calls 1172 routes; 344 of them are published. The other 828 were found by reading the app's code as text
 (build 8fd85031, `scripts/webapp-census`, never run) and are listed in `src/catalog/webapp-census.generated.ts`:
 
 | Kind | Routes | Through | Gate |
 |---|---:|---|---|
-| Reads (GETs, and POSTs the app uses only to read: searches, reports, charts, availability) | 347 | `get_api_data` | none |
-| Writes (exports, PDFs, validations, audiences and previews included, and the outside plate/VIN lookup that may be billed) | 330 | `execute_api_write` | always `confirm: true`; `get_api_route` names the stronger reason (money, deletes, messages, vendor orders, accounting) where the census found one |
-| Never called by an agent | 148 + `POST /user/password` | refused, nothing sent | API keys, sign-in, MFA and passwords, billing and plan purchases, payout accounts and instant payouts, card readers, payment processing settings, third-party credentials and connect/disconnect, bulk import and data loads, Shopmonkey staff and internal tools (`/internal/`, except the app's own config and per-user store), including a user's MFA and lockout, deleting company data, the customer portal |
+| Reads (GETs, and POSTs the app uses only to read: searches, reports, charts, availability) | 344 | `get_api_data` | none |
+| Writes (exports, PDFs, validations, audiences and previews included, and the outside plate/VIN lookup that may be billed) | 328 | `execute_api_write` | always `confirm: true`; `get_api_route` names the stronger reason (money, deletes, messages, vendor orders, accounting) where the census found one |
+| Never called by an agent | 153 + `POST /user/password` | refused, nothing sent | API keys, sign-in, MFA and passwords, billing and plan purchases, payout accounts and instant payouts, card readers, payment processing settings, third-party credentials and connect/disconnect, bulk import and data loads, Shopmonkey staff and internal tools (`/internal/`, except the app's own config and per-user store), including a user's MFA and lockout, deleting company data, the customer portal (every path segment that is `shared`, ends in `_shared` or starts with `shared_`) |
 
-Live (run 8, 2026-12-15, on build 5fea45ca; kept for the routes build 8fd85031 still calls): of the 347 reads, 88 answered
-with data and 78 more are served to the API key (they answered with a parameter or feature message of their own); 82
-answer 403 because the app serves them only to a signed-in user; 4 are not found; 95 were not called (93 for lack of an
+Live (run 8, 2026-12-15, on build 5fea45ca; kept for the routes build 8fd85031 still calls): of the 344 reads, 88 answered
+with data and 77 more are served to the API key (they answered with a parameter or feature message of their own); 82
+answer 403 because the app serves them only to a signed-in user; 4 are not found; 93 were not called (91 for lack of an
 id, 2 are new in build 8fd85031). `get_api_route` shows each route's result as `live`.
 
 Their query keys (any plain name) and bodies pass through as given: Shopmonkey publishes no contract for them.
@@ -61,6 +61,57 @@ Their query keys (any plain name) and bodies pass through as given: Shopmonkey p
 (`certainty`) and, after a live probe, what the route answered (`live`). Areas: settings, reports, accounting, payments,
 marketing, integrations, purchasing, inventory, messaging, AI assistant, HQ/multi-shop. `search_api_routes` lists them with
 `includeWebApp: true`, and its `text` filter also matches the area.
+
+## What a client sees besides the tools (4.1.0)
+
+### Instructions
+`initialize` (2025-era clients) and `server/discover` (2026-07-28) return the same short operating guide
+(`src/instructions.ts`, under 2,500 characters) to every client model: named tools first, then `search_api_routes` →
+`get_api_route` → `get_api_data` / `execute_api_write`; `confirm: true` only after the owner said yes (deletions, money,
+customer messages, appointments, webhooks, user and role changes, every web-app write); `orderby`/`orderBy` as JSON
+objects; the one-call board pull with `include`; `columns` (web-app routes only); web-app routes marked
+`refused-to-key` answer 403 and belong in the Shopmonkey app; never-routes are refused; after a 429 every call holds and
+"the request was not run" means nothing happened; `server_status` for health; the help center tools for how-to.
+
+### Tool titles and hints
+Every tool carries a `title` ("Add labor to a service") and all four MCP hints, computed in one place
+(`src/tool-meta.ts`) from the same facts the server acts on:
+
+| Hint | True for |
+|---|---|
+| `readOnlyHint` | Reads: `get_`, `list_`, `search_`, `report_` tools and `server_status` (the tools listed while writes are off) |
+| `destructiveHint` | Exactly the tools behind a confirm gate: deletions, money, customer messages, appointments, webhooks, user and role changes, the legacy tools in `LEGACY_CONFIRM`, every named tool whose route `needsConfirmation`, and `execute_api_write` (it can reach any write). Additive writes (create, add, update) are false |
+| `idempotentHint` | Reads, PUT updates and deletions (repeating one leaves the same state); false for creates, adds and other POST writes, and for `execute_api_write` |
+| `openWorldHint` | Every tool that reaches Shopmonkey or its help center; false for `search_api_routes`, `get_api_route` and `server_status`, which answer from this process |
+
+`lookup_vehicle_by_vin` and `lookup_vehicle_by_plate` call GET validators but keep the write class their names give them
+(hidden while writes are off): `readOnlyHint` false, `destructiveHint` false, `idempotentHint` true.
+
+### Prompts (5)
+Shop routines from the shop's playbooks, written as instructions to the model (`src/prompts.ts`). Each one reads only:
+nothing is created, changed, sent or deleted unless the owner asks in the conversation. No customer data is in the
+prompt text; an argument is checked (an id or order number, an ISO 8601 date) before it is put in.
+
+| Prompt | Arguments | What it does |
+|---|---|---|
+| `shop_health` | none | Start-of-session check: `server_status`, the active board per column and status, purchase orders ordered and not received, drafts, open returns, open estimates. Red lines first |
+| `board_review` | none | Every active order against its column SLA (the column's own threshold, else Incoming 24 h, MPI 24 h, Estimate 48 h, Parts Ordered 72 h, Ready For Repair 24 h, Completed 24 h): stuck, untyped (no order-type label), labor with no technician, parts not received, completed not invoiced, zero estimates |
+| `parts_and_returns` | none | Purchase orders not received and drafts over 7 days, purchase orders tied to no repair order, open part and core returns by type, vendor and age (0-7, 8-30, over 30 days) with amounts, refunded returns with no credit invoice number |
+| `order_summary` | `orderId` (required: id or order number) | One order: header, services with labor, parts, fees, subcontracts and tires, authorizations, parts summary, payments, and what is missing |
+| `daily_brief` | `since` (optional ISO 8601; default 24 hours ago) | What changed: orders new, moved, authorized, invoiced and paid; invoiced totals; new purchase orders; returns created, returned, refunded; hours per technician; today's appointments |
+
+An unknown prompt, a missing or unknown argument, or an unsafe value is a JSON-RPC `-32602` error.
+
+### Resources (read-only, no Shopmonkey call)
+
+| URI | Content |
+|---|---|
+| `shopmonkey://catalog/summary` | Counts: documented routes (reads, writes, resource pages), web-app curated routes, census routes (build, reads, writes), refused routes, registered and listed tools |
+| `shopmonkey://route/{routeId}` (template) | The contract of one route, the same JSON `get_api_route` returns; `routeId` is URL-encoded, e.g. `shopmonkey://route/GET%20%2Forder%2F%3Aid` |
+| `shopmonkey://never` | Every refused route with its reason |
+
+A URI the server does not serve (or a never-route through the template) is a JSON-RPC `-32602` "Resource not found"
+error. Both protocol eras expose the same instructions, prompts and resources (`src/tests/http-transport.test.ts`).
 
 ## Help center (3 tools)
 
@@ -372,7 +423,7 @@ Listed in read-only mode.
 | Labels | 3 | Core MCP |
 | Workflow & Locations | 2 | Core MCP |
 | Scoped reads (company + location checked) | 17 | Core MCP |
-| Full API coverage | 4 | Core MCP — every documented route, and 677 of the web app's own routes |
+| Full API coverage | 4 | Core MCP — every documented route, and 672 of the web app's own routes |
 | Shop workflow tools | 69 | Core MCP (4 use web app routes, see below) |
 | Help center | 3 | Shopmonkey's own documentation, live |
 | Server status | 1 | Operations — no Shopmonkey call |

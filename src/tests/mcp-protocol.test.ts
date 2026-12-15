@@ -75,7 +75,7 @@ describe('MCP Protocol — stdio entry', () => {
       try {
         assert.equal(client.getProtocolEra(), negotiation ? 'modern' : 'legacy');
         const { tools } = await client.listTools();
-        assert.equal(tools.length, 61);
+        assert.equal(tools.length, 63);
         assert.ok(!tools.some(t => t.name === 'create_order'));
         const result = await client.callTool({ name: 'search_api_routes', arguments: { text: 'part_return' } });
         assert.equal(result.isError, undefined);
@@ -215,7 +215,7 @@ describe('Private v3 release metadata', () => {
       homepage: string;
       engines: { node: string };
     };
-    assert.equal(pkg.version, '4.0.2');
+    assert.equal(pkg.version, '4.1.0');
     assert.equal(pkg.repository.url, 'https://github.com/CJVlady/shopmonkey-mcp-server.git');
     assert.equal(pkg.bugs.url, 'https://github.com/CJVlady/shopmonkey-mcp-server/issues');
     assert.equal(pkg.homepage, 'https://github.com/CJVlady/shopmonkey-mcp-server#readme');
@@ -227,6 +227,6 @@ describe('Private v3 release metadata', () => {
     const readme = readFileSync(join(root, 'README.md'), 'utf8');
     assert.match(readme, /\*\*Every documented Shopmonkey v3 route \(390 of 390\)\*\*/);
     assert.match(readme, /\*\*70 legacy tools\*\*/);
-    assert.match(readme, /\*\*61 read-only tools\*\* by default/);
+    assert.match(readme, /\*\*63 read-only tools\*\* by default/);
   });
 });

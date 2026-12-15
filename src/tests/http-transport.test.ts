@@ -203,6 +203,7 @@ const modernCall = (method: string, params: Record<string, unknown> = {}) =>
     'MCP-Protocol-Version': MODERN,
     'Mcp-Method': method,
     ...(typeof params.name === 'string' ? { 'Mcp-Name': params.name } : {}),
+    ...(typeof params.uri === 'string' ? { 'Mcp-Name': params.uri } : {}),
   });
 
 const toolResult = (reply: RpcReply) => ({ content: reply.message.result?.content, isError: reply.message.result?.isError });
@@ -242,7 +243,7 @@ describe('HTTP Transport — protocol 2026-07-28 and 2025 clients on one endpoin
       const result = await client.callTool({ name: 'server_status', arguments: {} });
       const content = result.content as Array<{ type: string; text: string }>;
       const status = JSON.parse(content[0].text) as { version: string; writesEnabled: boolean; catalog: { tools: { listed: number } } };
-      assert.equal(status.version, '4.0.2');
+      assert.equal(status.version, '4.1.0');
       assert.equal(status.writesEnabled, true);
       assert.equal(status.catalog.tools.listed, tools.length);
     } finally {
@@ -332,5 +333,88 @@ describe('HTTP Transport — protocol 2026-07-28 and 2025 clients on one endpoin
     const after = await modernCall('tools/call', { name: 'search_api_routes', arguments: { text: 'part_return' } });
     assert.equal(after.status, 200);
     assert.equal(after.message.result?.isError, undefined);
+  });
+});
+
+describe('HTTP Transport — instructions, prompts and resources are the same in both eras', () => {
+  const initialize = () => post({
+    jsonrpc: '2.0', id: nextId++, method: 'initialize',
+    params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'legacy-ux', version: '1' } },
+  });
+
+  it('initialize (2025-11-25) and server/discover (2026-07-28) carry the same instructions and capabilities', async () => {
+    const legacy = await initialize();
+    const modern = await modernCall('server/discover');
+    assert.equal(legacy.status, 200);
+    assert.equal(modern.status, 200, JSON.stringify(modern.message));
+    const instructions = legacy.message.result?.instructions;
+    assert.equal(typeof instructions, 'string');
+    assert.match(String(instructions), /confirm: true/);
+    assert.equal(modern.message.result?.instructions, instructions);
+    for (const result of [legacy.message.result, modern.message.result]) {
+      const capabilities = result?.capabilities as Record<string, unknown>;
+      assert.ok(capabilities.tools && capabilities.prompts && capabilities.resources, JSON.stringify(capabilities));
+    }
+  });
+
+  it('both eras list and build the same prompts', async () => {
+    const legacyList = await legacyCall('prompts/list');
+    const modernList = await modernCall('prompts/list');
+    assert.equal(legacyList.status, 200);
+    assert.equal(modernList.status, 200);
+    const prompts = legacyList.message.result?.prompts as Array<{ name: string }>;
+    assert.deepEqual(prompts.map(p => p.name), ['shop_health', 'board_review', 'parts_and_returns', 'order_summary', 'daily_brief']);
+    assert.deepEqual(modernList.message.result?.prompts, prompts);
+
+    for (const params of [{ name: 'shop_health' }, { name: 'order_summary', arguments: { orderId: '5630' } }, { name: 'daily_brief', arguments: { since: '2026-12-14' } }]) {
+      const legacy = await legacyCall('prompts/get', params);
+      const modern = await modernCall('prompts/get', params);
+      assert.equal(legacy.status, 200, params.name);
+      assert.equal(modern.status, 200, params.name);
+      assert.ok(Array.isArray(legacy.message.result?.messages), params.name);
+      assert.deepEqual(modern.message.result?.messages, legacy.message.result?.messages, params.name);
+    }
+
+    const legacyUnknown = await legacyCall('prompts/get', { name: 'no_such_prompt' });
+    const modernUnknown = await modernCall('prompts/get', { name: 'no_such_prompt' });
+    assert.equal(legacyUnknown.message.error?.code, ProtocolErrorCode.InvalidParams);
+    assert.equal(modernUnknown.message.error?.code, ProtocolErrorCode.InvalidParams);
+    assert.match(legacyUnknown.message.error?.message ?? '', /Unknown prompt: no_such_prompt/);
+    assert.match(modernUnknown.message.error?.message ?? '', /Unknown prompt: no_such_prompt/);
+  });
+
+  it('both eras list, template and read the same resources', async () => {
+    for (const [method, key] of [['resources/list', 'resources'], ['resources/templates/list', 'resourceTemplates']] as const) {
+      const legacy = await legacyCall(method);
+      const modern = await modernCall(method);
+      assert.equal(legacy.status, 200, method);
+      assert.equal(modern.status, 200, method);
+      assert.ok((legacy.message.result?.[key] as unknown[]).length > 0, method);
+      assert.deepEqual(modern.message.result?.[key], legacy.message.result?.[key], method);
+    }
+    for (const uri of ['shopmonkey://catalog/summary', 'shopmonkey://never', `shopmonkey://route/${encodeURIComponent('GET /order/:id')}`]) {
+      const legacy = await legacyCall('resources/read', { uri });
+      const modern = await modernCall('resources/read', { uri });
+      assert.equal(legacy.status, 200, uri);
+      assert.equal(modern.status, 200, uri);
+      assert.equal((legacy.message.result?.contents as Array<{ uri: string }>)[0].uri, uri);
+      assert.deepEqual(modern.message.result?.contents, legacy.message.result?.contents, uri);
+    }
+    const summary = JSON.parse((((await legacyCall('resources/read', { uri: 'shopmonkey://catalog/summary' })).message.result?.contents) as Array<{ text: string }>)[0].text);
+    assert.equal(summary.documented.routes, 390);
+    assert.equal(summary.tools.listed, ((await legacyCall('tools/list')).message.result?.tools as unknown[]).length);
+
+    const legacyMissing = await legacyCall('resources/read', { uri: 'shopmonkey://nothing' });
+    const modernMissing = await modernCall('resources/read', { uri: 'shopmonkey://nothing' });
+    assert.equal(legacyMissing.message.error?.code, ProtocolErrorCode.InvalidParams);
+    assert.equal(modernMissing.message.error?.code, ProtocolErrorCode.InvalidParams);
+  });
+
+  it('both eras list tools with the same titles and hints', async () => {
+    const tools = (await legacyCall('tools/list')).message.result?.tools as Array<{ name: string; title?: string; annotations?: Record<string, unknown> }>;
+    const deleteWebhook = tools.find(t => t.name === 'delete_webhook');
+    assert.equal(deleteWebhook?.title, 'Delete a webhook');
+    assert.deepEqual(deleteWebhook?.annotations, { title: 'Delete a webhook', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true });
+    assert.deepEqual((await modernCall('tools/list')).message.result?.tools, tools);
   });
 });

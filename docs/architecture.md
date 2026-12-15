@@ -28,7 +28,8 @@ flowchart TB
 
     subgraph Core
         SRV["server.ts<br/>createServer()"]
-        REG["Tool Registry<br/>164 tools (70 legacy + 17 scoped + 4 catalog + 69 workflow + 3 help center + server_status), collision-detected, arguments checked"]
+        REG["Tool Registry<br/>164 tools (70 legacy + 17 scoped + 4 catalog + 69 workflow + 3 help center + server_status), collision-detected, arguments checked; titles and hints from tool-meta.ts"]
+        GUIDE["instructions.ts, prompts.ts, resources.ts<br/>operating guide, 5 prompts, 3 catalog resources (no Shopmonkey call)"]
         CLIENT["client.ts<br/>HTTP client + resilience"]
     end
 
@@ -60,6 +61,7 @@ flowchart TB
     STDIO --> SRV
     HTTP --> SRV
     SRV --> REG
+    SRV --> GUIDE
     REG --> ORD & CUST & VEH & INV & APT & PAY & LAB & SVC & WF & WH & RPT
     ORD & CUST & VEH & INV & APT & PAY & LAB & SVC & WF & WH & RPT --> CLIENT
     CLIENT -->|"Bearer token<br/>REST calls"| API
@@ -93,10 +95,21 @@ The server supports two transports from a single codebase, sharing one tool regi
 1. Imports all 17 tool modules
 2. Flattens their `definitions` arrays into a master tool list
 3. Merges their `handlers` maps with collision detection (logs a warning and overwrites on duplicates)
-4. Creates an MCP `Server` instance with `tools/list` and `tools/call` request handlers; `CallTool` checks the arguments against the tool's `inputSchema` (missing required argument, or an unlisted one where `additionalProperties` is false) before the handler runs
-5. Returns the server; `createServer` is the factory both entry points call (per HTTP request, per stdio connection), and the same handlers answer both protocol eras
+4. Creates an MCP `Server` instance with the `tools`, `prompts` and `resources` capabilities and the server `instructions` (`src/instructions.ts`), which `initialize` and `server/discover` both return
+5. Registers `tools/list` (each definition with its `title` and hints from `src/tool-meta.ts`, computed once at load) and `tools/call`; `CallTool` checks the arguments against the tool's `inputSchema` (missing required argument, or an unlisted one where `additionalProperties` is false) before the handler runs
+6. Registers `prompts/list` and `prompts/get` (`src/prompts.ts`: five read-only shop routines; arguments are checked and an unknown prompt is a `-32602` error) and `resources/list`, `resources/templates/list` and `resources/read` (`src/resources.ts`: the catalog summary, one route's contract through the `shopmonkey://route/{routeId}` template, the refused routes; built from the catalog in memory, an unknown URI is `ResourceNotFoundError`, `-32602` on the wire)
+7. Returns the server; `createServer` is the factory both entry points call (per HTTP request, per stdio connection), and the same handlers answer both protocol eras
 
 This design means tool registration code exists in exactly one place. Adding a new tool module requires only adding an import and pushing it into the `toolModules` array.
+
+### Tool metadata (`src/tool-meta.ts`)
+
+One module decides what `tools/list` says about each tool beyond its schema, from the facts the server already acts on:
+`isRead` (the name rule that also decides what is listed while writes are off), `LEGACY_CONFIRM` and the catalog's
+`needsConfirmation` (the confirm gates, which make `destructiveHint`), the route method of each named tool (PUT and
+DELETE make `idempotentHint`), and the three tools that answer from memory (`openWorldHint` false). Titles come from the
+tool name ("add_labor_to_service" → "Add labor to a service") with a short override table, so a tool added later gets
+one without an edit here; a `title` set in a definition wins.
 
 ## Tool Module Pattern
 
@@ -164,7 +177,8 @@ The error flow is intentionally simple:
 - Tests run against compiled JavaScript: `npm run build && npm test` (`node --test dist/tests/*.test.js`)
 - Mock API tests use `globalThis.fetch` monkey-patching — no HTTP server needed
 - Protocol test (`mcp-protocol.test.ts`) spawns the actual built binary and drives it with an SDK client over stdio, once with the 2025 handshake and once pinned to 2026-07-28
-- HTTP transport test (`http-transport.test.ts`) spawns `dist/http.js` on an OS-assigned port: a pinned 2026-07-28 SDK client, raw 2025-11-25 / 2025-06-18 / 2025-03-26 initialize plus `tools/call`, identical `tools/list` and `tools/call` answers in both eras, and malformed 2026-07-28 requests
+- HTTP transport test (`http-transport.test.ts`) spawns `dist/http.js` on an OS-assigned port: a pinned 2026-07-28 SDK client, raw 2025-11-25 / 2025-06-18 / 2025-03-26 initialize plus `tools/call`, identical `tools/list` and `tools/call` answers in both eras, the same instructions (`initialize` and `server/discover`), prompts and resources in both eras, and malformed 2026-07-28 requests
+- `mcp-ux.test.ts` drives an in-memory SDK client: the instructions name only real tools, every tool has a title and all four hints, `destructiveHint` equals the confirm gate for every write tool, prompts list and build (with and without arguments, refusals), resources list, read and refuse unknown URIs without calling Shopmonkey
 
 ## Directory Structure
 
@@ -176,10 +190,14 @@ shopmonkey-mcp-server/
 │   ├── server.ts             # Shared server factory (createServer)
 │   ├── client.ts             # Shopmonkey API HTTP client
 │   ├── status.ts             # Last Shopmonkey success and failure, for server_status
+│   ├── tool-meta.ts          # Tool titles and hints, LEGACY_CONFIRM, the read rule
+│   ├── instructions.ts       # The operating guide returned by initialize and server/discover
+│   ├── prompts.ts            # 5 read-only shop routines (prompts/list, prompts/get)
+│   ├── resources.ts          # Catalog summary, route contract template, refused routes
 │   ├── catalog/
 │   │   ├── routes.generated.ts  # 390 documented routes (generated from shopmonkey.dev)
 │   │   ├── webapp-routes.ts  # 4 routes read from the web app's code, curated and live-tested
-│   │   ├── webapp-census.generated.ts  # 678 more app routes and 140 refused ones (scripts/generate-webapp-census.mjs)
+│   │   ├── webapp-census.generated.ts  # 672 more app routes and 153 refused ones (scripts/generate-webapp-census.mjs)
 │   │   ├── webapp-paths.baseline.txt  # /v3 paths in the web app's code (scripts/webapp-drift.mjs)
 │   │   ├── index.ts          # Route lookup, access class, request validation, confirmation rules
 │   │   └── types.ts
@@ -214,6 +232,7 @@ shopmonkey-mcp-server/
 │       ├── webhook.test.ts
 │       ├── reports.test.ts
 │       ├── http-transport.test.ts
+│       ├── mcp-ux.test.ts    # instructions, titles and hints, prompts, resources
 │       └── client.test.ts
 ├── docs/                     # Client & community documentation
 ├── dist/                     # Compiled JavaScript (gitignored)

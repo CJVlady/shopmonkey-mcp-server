@@ -4,7 +4,7 @@ import type { RouteSpec } from './types.js';
 
 export const WEBAPP_CENSUS_BUILD = "8fd85031";
 
-/** App-only routes an agent may use: 347 reads, 330 writes (every write needs confirm: true). */
+/** App-only routes an agent may use: 344 reads, 328 writes (every write needs confirm: true). */
 export const WEBAPP_CENSUS: RouteSpec[] = [
   {"id":"PUT /ai_assistant_config","method":"PUT","path":"/ai_assistant_config","resource":"ai_assistant_config","title":"Update ai assistant config","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"AI assistant","certainty":"high"},
   {"id":"GET /ai_assistant_config/location/:id","method":"GET","path":"/ai_assistant_config/location/:id","resource":"ai_assistant_config","title":"Get call routing","pathParams":[{"name":"id","type":"string","required":true}],"query":[],"source":"webapp-census","access":"read","area":"AI assistant","certainty":"high","live":{"at":"2026-12-15","note":"Resource not found for the id tried","verdict":"reached"}},
@@ -352,8 +352,6 @@ export const WEBAPP_CENSUS: RouteSpec[] = [
   {"id":"POST /integration/repairlink/purchase_order","method":"POST","path":"/integration/repairlink/purchase_order","resource":"integration","title":"Repair link/create repair link purchase order","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"purchasing","certainty":"high","gate":"places a real order with a parts vendor"},
   {"id":"GET /integration/reserve_with_google","method":"GET","path":"/integration/reserve_with_google","resource":"integration","title":"Reserve with google/get reserve with google integration","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"marketing","certainty":"high","live":{"at":"2026-12-15","note":"403 API-472811: served to a user signed in to the app, not to the API key (or a feature or permission the account lacks)","verdict":"refused-to-key"}},
   {"id":"POST /integration/reserve_with_google","method":"POST","path":"/integration/reserve_with_google","resource":"integration","title":"Reserve with google/update reserve with google integration","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"marketing","certainty":"high"},
-  {"id":"POST /integration/shared_payment/:id/email","method":"POST","path":"/integration/shared_payment/:id/email","resource":"integration","title":"Email (integration shared payment email)","pathParams":[{"name":"id","type":"string","required":true}],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"payments","certainty":"high","gate":"moves money (charge, refund, credit, cash drawer)"},
-  {"id":"GET /integration/shared_payment/:id/pdf","method":"GET","path":"/integration/shared_payment/:id/pdf","resource":"integration","title":"Read integration shared payment pdf","pathParams":[{"name":"id","type":"string","required":true}],"query":[],"source":"webapp-census","access":"read","area":"payments","certainty":"medium"},
   {"id":"POST /integration/sunbit/authenticate","method":"POST","path":"/integration/sunbit/authenticate","resource":"integration","title":"Authenticate (integration sunbit authenticate)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"payments","certainty":"high","bodySeen":["locationId"],"gate":"moves money (charge, refund, credit, cash drawer)"},
   {"id":"GET /integration/sunbit/estimate","method":"GET","path":"/integration/sunbit/estimate","resource":"integration","title":"Get estimate (integration sunbit estimate)","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"payments","certainty":"high","live":{"at":"2026-12-15","note":"querystring must have required property 'amountCents'","verdict":"reached"}},
   {"id":"GET /integration/sunbit/onboard","method":"GET","path":"/integration/sunbit/onboard","resource":"integration","title":"Get merchant status","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"payments","certainty":"high","live":{"at":"2026-12-15","note":"Resource Not Found: Location was not found","verdict":"reached"}},
@@ -639,9 +637,6 @@ export const WEBAPP_CENSUS: RouteSpec[] = [
   {"id":"POST /segmentation/audience","method":"POST","path":"/segmentation/audience","resource":"segmentation","title":"Audience (segmentation audience)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"marketing","certainty":"high"},
   {"id":"POST /segmentation/audience_size","method":"POST","path":"/segmentation/audience_size","resource":"segmentation","title":"Audience size (segmentation audience size)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"marketing","certainty":"high","bodySeen":["contactMethod","segmentation"]},
   {"id":"GET /service_item","method":"GET","path":"/service_item","resource":"service_item","title":"Get service items","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"other","certainty":"high","live":{"at":"2026-12-15","note":"API-207068 Missing customerId, vehicleId, hqCustomerId, or hqVehicleId in where clause","verdict":"reached"}},
-  {"id":"GET /shared_appointment/:id","method":"GET","path":"/shared_appointment/:id","resource":"shared_appointment","title":"Get appointment (shared appointment)","pathParams":[{"name":"id","type":"string","required":true}],"query":[],"source":"webapp-census","access":"read","area":"other","certainty":"high"},
-  {"id":"POST /shared_appointment/:id/availability","method":"POST","path":"/shared_appointment/:id/availability","resource":"shared_appointment","title":"Availability (shared appointment availability)","pathParams":[{"name":"id","type":"string","required":true}],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"other","certainty":"high"},
-  {"id":"GET /shared_canned_service/bookable","method":"GET","path":"/shared_canned_service/bookable","resource":"shared_canned_service","title":"Canned service (shared canned service bookable)","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"marketing","certainty":"high","live":{"at":"2026-12-15","note":"querystring must have required property 'locationId'","verdict":"reached"}},
   {"id":"GET /sms_opt_in_outreach_blast","method":"GET","path":"/sms_opt_in_outreach_blast","resource":"sms_opt_in_outreach_blast","title":"Get summary (sms opt in outreach blast)","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"marketing","certainty":"high","live":{"at":"2026-12-15","note":"403 API-472811: served to a user signed in to the app, not to the API key (or a feature or permission the account lacks)","verdict":"refused-to-key"}},
   {"id":"POST /sms_opt_in_outreach_blast","method":"POST","path":"/sms_opt_in_outreach_blast","resource":"sms_opt_in_outreach_blast","title":"Create (sms opt in outreach blast)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"marketing","certainty":"high","gate":"sends or schedules a message to customers or staff"},
   {"id":"GET /sms_opt_in_outreach_blast/audience_size","method":"GET","path":"/sms_opt_in_outreach_blast/audience_size","resource":"sms_opt_in_outreach_blast","title":"Get audience size","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"marketing","certainty":"high","live":{"at":"2026-12-15","note":"403 API-472811: served to a user signed in to the app, not to the API key (or a feature or permission the account lacks)","verdict":"refused-to-key"}},
@@ -685,7 +680,7 @@ export const WEBAPP_CENSUS: RouteSpec[] = [
   {"id":"PUT /workflow_status/position","method":"PUT","path":"/workflow_status/position","resource":"workflow_status","title":"Update positions (workflow status position)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"settings","certainty":"high"},
 ];
 
-/** Routes the app calls that an agent must never call, with the reason (148). */
+/** Routes the app calls that an agent must never call, with the reason (153). */
 export const WEBAPP_NEVER: Record<string, string> = {
  "DELETE /auth/api_key/:id": "API keys: never automate",
  "DELETE /auth/mfa/factor/:id": "auth/session/token/SSO/MFA/password: never automate",
@@ -714,6 +709,7 @@ export const WEBAPP_NEVER: Record<string, string> = {
  "GET /integration/quickbooks_online/connect": "GET that changes state (connect/activate/token): never automate",
  "GET /integration/quickbooks_online/disconnect": "GET that changes state (connect/activate/token): never automate",
  "GET /integration/repairlink/authorize": "GET that changes state (connect/activate/token): never automate",
+ "GET /integration/shared_payment/:id/pdf": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
  "GET /internal/github/pull_request": "Shopmonkey staff or internal tool",
  "GET /internal/hitch/import/template": "Shopmonkey staff or internal tool",
  "GET /internal/mfa/:id/settings": "a user's MFA factors and sign-in lockout (Shopmonkey staff tool): never automate",
@@ -737,6 +733,8 @@ export const WEBAPP_NEVER: Record<string, string> = {
  "GET /order_shared/:publicId/signed_invoice/:signedInvoiceId/pdf": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
  "GET /referral_source/:id/shared": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
  "GET /shared/customer/:id": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
+ "GET /shared_appointment/:id": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
+ "GET /shared_canned_service/bookable": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
  "PATCH /integration/nexpart/credential/:id": "third-party credentials (read or write): never automate",
  "PATCH /role/:id/undelete": "user access and roles: never automate",
  "PATCH /shared_appointment/:id/cancel": "customer-side approval, signature, consent or payment (customer portal): never automate",
@@ -779,6 +777,7 @@ export const WEBAPP_NEVER: Record<string, string> = {
  "POST /integration/payment/terminal/order": "card readers (ordering, pairing, charging, removing): never automate",
  "POST /integration/phone/order": "billing/plan change or purchase: never automate",
  "POST /integration/phone/shared/validation": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
+ "POST /integration/shared_payment/:id/email": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
  "POST /integration/sunbit/shared_payment/:id/cancel": "customer-side approval, signature, consent or payment (customer portal): never automate",
  "POST /integration/vehicle/shared/search": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
  "POST /integration/zendesk/auth": "auth/SSO token: never automate",
@@ -813,6 +812,7 @@ export const WEBAPP_NEVER: Record<string, string> = {
  "POST /order_shared/:id/payment/:paymentId/cancel": "customer-side approval, signature, consent or payment (customer portal): never automate",
  "POST /order_shared/:id/signed_inspection": "customer-side approval, signature, consent or payment (customer portal): never automate",
  "POST /order_shared/:id/signed_invoice": "customer-side approval, signature, consent or payment (customer portal): never automate",
+ "POST /shared_appointment/:id/availability": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
  "POST /shared_appointment/:id/inquiry": "customer-side approval, signature, consent or payment (customer portal): never automate",
  "POST /shared_appointment/:id/request": "customer-side approval, signature, consent or payment (customer portal): never automate",
  "POST /user/:id/move": "user access and roles: never automate",

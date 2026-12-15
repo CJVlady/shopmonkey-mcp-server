@@ -120,13 +120,25 @@ table and fails on any other undocumented route; a path assembled some other way
 
 ### The web app's own routes (census)
 
-The 677 app-only routes in `src/catalog/webapp-census.generated.ts` come from reading the web app's code, not from a
+The 672 app-only routes in `src/catalog/webapp-census.generated.ts` come from reading the web app's code, not from a
 published contract, so the server cannot check their query keys or body fields: it passes them through as given and
 gates every write behind `confirm: true`. A route answering `Route ... not found` with the API key means Shopmonkey
 serves it only to a signed-in web session; the live probe records which ones (`live` in `get_api_route`). The census
 infers the method for 357 routes from the app's entity factories (`certainty: medium`); the order and canned-service
 line routes were expanded to the five line types from the published routes. A new app build can add, rename or
 drop routes: `webapp-drift.yml` opens an issue when the paths change, and `scripts/webapp-census` regenerates the list.
+The customer portal is recognized by its path: any segment that is `shared`, ends in `_shared` or starts with `shared_`
+is refused. Until 4.1.0 the last form was missed, so five portal routes (`/shared_appointment/...`,
+`/shared_canned_service/bookable`, `/integration/shared_payment/...`) were usable; a new portal route under another name
+would still need the census rule to learn it.
+
+### Hints, prompts and instructions are advice
+
+Tool hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), the server instructions and the five
+prompts tell the client model how to behave; the server does not rely on them. What it enforces is unchanged: the write
+switch, the argument check, the confirm gates, never-routes and scope. A prompt says "read only", but a model that ignores
+it can still call any listed tool, under those same gates. `lookup_vehicle_by_vin` and `lookup_vehicle_by_plate` call GET
+validators yet are classed as writes by their names (hidden while writes are off), so their `readOnlyHint` is false.
 
 ### Confirmation and scope on the catalog tools
 

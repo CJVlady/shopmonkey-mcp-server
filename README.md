@@ -9,11 +9,12 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that wr
 ## Features
 
 - **Every documented Shopmonkey v3 route (390 of 390)** reachable through four catalog tools (`search_api_routes`, `get_api_route`, `get_api_data`, `execute_api_write`); path, query and top-level body fields are checked against the published contract before sending, and a test calls every route through the MCP protocol
-- **The web app's own routes too**: a census of the Shopmonkey web app's code (build 8fd85031) found 828 routes it uses that are not published; 3 are the curated web-app tools, 677 more are reachable through the same catalog tools (347 reads, 330 writes, every write behind `confirm: true`), and the other 148, which no agent should touch (API keys, sign-in, billing, payouts, card readers, credentials, Shopmonkey's staff tools, the customer portal), are refused before anything is sent, as is the published `POST /user/password`
+- **The web app's own routes too**: a census of the Shopmonkey web app's code (build 8fd85031) found 828 routes it uses that are not published; 3 are the curated web-app tools, 672 more are reachable through the same catalog tools (344 reads, 328 writes, every write behind `confirm: true`), and the other 153, which no agent should touch (API keys, sign-in, billing, payouts, card readers, credentials, Shopmonkey's staff tools, the customer portal), are refused before anything is sent, as is the published `POST /user/password`
 - Deletions, payments, customer messages, appointments, webhook registrations and user or role changes need `confirm: true`, in the catalog, workflow and legacy tools alike; with `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from another company or location are withheld
 - **69 typed shop workflow tools** (estimate lines, approvals, inspections, time clock, parts, purchasing, messages) on top of **70 legacy tools** and **17 scoped read tools**, plus the **4 catalog tools** (search, describe, read and write any route), **3 help center tools** that search and read Shopmonkey's official help center (support.shopmonkey.io) live and `server_status` — 164 in all
 - **Live-tested on the Northwest Motors account** (2026-12-14): every documented read route answered and 49 write routes passed on test records; then end to end through the deployed server with Google sign-in, 48 of 48 write steps passed, 17 of 17 confirm gates held, and every test record was removed — see [docs/LIVE-ACCEPTANCE.md](docs/LIVE-ACCEPTANCE.md)
-- **61 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 78 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 69 workflow tools and keeps full coverage. Fixture-tested and live-tested (see docs/LIVE-ACCEPTANCE.md)
+- **63 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 80 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 69 workflow tools and keeps full coverage. Fixture-tested and live-tested (see docs/LIVE-ACCEPTANCE.md)
+- **Guidance for the client model** — `initialize` and `server/discover` return a short operating guide (where to start, when `confirm: true` is allowed, query shapes, the rate limit); every tool has a `title` and precise `readOnlyHint`, `destructiveHint` (exactly the tools behind a confirm gate), `idempotentHint` and `openWorldHint`; **5 prompts** run the shop's routines read-only (`shop_health`, `board_review`, `parts_and_returns`, `order_summary`, `daily_brief`); **3 resources** describe the catalog without calling Shopmonkey (`shopmonkey://catalog/summary`, `shopmonkey://route/{routeId}`, `shopmonkey://never`). See [docs/CAPABILITIES.md](docs/CAPABILITIES.md#what-a-client-sees-besides-the-tools-410)
 - **Self-monitoring** — `server_status` reports version, uptime, the last Shopmonkey success and failure (status and error code only) and any 429 cool-down without calling Shopmonkey; GitHub Actions probe `/ready` and `/health` every 30 minutes and watch the Shopmonkey web app for changed `/v3` paths weekly, each keeping one issue open while something is wrong
 - **Dual transport** — stdio for local/desktop use, Streamable HTTP for cloud deployment; both speak MCP 2026-07-28 and still serve 2025-era clients (2025-11-25, 2025-06-18, 2025-03-26) on the same entry point, built on the v2 MCP TypeScript SDK (`@modelcontextprotocol/server`)
 - Shopmonkey API key authentication (Bearer token to Shopmonkey REST API)
@@ -227,6 +228,24 @@ The 69 workflow tools (`add_labor_to_service`, `add_part_to_service`, `create_or
 | Tool | Description |
 |------|-------------|
 | `server_status` | Version, uptime, catalog and tool counts, the time and route of the last successful Shopmonkey call and of the last failure (HTTP status and error code only), an active 429 cool-down and until when, whether writes are enabled, and `keyRefused` when the API key was refused since the last success. Never calls Shopmonkey; listed in read-only mode |
+
+## Prompts and resources
+
+| Prompt | Arguments | Purpose |
+|--------|-----------|---------|
+| `shop_health` | — | Start-of-session check: connection, board, purchasing, returns, open estimates; red lines first |
+| `board_review` | — | Active orders against column SLAs: stuck, untyped, no technician, parts not received, completed not invoiced |
+| `parts_and_returns` | — | Purchase orders not received, parts on no repair order, open part and core returns with age and value |
+| `order_summary` | `orderId` | One order: services and lines, totals, payments, authorization state, what is missing |
+| `daily_brief` | `since` (optional) | What changed since yesterday or a given time |
+
+| Resource | Content |
+|----------|---------|
+| `shopmonkey://catalog/summary` | Route and tool counts |
+| `shopmonkey://route/{routeId}` | One route's contract (URL-encoded id), as `get_api_route` returns it |
+| `shopmonkey://never` | The refused routes and why |
+
+The prompts read only; the resources never call Shopmonkey.
 
 ## MCP Client Configuration
 
