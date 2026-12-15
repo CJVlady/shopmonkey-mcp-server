@@ -63,7 +63,7 @@ function wholeNumber(value: unknown, min: number, max: number, fallback: number)
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : undefined;
 }
 function locale(value: unknown): string | undefined {
-  return value === undefined ? 'en-us' : typeof value === 'string' ? LOCALES[value] : undefined;
+  return value === undefined ? 'en-us' : typeof value === 'string' && Object.hasOwn(LOCALES, value) ? LOCALES[value] : undefined;
 }
 function articleId(value: unknown): string | undefined {
   const id = typeof value === 'number' ? String(value) : value;
@@ -145,7 +145,7 @@ export const handlers: ToolHandlerMap = {
     try {
       ({ article } = await helpGet<{ article: Article }>(`/${lang}/articles/${id}.json`));
     } catch (error) {
-      if (lang !== 'en-us' && error instanceof Error && /not found/.test(error.message)) return fail(`article ${id} has no ${String(args.language)} translation; read it with language en`);
+      if (lang !== 'en-us' && error instanceof Error && /not found/.test(error.message)) return fail(`article ${id} was not found in ${String(args.language)}: it has no translation, or there is no such article; try language en`);
       throw error;
     }
     let section: string | null = null;

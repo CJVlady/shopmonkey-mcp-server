@@ -93,7 +93,7 @@ test('language es and fr read the translated help center; an untranslated articl
   const missing = await handlers.get_help_article({ id: '42', language: 'fr' });
   assert.equal(new URL(calls[0]).pathname, '/api/v2/help_center/fr/articles/42.json');
   assert.equal(missing.isError, true);
-  assert.match(missing.content[0].text, /no fr translation; read it with language en/);
+  assert.match(missing.content[0].text, /not found in fr: it has no translation, or there is no such article; try language en/);
 
   serve(() => ({ body: { categories: [], sections: [] } }));
   await handlers.list_help_center({ language: 'es' });
@@ -106,6 +106,7 @@ test('an unknown language is refused before calling out', async () => {
     handlers.search_help_center({ query: 'labor', language: 'de' }),
     handlers.get_help_article({ id: '1', language: 'ru' }),
     handlers.list_help_center({ language: 'xx' }),
+    handlers.list_help_center({ language: 'constructor' }),
   ]) assert.equal((await call).isError, true);
   assert.equal(calls.length, 0);
 });

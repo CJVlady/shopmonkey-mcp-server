@@ -111,6 +111,14 @@ describe('Error Paths — Rate Limiting (429)', () => {
     assert.equal(attempts, 1, 'nothing reached Shopmonkey during the cool-down');
   });
 
+  it('an absurd Retry-After is capped at two minutes, so the server never locks itself out for long', async () => {
+    let attempts = 0;
+    mockFetch(async () => { attempts++; return new Response(null, { status: 429, headers: { 'Retry-After': '999999999' } }); });
+    await assert.rejects(() => shopmonkeyRequest('GET', '/order'), /not run/);
+    await assert.rejects(() => shopmonkeyRequest('GET', '/order'), /pause for (11\d|120) more seconds/);
+    assert.equal(attempts, 1);
+  });
+
   it('a short cool-down is waited out, then the request goes', async () => {
     let attempts = 0;
     mockFetch(async () => {

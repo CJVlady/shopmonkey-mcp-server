@@ -27,7 +27,8 @@ because the previous route returned 404 and no working call could break.
 ### Changed
 - After a 429 with Retry-After, every request from the server holds until that time instead of each one hitting
   Shopmonkey's limit again (which only keeps the account locked out). A hold longer than the request's limit (10 s for
-  writes, 30 s for reads) fails fast with "the request was not run".
+  writes, 30 s for reads) fails fast with "the request was not run". The hold happens before a request takes one of
+  the five connection slots, and a Retry-After over two minutes is capped, so the server cannot lock itself out.
 
 ## [3.2.1] — 2026-12-14
 
