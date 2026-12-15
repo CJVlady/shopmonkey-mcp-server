@@ -21,11 +21,11 @@ tab with that tab's own session token, which never leaves the page.
    runs as an MCP call through the deployed server: `initialize`, `tools/list`, every read tool that needs no
    arguments, every read route (through its named tool where one exists, else `get_api_data`), the extras (help center in English and Spanish, catalog search with web-app routes, an include pull of
    orders with their lines, the orderby object, a web-app read of a part return, four bodies the validator must refuse
-   before they reach Shopmonkey, `server_status` when the server lists it, and the negotiated protocol version), a refused
+   before they reach Shopmonkey, `server_status` when the server lists it, the negotiated protocol version, and `tools/list` plus `tools/call` over protocol 2026-07-28 on the same endpoint), a refused
    request with an undocumented field, and the write chain without the payment steps (through the named tool
    where one exists, else `execute_api_write`). Every step that needs `confirm` is sent once without it and
    must be refused (`gate: GATED`) before it is sent with it. The access token stays in the page; results land
-   in `window.__e2e` (`orphanRisk` lists any create step that timed out, so its record may exist without an ID:
+   in `window.__e2e` (in Node: `drive-node.mjs` runs the same runner and writes `result.json`; `orphanRisk` lists any create step that timed out, so its record may exist without an ID:
    search Shopmonkey for "MCP acceptance"). This is live acceptance, not the read-only deployment acceptance in
    STANDALONE-BRIDGE.md, and the browser client it registers is not a Claude or ChatGPT receipt.
 
