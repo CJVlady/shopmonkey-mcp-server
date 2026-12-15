@@ -94,6 +94,19 @@ The MCP endpoint `/` serves MCP 2026-07-28 and 2025-era clients (2025-11-25, 202
 
 Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 169 tools. With writes disabled, `tools/list` exposes 64 read-only tools (81 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
 
+## How a merge reaches production
+
+The Railway service follows `master`: a merge starts a build (about 45 seconds with the tests) and goes live after
+`/ready` answers. Until 2026-12-15 the service source was pinned to one commit (`08f00f7`), so no merge deployed by
+itself and v4.8.0 waited 22 minutes until someone looked. If a merge does not show up:
+
+1. `/health` still answers the old `commit`, and Railway lists no deployment for the new one: the source is pinned
+   again. Connect it to the repository and `master` without a commit SHA.
+2. Railway lists the deployment as failed: read its build log. The previous version keeps serving.
+
+A one-off deploy of a chosen commit (a rollback, for example) does not pin the service. After a release that adds a
+tool, start a new client session: an open one keeps the tool list it started with.
+
 ## Monitoring and restarts
 
 - `railway.json` restarts the service when it crashes (`ON_FAILURE`, up to 10 times; `ALWAYS` is not available on
