@@ -20,12 +20,13 @@ export const definitions: Tool[] = [
         limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
+      additionalProperties: false,
     },
   },
   {
     name: 'get_payment',
     description: 'Get detailed information about a single payment by its ID.',
-    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The payment ID' } }, required: ['id'] },
+    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The payment ID' } }, required: ['id'], additionalProperties: false },
   },
   {
     name: 'create_payment',
@@ -45,6 +46,7 @@ export const definitions: Tool[] = [
         confirm: { type: 'boolean', description: 'Must be true: recording money needs the owner\'s approval' },
       },
       required: ['orderId', 'amountCents', 'confirm'],
+      additionalProperties: false,
     },
   },
 ];

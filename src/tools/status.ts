@@ -1,6 +1,6 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolHandlerMap } from '../types/tools.js';
-import { ROUTES, WEBAPP_ROUTES, coverageSummary } from '../catalog/index.js';
+import { ROUTES, WEBAPP_CENSUS, WEBAPP_CENSUS_BUILD, WEBAPP_NEVER, WEBAPP_ROUTES, coverageSummary } from '../catalog/index.js';
 import { rateLimitStatus } from '../client.js';
 import { callStatus } from '../status.js';
 
@@ -45,6 +45,7 @@ export function statusSnapshot(now = Date.now()) {
       documentedReads: coverage.read,
       documentedWrites: coverage.write,
       webAppRoutes: WEBAPP_ROUTES.length,
+      webAppCensus: { build: WEBAPP_CENSUS_BUILD, routes: WEBAPP_CENSUS.length, reads: WEBAPP_CENSUS.filter(r => r.access === 'read').length, neverCalled: Object.keys(WEBAPP_NEVER).length },
       tools: s.tools,
     },
     writesEnabled: s.writesEnabled,

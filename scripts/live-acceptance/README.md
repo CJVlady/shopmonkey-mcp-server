@@ -19,7 +19,9 @@ tab with that tab's own session token, which never leaves the page.
    `runner-e2e.js` there and click the button it shows: the server's own login page opens in a popup, the owner
    enters the owner password, and the runner takes the code at once (codes live 60 seconds). Every check then
    runs as an MCP call through the deployed server: `initialize`, `tools/list`, every read tool that needs no
-   arguments, every read route (through its named tool where one exists, else `get_api_data`), a refused
+   arguments, every read route (through its named tool where one exists, else `get_api_data`), the extras (help center in English and Spanish, catalog search with web-app routes, an include pull of
+   orders with their lines, the orderby object, a web-app read of a part return, four bodies the validator must refuse
+   before they reach Shopmonkey, `server_status` when the server lists it, and the negotiated protocol version), a refused
    request with an undocumented field, and the write chain without the payment steps (through the named tool
    where one exists, else `execute_api_write`). Every step that needs `confirm` is sent once without it and
    must be refused (`gate: GATED`) before it is sent with it. The access token stays in the page; results land

@@ -176,7 +176,8 @@ shopmonkey-mcp-server/
 │   ├── status.ts             # Last Shopmonkey success and failure, for server_status
 │   ├── catalog/
 │   │   ├── routes.generated.ts  # 390 documented routes (generated from shopmonkey.dev)
-│   │   ├── webapp-routes.ts  # 4 routes read from the web app's code
+│   │   ├── webapp-routes.ts  # 4 routes read from the web app's code, curated and live-tested
+│   │   ├── webapp-census.generated.ts  # 678 more app routes and 140 refused ones (scripts/generate-webapp-census.mjs)
 │   │   ├── webapp-paths.baseline.txt  # /v3 paths in the web app's code (scripts/webapp-drift.mjs)
 │   │   ├── index.ts          # Route lookup, access class, request validation, confirmation rules
 │   │   └── types.ts
@@ -214,7 +215,7 @@ shopmonkey-mcp-server/
 │       └── client.test.ts
 ├── docs/                     # Client & community documentation
 ├── dist/                     # Compiled JavaScript (gitignored)
-├── scripts/                  # generate-api-catalog.mjs, webapp-drift.mjs, live-smoke.mjs
+├── scripts/                  # generate-api-catalog.mjs, generate-webapp-census.mjs, webapp-census/, webapp-drift.mjs, live-smoke.mjs
 ├── .github/workflows/ci.yml  # Build + test on push/PR
 ├── .github/workflows/api-drift.yml  # Weekly check against shopmonkey.dev
 ├── .github/workflows/webapp-drift.yml  # Weekly check of the web app's /v3 paths

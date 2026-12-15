@@ -12,6 +12,7 @@ export const definitions: Tool[] = [
       properties: {
         locationId: { type: 'string', description: 'Filter by location ID. Defaults to SHOPMONKEY_LOCATION_ID env var if set.' },
       },
+      additionalProperties: false,
     },
   },
   {
@@ -23,6 +24,7 @@ export const definitions: Tool[] = [
         limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
+      additionalProperties: false,
     },
   },
 ];

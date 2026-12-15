@@ -11,7 +11,7 @@ export const definitions: Tool[] = [
   {
     name: 'get_vehicle',
     description: 'Get detailed information about a single vehicle by its ID.',
-    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The vehicle ID' } }, required: ['id'] },
+    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The vehicle ID' } }, required: ['id'], additionalProperties: false },
   },
   {
     name: 'create_vehicle',
@@ -28,6 +28,7 @@ export const definitions: Tool[] = [
         color: { type: 'string', description: 'Vehicle color' },
         mileage: { type: 'number', description: 'Current mileage' },
       },
+      additionalProperties: false,
     },
   },
   {
@@ -47,6 +48,7 @@ export const definitions: Tool[] = [
         mileage: { type: 'number', description: 'Current mileage' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
   {
@@ -60,6 +62,7 @@ export const definitions: Tool[] = [
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
       required: ['customerId'],
+      additionalProperties: false,
     },
   },
   {
@@ -71,6 +74,7 @@ export const definitions: Tool[] = [
         vin: { type: 'string', description: 'The Vehicle Identification Number to look up' },
       },
       required: ['vin'],
+      additionalProperties: false,
     },
   },
   {
@@ -83,6 +87,7 @@ export const definitions: Tool[] = [
         plate: { type: 'string', description: 'License plate number' },
       },
       required: ['region', 'plate'],
+      additionalProperties: false,
     },
   },
   {
@@ -94,6 +99,7 @@ export const definitions: Tool[] = [
         vehicleId: { type: 'string', description: 'The vehicle ID to list owners for' },
       },
       required: ['vehicleId'],
+      additionalProperties: false,
     },
   },
 ];

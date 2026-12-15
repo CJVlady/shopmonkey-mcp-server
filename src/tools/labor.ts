@@ -33,6 +33,7 @@ export const definitions: Tool[] = [
         technicianId: { type: 'string', description: 'The technician/user ID to assign (from list_users)' },
       },
       required: ['orderId', 'technicianId'],
+      additionalProperties: false,
     },
   },
   {
@@ -61,12 +62,13 @@ export const definitions: Tool[] = [
         limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
+      additionalProperties: false,
     },
   },
   {
     name: 'get_user',
     description: 'Get detailed information about a single shop user or technician by their ID.',
-    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The user/technician ID' } }, required: ['id'] },
+    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The user/technician ID' } }, required: ['id'], additionalProperties: false },
   },
 ];
 

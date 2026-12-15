@@ -18,12 +18,13 @@ export const definitions: Tool[] = [
         limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
+      additionalProperties: false,
     },
   },
   {
     name: 'get_appointment',
     description: 'Get detailed information about a single appointment by its ID.',
-    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The appointment ID' } }, required: ['id'] },
+    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The appointment ID' } }, required: ['id'], additionalProperties: false },
   },
   {
     name: 'create_appointment',
@@ -40,6 +41,7 @@ export const definitions: Tool[] = [
         notes: { type: 'string', description: 'Additional notes for the appointment' },
         locationId: { type: 'string', description: 'Location ID for multi-location shops. Defaults to SHOPMONKEY_LOCATION_ID env var if set.' },
       },
+      additionalProperties: false,
     },
   },
   {
@@ -58,6 +60,7 @@ export const definitions: Tool[] = [
         notes: { type: 'string', description: 'Additional notes' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
 ];

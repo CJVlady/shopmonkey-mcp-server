@@ -1,7 +1,7 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { shopmonkeyRequestWithMeta } from '../client.js';
 import {
-  buildRequest, coverageSummary, findRoute, LIVE_NOTES, needsConfirmation, routeAccess, searchRoutes,
+  buildRequest, coverageSummary, findRoute, LIVE_NOTES, needsConfirmation, neverReason, routeAccess, searchRoutes,
   type RouteInput, type RouteSpec,
 } from '../catalog/index.js';
 import type { ToolHandlerMap, ToolResponse } from '../types/tools.js';
@@ -19,6 +19,11 @@ function summary(route: RouteSpec) {
   return {
     routeId: route.id, method: route.method, path: `/v3${route.path}`, title: route.title, access: routeAccess(route),
     ...(route.source === 'webapp' ? { source: 'webapp (used by the Shopmonkey web app, not published on shopmonkey.dev)' } : {}),
+    ...(route.source === 'webapp-census' ? {
+      source: 'webapp-census (found in the Shopmonkey web app code; query and body are not published and pass through as given; every write needs confirm)',
+      area: route.area,
+      ...(route.live ? { live: route.live.verdict } : {}),
+    } : {}),
   };
 }
 
@@ -122,7 +127,7 @@ export const definitions: Tool[] = [
         resource: { type: 'string', description: 'Docs resource page, e.g. order, inspection, inventory_part, timesheet' },
         method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
         access: { type: 'string', enum: ['read', 'write'] },
-        includeWebApp: { type: 'boolean', description: 'Also list the few routes the Shopmonkey web app uses that are not published (part returns, purchase order details)' },
+        includeWebApp: { type: 'boolean', description: 'Also list the routes the Shopmonkey web app itself uses that shopmonkey.dev does not publish (about 680: settings, reports, accounting, marketing, purchasing, integrations, HQ...). Their query and body pass through unchecked and every web-app write needs confirm: true' },
         limit: { type: 'integer', minimum: 1, maximum: 400, description: 'Default 50' },
         skip: { type: 'integer', minimum: 0, description: 'Default 0' },
       },
@@ -161,9 +166,13 @@ export const definitions: Tool[] = [
 ];
 
 function resolve(args: Record<string, unknown>): RouteSpec | ToolResponse {
-  if (args.routeId === undefined && (args.method === undefined || args.path === undefined)) {
+  const hasId = typeof args.routeId === 'string' && args.routeId.trim() !== '';
+  if (args.routeId !== undefined && !hasId) return fail('routeId must be a non-empty route id such as "GET /order"; or give method and path without it');
+  if (!hasId && (args.method === undefined || args.path === undefined)) {
     return fail('give routeId, or method and path');
   }
+  const never = neverReason(args);
+  if (never) return fail(`${args.routeId ?? `${String(args.method)} ${String(args.path)}`} is never called by an agent: ${never}. Do it in the Shopmonkey app.`);
   const route = findRoute(args);
   if (!route) return fail(`no documented Shopmonkey route matches ${args.routeId ?? `${String(args.method)} ${String(args.path)}`}; use search_api_routes`);
   return route;
@@ -198,6 +207,12 @@ export const handlers: ToolHandlerMap = {
       query: route.query,
       body: route.body ?? null,
       ...(LIVE_NOTES[route.id] ? { liveNote: LIVE_NOTES[route.id] } : {}),
+      ...(route.source === 'webapp-census' ? {
+        certainty: route.certainty,
+        ...(route.bodySeen ? { bodySeen: route.bodySeen } : {}),
+        ...(route.gate ? { ownerYes: route.gate } : {}),
+        ...(route.live ? { live: route.live } : {}),
+      } : {}),
       callWith: routeAccess(route) === 'read' ? 'get_api_data' : 'execute_api_write',
     });
   },

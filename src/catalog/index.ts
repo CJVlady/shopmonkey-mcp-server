@@ -1,12 +1,16 @@
 import { ROUTES } from './routes.generated.js';
 import { WEBAPP_ROUTES } from './webapp-routes.js';
+import { WEBAPP_CENSUS, WEBAPP_CENSUS_BUILD, WEBAPP_NEVER } from './webapp-census.generated.js';
 import type { FieldSpec, HttpMethod, RouteSpec } from './types.js';
 
-export { ROUTES, WEBAPP_ROUTES };
+export { ROUTES, WEBAPP_ROUTES, WEBAPP_CENSUS, WEBAPP_CENSUS_BUILD, WEBAPP_NEVER };
 export type { FieldSpec, HttpMethod, RouteSpec };
 
-/** Documented routes first, then the few web-app routes; a documented route always wins a lookup. */
-const ALL_ROUTES: RouteSpec[] = [...ROUTES, ...WEBAPP_ROUTES];
+/**
+ * Documented routes first, then the curated web-app routes, then the rest of the web app's routes from the census;
+ * a documented route always wins a lookup, and a curated one wins over its census twin.
+ */
+const ALL_ROUTES: RouteSpec[] = [...ROUTES, ...WEBAPP_ROUTES, ...WEBAPP_CENSUS];
 const byId = new Map([...ALL_ROUTES].reverse().map(r => [r.id, r]));
 const byMethodPath = new Map([...ALL_ROUTES].reverse().map(r => [`${r.method} ${r.path}`, r]));
 
@@ -15,7 +19,8 @@ const READ_ONLY_POST = /\/(search|sku_exists|compatible_options)$/;
 
 export type Access = 'read' | 'write';
 
-export function routeAccess(route: Pick<RouteSpec, 'method' | 'path'>): Access {
+export function routeAccess(route: Pick<RouteSpec, 'method' | 'path' | 'access'>): Access {
+  if (route.access) return route.access;
   return route.method === 'GET' || (route.method === 'POST' && READ_ONLY_POST.test(route.path)) ? 'read' : 'write';
 }
 
@@ -36,12 +41,38 @@ export function isSafeReadRequest(method: string, concretePath: string): boolean
  */
 export function needsConfirmation(route: RouteSpec, pathParams: Record<string, unknown> = {}, _body?: unknown): boolean {
   if (routeAccess(route) === 'read') return false;
+  // Web-app writes found by the census: their contract is read from the app's code, not published.
+  if (route.source === 'webapp-census') return true;
   if (isDestructive(route, pathParams)) return true;
   // Appointment writes can text or email the customer, and whether Shopmonkey notifies by default when the
   // flags are left out is not documented, so every appointment create and change is confirmed.
   // A staff-only internal note (POST /message/internal) never reaches the customer.
   if (route.path === '/message/internal') return false;
-  return /^\/(integration\/payment|payment_type_config|payment_term|message|statement|webhook|appointment)(\/|$)/.test(route.path);
+  // Users and roles decide who can see and do what in the shop: an owner's call.
+  return /^\/(integration\/payment|payment_type_config|payment_term|message|statement|webhook|appointment|user|role)(\/|$)/.test(route.path);
+}
+
+/** Documented routes an agent must never call (credentials). */
+const DOCUMENTED_NEVER: Record<string, string> = {
+  'POST /user/password': "sets a user's password: credentials stay with that person",
+};
+
+/**
+ * The reason an agent must never call this route (API keys, sign-in, MFA, billing, payout and card-reader setup,
+ * third-party credentials, the customer portal...), or undefined. Such calls are refused before anything is sent.
+ */
+export function neverReason(ref: { routeId?: unknown; method?: unknown; path?: unknown }): string | undefined {
+  // The same order as findRoute: a non-empty routeId first, else method and path.
+  let id: string | undefined;
+  if (typeof ref.routeId === 'string' && ref.routeId.trim()) id = ref.routeId.trim();
+  else if (typeof ref.method === 'string' && typeof ref.path === 'string') id = `${ref.method.toUpperCase()} ${normalizePath(ref.path)}`;
+  if (!id) return undefined;
+  const direct = DOCUMENTED_NEVER[id] ?? WEBAPP_NEVER[id];
+  if (direct) return direct;
+  const shape = (s: string) => s.replace(/:[A-Za-z0-9_]+\??/g, ':');
+  const wanted = shape(id);
+  const hit = Object.entries({ ...DOCUMENTED_NEVER, ...WEBAPP_NEVER }).find(([k]) => shape(k) === wanted);
+  return hit?.[1];
 }
 
 /** DELETE, and the PATCH `/:action` soft-delete routes when the action is `delete`. */
@@ -57,7 +88,7 @@ function normalizePath(path: string): string {
 
 /** Finds a route by catalog id, or by method plus the documented path template (with or without /v3). */
 export function findRoute(ref: { routeId?: unknown; method?: unknown; path?: unknown }): RouteSpec | undefined {
-  if (typeof ref.routeId === 'string' && ref.routeId) return byId.get(ref.routeId);
+  if (typeof ref.routeId === 'string' && ref.routeId.trim()) return byId.get(ref.routeId.trim());
   if (typeof ref.method !== 'string' || typeof ref.path !== 'string') return undefined;
   const method = ref.method.toUpperCase();
   const template = normalizePath(ref.path);
@@ -120,7 +151,7 @@ export interface RouteQuery {
   resource?: string;
   method?: string;
   access?: Access;
-  /** Also list the web-app routes (catalog/webapp-routes.ts). */
+  /** Also list the web app's own routes (curated and census). */
   includeWebApp?: boolean;
 }
 
@@ -131,7 +162,7 @@ export function searchRoutes(q: RouteQuery): RouteSpec[] {
     if (q.method && r.method !== q.method.toUpperCase()) return false;
     if (q.access && routeAccess(r) !== q.access) return false;
     if (!words.length) return true;
-    const hay = `${r.id} ${r.method} ${r.path} ${r.title} ${r.description ?? ''} ${r.resource}`.toLowerCase();
+    const hay = `${r.id} ${r.method} ${r.path} ${r.title} ${r.description ?? ''} ${r.resource} ${r.area ?? ''}`.toLowerCase();
     return words.every(w => hay.includes(w));
   });
 }
@@ -274,8 +305,10 @@ export function buildRequest(route: RouteSpec, input: RouteInput): BuiltRequest 
     errors.push('query must be an object');
   } else {
     const allowed = new Map(route.query.map(q => [q.name, q]));
+    // Census routes publish no query parameters: any plainly named key is passed through.
+    const open = route.source === 'webapp-census';
     for (const [key, value] of Object.entries(queryArgs)) {
-      const spec = allowed.get(key);
+      const spec = allowed.get(key) ?? (open && /^[A-Za-z0-9_.]{1,64}$/.test(key) ? { name: key, type: 'any', required: false } : undefined);
       if (!spec) {
         errors.push(`query parameter "${key}" is not documented for this route${allowed.size ? ` (allowed: ${[...allowed.keys()].join(', ')})` : ''}`);
         continue;

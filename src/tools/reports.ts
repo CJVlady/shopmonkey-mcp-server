@@ -28,6 +28,7 @@ export const definitions: Tool[] = [
         locationId: { type: 'string', description: 'Filter by location ID. Defaults to SHOPMONKEY_LOCATION_ID env var if set.' },
       },
       required: ['startDate', 'endDate'],
+      additionalProperties: false,
     },
   },
   {
@@ -41,6 +42,7 @@ export const definitions: Tool[] = [
         locationId: { type: 'string', description: 'Filter by location ID. Defaults to SHOPMONKEY_LOCATION_ID env var if set.' },
       },
       required: ['startDate', 'endDate'],
+      additionalProperties: false,
     },
   },
   {
@@ -51,6 +53,7 @@ export const definitions: Tool[] = [
       properties: {
         locationId: { type: 'string', description: 'Filter by location ID. Defaults to SHOPMONKEY_LOCATION_ID env var if set.' },
       },
+      additionalProperties: false,
     },
   },
 ];
