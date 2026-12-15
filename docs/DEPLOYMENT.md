@@ -47,6 +47,7 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `SHOPMONKEY_COMPANY_ID` | Required for production; with the location ID, scopes every catalog read |
 | `SHOPMONKEY_LOCATION_ID` | Required for production; default location for legacy tools and scope check for catalog tools |
 | `MCP_AUTH_TOKEN` | Optional independent CLI/diagnostic credential |
+| `JOURNAL_PATH` | Optional; the write journal's SQLite file. Default: `write-journal.sqlite` beside `OAUTH_STATE_PATH` (on the volume); in memory when neither is set |
 | `SENTRY_DSN` | Optional; turns on error reporting to Sentry (project `shopmonkey-mcp` in the `dexdmscom` organization). A DSN is not a secret but stays in Railway Variables |
 | `SENTRY_ENVIRONMENT` | Optional; defaults to `production` |
 
@@ -89,7 +90,7 @@ Expected results are `{"status":"ok"}`, `{"status":"ready"}`, and HTTP 401 with 
 
 The MCP endpoint `/` serves MCP 2026-07-28 and 2025-era clients (2025-11-25, 2025-06-18, 2025-03-26) on the same path; claude.ai and ChatGPT connectors negotiate 2025-11-25 today. An authenticated GET or DELETE there answers 405 (the server is stateless and opens no session or stream).
 
-Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 167 tools. With writes disabled, `tools/list` exposes 63 read-only tools (80 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
+Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 168 tools. With writes disabled, `tools/list` exposes 64 read-only tools (81 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
 
 ## Monitoring and restarts
 
@@ -122,6 +123,16 @@ Before restart, obtain a client token and consume one authorization code. Restar
 - the access token must still list tools;
 - the consumed authorization code must remain rejected;
 - `/ready` must return HTTP 200.
+
+## Write journal
+
+Every call of a tool that can write is journaled in `write-journal.sqlite` on the volume (beside the OAuth state), dry
+runs and refusals included: time, tool, the signed-in account and client name, `dryRun`, `confirm`, the outcome,
+`verified` when the tool reports it, the record IDs among its arguments, and each Shopmonkey write it made plus any
+failed call (method, route template, path with IDs only, status, code); `uncertain` marks a write that may have been
+applied. No argument values, bodies, results or error text. Rows older than 400 days are pruned.
+Read it with the `get_write_journal` tool; `server_status` shows `journal.durable` (false means in memory only: a
+restart loses it, and Sentry gets one event at startup).
 
 ## Logs
 

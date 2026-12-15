@@ -22,7 +22,7 @@ const READ_TOOLS = new Set(['server_status', 'lookup_vehicle_by_vin', 'lookup_ve
 export const isRead = (name: string): boolean => /^(get_|list_|search_|report_)/.test(name) || READ_TOOLS.has(name);
 
 // These answer from this process alone (the route catalog, the server's own memory): no outside system is touched.
-const LOCAL_TOOLS = new Set(['server_status', 'search_api_routes', 'get_api_route']);
+const LOCAL_TOOLS = new Set(['server_status', 'search_api_routes', 'get_api_route', 'get_write_journal']);
 
 /**
  * Writes that save a whole record back (receive_purchase_order saves the full PO form and raises stock): destructive
@@ -75,6 +75,7 @@ export function toolAnnotations(tool: Pick<Tool, 'name' | 'inputSchema' | 'title
 // Where the name alone does not read well as a title.
 const TITLES: Record<string, string> = {
   server_status: 'Server status',
+  get_write_journal: 'Write journal: what agents changed',
   search_api_routes: 'Search API routes',
   get_api_route: 'Describe an API route',
   get_api_data: 'Read any API route',

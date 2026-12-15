@@ -313,12 +313,13 @@ export async function shopmonkeyRequestWithMeta<T>(
     await waitOutCoolDown(isSafeReadRequest(method, path) ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS);
     await acquireSlot();
     let result: RequestResult<T>;
+    const sink: { status: number | null } = { status: null };
     try {
-      result = await shopmonkeyRequestInner<T>(apiKey, method, path, body, params, options);
+      result = await shopmonkeyRequestInner<T>(apiKey, method, path, body, params, options, sink);
     } finally {
       releaseSlot();
     }
-    recordSuccess(method, path);
+    recordSuccess(method, path, new Date(), sink.status);
     return redactProviderCredentials(result);
   } catch (error) {
     if (error instanceof ShopmonkeyRequestError) recordFailure(method, path, error.status, error.code);
@@ -333,7 +334,8 @@ async function shopmonkeyRequestInner<T>(
   path: string,
   body?: RequestBody,
   params?: QueryParams,
-  options: RequestOptions = {}
+  options: RequestOptions = {},
+  sink: { status: number | null } = { status: null }
 ): Promise<RequestResult<T>> {
   let url: URL;
   try {
@@ -447,6 +449,7 @@ async function shopmonkeyRequestInner<T>(
       );
     }
 
+    sink.status = response.status;
     const read = method === 'GET' || path === '/timesheet/search';
     if (response.status === 204 || response.headers.get('content-length') === '0') {
       if (read) throw new ShopmonkeyRequestError('Shopmonkey read incomplete: empty HTTP response', response.status, 'incomplete_read');

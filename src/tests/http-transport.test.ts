@@ -246,7 +246,7 @@ describe('HTTP Transport — protocol 2026-07-28 and 2025 clients on one endpoin
       const result = await client.callTool({ name: 'server_status', arguments: {} });
       const content = result.content as Array<{ type: string; text: string }>;
       const status = JSON.parse(content[0].text) as { version: string; writesEnabled: boolean; catalog: { tools: { listed: number } } };
-      assert.equal(status.version, '4.3.0');
+      assert.equal(status.version, '4.4.0');
       assert.equal(status.writesEnabled, true);
       assert.equal(status.catalog.tools.listed, tools.length);
     } finally {
@@ -419,5 +419,34 @@ describe('HTTP Transport — instructions, prompts and resources are the same in
     assert.equal(deleteWebhook?.title, 'Delete a webhook');
     assert.deepEqual(deleteWebhook?.annotations, { title: 'Delete a webhook', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true });
     assert.deepEqual((await modernCall('tools/list')).message.result?.tools, tools);
+  });
+});
+
+describe('HTTP Transport — write journal through the real HTTP stack', () => {
+  async function call(name: string, args: Record<string, unknown>): Promise<{ isError?: boolean; content: Array<{ text: string }> }> {
+    const response = await fetch(`http://localhost:${serverPort}/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'Authorization': `Bearer ${TEST_AUTH_TOKEN}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args } }),
+    });
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    const json = (response.headers.get('content-type')?.includes('text/event-stream')
+      ? JSON.parse(text.split('\n').find(l => l.startsWith('data: ') && l.includes('"result"'))!.slice(6))
+      : JSON.parse(text)) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+    return json.result;
+  }
+
+  it('journals a refused write under the authenticated caller, and get_write_journal reads it back', async () => {
+    const refused = await call('delete_payment', { id: 'pay-http-1' });
+    assert.equal(refused.isError, true, 'no confirm: refused before anything is sent');
+    const journal = JSON.parse((await call('get_write_journal', { recordId: 'pay-http-1' })).content[0].text) as {
+      matched: number; rows: Array<{ tool: string; outcome: string; subject: string | null; recordIds: Record<string, string> }>; journal: { durable: boolean };
+    };
+    assert.equal(journal.matched, 1);
+    assert.equal(journal.rows[0].tool, 'delete_payment');
+    assert.equal(journal.rows[0].outcome, 'refused');
+    assert.equal(journal.rows[0].subject, 'static token', 'the caller reaches the tool through the MCP handler');
+    assert.equal(journal.journal.durable, false, 'no OAUTH_STATE_PATH in this test: in memory');
   });
 });

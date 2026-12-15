@@ -27,6 +27,8 @@ import * as api from './tools/api.js';
 import * as routeTools from './tools/route-tools.js';
 import * as helpCenter from './tools/help-center.js';
 import * as status from './tools/status.js';
+import * as journalTools from './tools/journal.js';
+import { journalToolCall } from './journal.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -50,6 +52,7 @@ const toolModules = [
   routeTools,
   helpCenter,
   status,
+  journalTools,
 ];
 
 // Legacy tools in LEGACY_CONFIRM (src/tool-meta.ts) get a required confirm argument, like the catalog tools' gates.
@@ -168,22 +171,27 @@ export function createServer(): Server {
     }
 
     const input = (args ?? {}) as Record<string, unknown>;
-    if (LEGACY_CONFIRM.has(name) && input.confirm !== true) {
-      return {
-        content: [{ type: 'text', text: `Error: ${name} deletes data, can notify a customer or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.` }],
-        isError: true,
-      };
-    }
-    const invalid = argumentError(definitionsByName.get(name)!, input);
-    if (invalid) return { content: [{ type: 'text', text: `Error: ${invalid}` }], isError: true };
-    // A tolerated confirm: true on a tool that takes none goes no further than this check.
-    if (LEGACY_CONFIRM.has(name) || !('confirm' in (definitionsByName.get(name)!.inputSchema.properties ?? {}))) delete input.confirm;
+    const run = async (): Promise<CallToolResult> => {
+      if (LEGACY_CONFIRM.has(name) && input.confirm !== true) {
+        return {
+          content: [{ type: 'text', text: `Error: ${name} deletes data, can notify a customer or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.` }],
+          isError: true,
+        };
+      }
+      const invalid = argumentError(definitionsByName.get(name)!, input);
+      if (invalid) return { content: [{ type: 'text', text: `Error: ${invalid}` }], isError: true };
+      // A tolerated confirm: true on a tool that takes none goes no further than this check.
+      if (LEGACY_CONFIRM.has(name) || !('confirm' in (definitionsByName.get(name)!.inputSchema.properties ?? {}))) delete input.confirm;
+      return await handler(input) as CallToolResult;
+    };
 
     try {
-      return await handler(input) as CallToolResult;
+      // Every call of a tool that can write is journaled, refusals and dry runs included (src/journal.ts).
+      return isRead(name) ? await run() : await journalToolCall(name, input, run);
     } catch (error) {
-      // Handlers answer Shopmonkey errors as tool results; a throw here is a fault in this server.
-      reportException(error, { tool: name });
+      // A Shopmonkey refusal is the upstream's answer (serious ones are reported by the client); anything else that
+      // throws here is a fault in this server.
+      if (!(error instanceof Error && error.name === 'ShopmonkeyRequestError')) reportException(error, { tool: name });
       const message = error instanceof Error ? error.message : String(error);
       return {
         content: [{ type: 'text', text: `Error: ${message}` }],

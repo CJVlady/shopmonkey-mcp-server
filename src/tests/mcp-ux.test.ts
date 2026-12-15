@@ -81,7 +81,7 @@ test('initialize carries the operating guide, and it names only tools and prompt
 
 test('every tool has a readable title and all four hints', async () => {
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 167);
+  assert.equal(tools.length, 168);
   const titles = new Set<string>();
   for (const t of tools) {
     assert.ok(t.title && /^[A-Z]/.test(t.title) && !t.title.includes('_') && t.title !== t.name, `${t.name}: "${t.title}"`);
@@ -226,7 +226,7 @@ test('the catalog summary counts routes and tools, without calling Shopmonkey', 
   assert.equal(summary.webApp.curated, 7);
   assert.deepEqual(summary.webApp.census, { build: '8fd85031', routes: WEBAPP_CENSUS.length, reads: censusReads, writes: WEBAPP_CENSUS.length - censusReads });
   assert.deepEqual(summary.never, { routes: Object.keys(WEBAPP_NEVER).length + 1, documented: 1, webApp: Object.keys(WEBAPP_NEVER).length });
-  assert.deepEqual({ ...summary.tools, hash: undefined }, { registered: 167, listed: 167, hash: undefined });
+  assert.deepEqual({ ...summary.tools, hash: undefined }, { registered: 168, listed: 168, hash: undefined });
   assert.match(summary.tools.hash, /^[0-9a-f]{12}$/);
   process.env.MCP_ENABLE_WRITES = 'false';
   const readOnly = JSON.parse(textOf(await client.readResource({ uri: 'shopmonkey://catalog/summary' })));

@@ -8,7 +8,7 @@ import { createServer } from './server.js';
 import {
   handleOAuth,
   bearerFrom,
-  verifyAccessToken,
+  accessTokenCaller,
   unauthorized,
   oauthConfigError,
   initializeOAuthState,
@@ -18,27 +18,37 @@ import {
 import { requestLog, securityHeaders } from './http-security.js';
 import { statusSnapshot } from './tools/status.js';
 import { initTelemetry, reportException, flushTelemetry } from './telemetry.js';
+import { initJournal, runAsCaller, closeJournal, type Caller } from './journal.js';
 
 // Optional static bearer token, kept for curl/CI and non-OAuth clients.
 // Unlike the previous behaviour, leaving it unset no longer opens the server:
 // OAuth is always enforced.
 const STATIC_TOKEN = process.env.MCP_AUTH_TOKEN;
 
-function checkAuth(req: IncomingMessage, res: ServerResponse): boolean {
+/** The caller an authenticated request speaks for, or null after answering 401. */
+function checkAuth(req: IncomingMessage, res: ServerResponse): Caller | null {
   const presented = bearerFrom(req);
   if (presented) {
-    if (verifyAccessToken(presented)) return true;
+    const caller = accessTokenCaller(presented);
+    if (caller) return caller;
     if (STATIC_TOKEN && presented.length === STATIC_TOKEN.length && timingSafeEqual(
-      Buffer.from(presented, 'utf8'), Buffer.from(STATIC_TOKEN, 'utf8'))) return true;
+      Buffer.from(presented, 'utf8'), Buffer.from(STATIC_TOKEN, 'utf8'))) return { subject: 'static token', client: null };
   }
   unauthorized(res);
-  return false;
+  return null;
 }
 
 async function main(): Promise<void> {
   const PORT = Number(process.env.PORT ?? 3000);
   // Sentry, when SENTRY_DSN is set: crashes, unexpected tool faults and Shopmonkey outages reach the owner by email.
   initTelemetry(statusSnapshot().version);
+  // The write journal lives beside the OAuth state on the volume; if it cannot open, writes still work and are journaled
+  // in memory only (server_status says durable: false).
+  const journal = initJournal();
+  if (!journal.durable && process.env.NODE_ENV === 'production') {
+    process.stderr.write(`Write journal is in memory only${journal.error ? `: ${journal.error}` : ''}\n`);
+    reportException(new Error('Write journal is in memory only'), { layer: 'journal' });
+  }
 
   // Refuse to start misconfigured rather than serve an unprotected endpoint.
   const configError = oauthConfigError();
@@ -113,10 +123,11 @@ async function main(): Promise<void> {
     }
 
     // Everything else requires a valid access token.
-    if (!checkAuth(req, res)) return;
+    const caller = checkAuth(req, res);
+    if (!caller) return;
 
     try {
-      await serveMcp(req, res);
+      await runAsCaller(caller, () => serveMcp(req, res));
     } catch (err) {
       logError(err instanceof Error ? err : new Error(String(err)));
       if (!res.headersSent) {
@@ -138,6 +149,7 @@ async function main(): Promise<void> {
     void mcpHandler.close().catch(() => {});
     httpServer.close(() => {
       closeOAuthState();
+      closeJournal();
       void flushTelemetry().finally(() => process.exit(0));
     });
     setTimeout(() => {

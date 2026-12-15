@@ -477,7 +477,7 @@ test('docs/CAPABILITIES.md documents every tool the server can list', async () =
   try {
     const capabilities = readFileSync(join(SRC, '..', 'docs', 'CAPABILITIES.md'), 'utf8');
     const tools = (await client.listTools()).tools.map(t => t.name);
-    assert.equal(tools.length, 167);
+    assert.equal(tools.length, 168);
     const missing = tools.filter(name => !capabilities.includes('`' + name + '`'));
     assert.deepEqual(missing, []);
   } finally {

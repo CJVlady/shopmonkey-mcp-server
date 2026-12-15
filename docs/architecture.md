@@ -28,7 +28,7 @@ flowchart TB
 
     subgraph Core
         SRV["server.ts<br/>createServer()"]
-        REG["Tool Registry<br/>167 tools (70 legacy + 17 scoped + 4 catalog + 72 workflow + 3 help center + server_status), collision-detected, arguments checked; titles and hints from tool-meta.ts"]
+        REG["Tool Registry<br/>168 tools (70 legacy + 17 scoped + 4 catalog + 72 workflow + 3 help center + server_status + get_write_journal), collision-detected, arguments checked; titles and hints from tool-meta.ts"]
         GUIDE["instructions.ts, prompts.ts, resources.ts<br/>operating guide, 5 prompts, 3 catalog resources (no Shopmonkey call)"]
         CLIENT["client.ts<br/>HTTP client + resilience"]
     end
