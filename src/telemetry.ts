@@ -101,6 +101,12 @@ export interface UpstreamEvent { key: string; message: string; level: 'fatal' | 
 
 /** The event a Shopmonkey failure becomes, or null for ordinary 4xx traffic and repeats inside the 10-minute window. */
 export function upstreamEvent(route: string, status: number | null, code: string | null, keyRefused: boolean, now = Date.now()): UpstreamEvent | null {
+  // Requests refused by this server's own pause (cool-down, open circuit) were not sent: the event that caused the
+  // pause was reported already.
+  if (code === 'circuit_open' || code === 'cool_down') return null;
+  if (code === 'circuit_opened') {
+    return throttled('circuit opened', now) ? null : { key: 'circuit opened', message: 'Shopmonkey failed 5 times in a row: requests paused for 30 seconds', level: 'error', tags: clean({ kind: 'circuit opened', upstream_status: status ?? 'none' }) };
+  }
   const kind = keyRefused ? 'key refused' : status === null ? 'no answer' : status === 429 ? 'rate limited' : status >= 500 ? `HTTP ${status}` : null;
   if (!kind) return null;
   // The route is part of the key for 5xx only: an outage or a refused key is one event, a broken route its own.

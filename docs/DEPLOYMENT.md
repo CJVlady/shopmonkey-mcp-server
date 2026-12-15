@@ -142,6 +142,14 @@ applied. No argument values, bodies, results or error text. Rows older than 400 
 Read it with the `get_write_journal` tool; `server_status` shows `journal.durable` (false means in memory only: a
 restart loses it, and Sentry gets one event at startup).
 
+## Shopmonkey rate limit and outages
+
+Shopmonkey publishes no rate-limit numbers. The server reads the budget from each answer's rate-limit headers and,
+when 10% or less of the minute is left, spreads requests out; after a 429 with `Retry-After` every request holds until
+the pause ends. After 5 failures within a minute that show Shopmonkey in trouble (no answer or a 5xx), requests are
+refused for 30 seconds ("the request was not run": nothing was sent, the same call can be made later), then one
+request probes. `server_status.shopmonkey` shows `rateLimit`, `pace` and `circuit`.
+
 ## Logs
 
 The service writes one redacted JSON completion record per HTTP request containing request ID, method, pathname, status and duration. Query strings, headers, bodies, OAuth material, Shopmonkey payloads and customer data are excluded. A request the MCP handler refuses or fails to serve (wrong content type, malformed JSON-RPC or 2026-07-28 envelope, internal error) adds one plain `MCP request error: <message>` line; the message is the SDK's error text: it can quote the JSON-RPC method, a protocol header or a validation problem from the request, never the bearer token or a Shopmonkey payload.

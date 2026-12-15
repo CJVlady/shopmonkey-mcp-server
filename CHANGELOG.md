@@ -18,6 +18,18 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.5.1] — 2026-12-15
+
+### Changed
+- Gentler with Shopmonkey, faster when it is down (src/resilience.ts). Shopmonkey publishes no rate-limit numbers and
+  its terms forbid getting around them, so the server reads them from each answer (`x-ratelimit-*-minute`,
+  `x-ratelimit-*`, `ratelimit-*`): when 10% or less of the minute's budget is left, requests are spread out to the
+  limit's pace. After 5 failures within a minute that show Shopmonkey itself in trouble (no answer or a 5xx; a 4xx or
+  a 429 does not count), requests are refused for 30 seconds with "the request was not run", then one request tests
+  Shopmonkey and a good answer closes the circuit; one Sentry event says the circuit opened. Read retries wait a
+  jittered time (up to 1, 2, 4 s) instead of a fixed one. `server_status.shopmonkey` adds `pace` and `circuit`.
+- Requests this server refused before sending (cool-down, open circuit) are no longer reported to Sentry one by one.
+
 ## [4.5.0] — 2026-12-15
 
 ### Added
