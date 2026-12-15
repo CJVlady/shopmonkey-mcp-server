@@ -25,10 +25,6 @@ function route(routeId: string): RouteSpec {
 
 /** Runs one catalog request and returns its data, or the tool response that explains the failure. */
 async function call(spec: RouteSpec, input: Parameters<typeof executeRoute>[1]): Promise<{ data: unknown; raw: Rec } | { error: ToolResponse }> {
-  return callRoute(spec, input);
-}
-
-async function callRoute(spec: RouteSpec, input: Parameters<typeof executeRoute>[1]): Promise<{ data: unknown; raw: Rec } | { error: ToolResponse }> {
   const res = await executeRoute(spec, input);
   if (res.isError) return { error: res };
   const raw = JSON.parse(res.content[0].text) as Rec;
@@ -252,28 +248,31 @@ async function receivePurchaseOrder(args: Rec): Promise<ToolResponse> {
  * vendor, and a line with only a PO link leaves it empty, so vendor credits are tracked in the note (Shopmonkey's own
  * advice). Lookups that fail leave a gap in the note; they never block the return.
  */
-async function returnContext(vendorId: string | undefined, poPartId: string | undefined): Promise<{ vendor: string | null; po: string | null; vendorOrder: string | null; gaps: string[] }> {
-  const out = { vendor: null as string | null, po: null as string | null, vendorOrder: null as string | null, gaps: [] as string[] };
-  // A Shopmonkey refusal arrives as a thrown error: here it only leaves a gap.
-  const call = (spec: RouteSpec, input: Parameters<typeof executeRoute>[1]) => callRoute(spec, input).catch(() => ({ error: true as const }));
+async function returnContext(vendorId: string | undefined, poPartId: string | undefined): Promise<{ vendor: string | null; po: string | null; vendorOrder: string | null; gaps: string[]; vendorMismatch: boolean }> {
+  const out = { vendor: null as string | null, po: null as string | null, vendorOrder: null as string | null, gaps: [] as string[], vendorMismatch: false };
+  // Any thrown error (a refusal, the outage circuit, a rate-limit hold) only leaves a gap here: the POST that follows
+  // meets the same condition on its own and reports it.
+  const softCall = (spec: RouteSpec, input: Parameters<typeof executeRoute>[1]) => call(spec, input).catch(() => ({ error: true as const }));
   if (poPartId) {
-    const line = await call(route('GET /purchase_order_part/:id'), { pathParams: { id: poPartId } });
+    const line = await softCall(route('GET /purchase_order_part/:id'), { pathParams: { id: poPartId } });
     const poId = !('error' in line) && isRec(line.data) && typeof line.data.purchaseOrderId === 'string' ? line.data.purchaseOrderId : null;
     if (!poId) out.gaps.push('the PO line could not be read');
     else {
-      const po = await call(PO_GET(), { pathParams: { id: poId } });
+      const po = await softCall(PO_GET(), { pathParams: { id: poId } });
       if ('error' in po || !isRec(po.data)) out.gaps.push('the PO could not be read');
       else {
         out.po = po.data.number != null ? String(po.data.number) : null;
         const vendor = isRec(po.data.vendor) && typeof po.data.vendor.name === 'string' ? po.data.vendor.name : null;
         if (vendor) out.vendor = vendor;
+        // The return's vendor field comes from the line; the note names the PO's vendor, who was paid for the part.
+        if (vendor && vendorId && typeof po.data.vendorId === 'string' && po.data.vendorId !== vendorId) out.vendorMismatch = true;
         const pd = isRec(po.data.providerData) && isRec(po.data.providerData.smPayload) && isRec(po.data.providerData.smPayload.order) ? po.data.providerData.smPayload.order : null;
         if (pd && pd.poNumber != null) out.vendorOrder = String(pd.poNumber);
       }
     }
   }
   if (!out.vendor && vendorId) {
-    const v = await call(route('GET /vendor/:id'), { pathParams: { id: vendorId } });
+    const v = await softCall(route('GET /vendor/:id'), { pathParams: { id: vendorId } });
     if (!('error' in v) && isRec(v.data) && typeof v.data.name === 'string') out.vendor = v.data.name;
     else out.gaps.push('the vendor could not be read');
   }
@@ -288,8 +287,10 @@ export function returnNote(ctx: { vendor: string | null; po: string | null; vend
     `credit USD ${(amountCents / 100).toFixed(2)}`,
     invoice?.trim() ? `invoice ${invoice.trim()}` : null,
   ].filter(Boolean).join('; ');
-  return (note?.trim() ? `${head}\n${note.trim()}` : head).slice(0, 2000);
+  return note?.trim() ? `${head}\n${note.trim()}` : head;
 }
+
+const RETURN_NOTE_MAX = 2000;
 
 async function createPartReturn(args: Rec): Promise<ToolResponse> {
   const { orderId, partId, type, quantity, amountCents, reason, note, referenceId, vendorInvoiceNumber, status } = args;
@@ -331,10 +332,13 @@ async function createPartReturn(args: Rec): Promise<ToolResponse> {
   const amount = amountCents !== undefined ? amountCents as number : Math.round(num(line.wholesaleCostCents) * quantity);
   const context = await returnContext(vendorId, purchaseOrderPartId);
   if (context.gaps.length) warnings.push(`${context.gaps.join('; ')}: the note may lack the vendor or PO`);
+  if (context.vendorMismatch) warnings.push(`the line's vendor is not the PO's vendor: the note names the PO's vendor (${context.vendor}), the return's vendor field shows the line's`);
+  const fullNote = returnNote(context, amount, vendorInvoiceNumber as string | undefined, note as string | undefined);
+  if (fullNote.length > RETURN_NOTE_MAX) warnings.push(`the note was cut to ${RETURN_NOTE_MAX} characters: ${fullNote.length - RETURN_NOTE_MAX} characters at the end of your note were dropped`);
   const body: Rec = {
     partId, partReturnPartType: 'PartReturn', returnType: type === 'Core' ? 'CoreReturn' : 'PartReturn',
     quantity, amountCents: amount, status: status ?? 'NotReady',
-    note: returnNote(context, amount, vendorInvoiceNumber as string | undefined, note as string | undefined),
+    note: fullNote.slice(0, RETURN_NOTE_MAX).replace(/[\uD800-\uDBFF]$/, ''),
   };
   for (const [k, v] of Object.entries({ reason, referenceId, vendorInvoiceNumber })) if (typeof v === 'string' && v.trim()) body[k] = v;
 

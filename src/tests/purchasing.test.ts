@@ -401,6 +401,38 @@ test('a return is refused for an unknown line, more than the line holds, or a li
   assert.deepEqual(calls.map(c => c.method), ['GET', 'POST'], 'the read and the search, no create');
 });
 
+test('the return note: the PO vendor wins and a different line vendor is flagged; a PO without a vendor name falls back; a long note is cut with a warning', async () => {
+  // The line's own vendor (v1) is not the PO's (v9): the note names the PO's vendor and says so.
+  replies = [orderParts(), noReturns, poLine, { body: { success: true, data: { ...poForReturn.body.data, vendorId: 'v9' } } }, { body: { success: true, data: { id: 'r6' } } }];
+  const mismatch = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
+  assert.equal(mismatch.vendor, 'TireHub');
+  assert.match(mismatch.warning, /line's vendor is not the PO's vendor: the note names the PO's vendor \(TireHub\)/);
+  assert.equal(calls.length, 5, 'no extra lookup for the line vendor');
+
+  // The same vendor on both: no warning.
+  calls = [];
+  replies = [orderParts(), noReturns, poLine, { body: { success: true, data: { ...poForReturn.body.data, vendorId: 'v1' } } }, { body: { success: true, data: { id: 'r7' } } }];
+  const same = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
+  assert.equal(same.warning, undefined);
+
+  // A PO with no vendor name: the line's vendor is read by id.
+  calls = [];
+  replies = [orderParts(), noReturns, poLine, { body: { success: true, data: { id: 'po1', number: '9500' } } }, { body: { success: true, data: { id: 'v1', name: 'Worldpac' } } }, { body: { success: true, data: { id: 'r8' } } }];
+  const fallback = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
+  assert.deepEqual(calls.map(c => `${c.method} ${c.path}`).slice(2, 5), ['GET /v3/purchase_order_part/pl1', 'GET /v3/purchase_order/po1', 'GET /v3/vendor/v1']);
+  assert.equal(fallback.vendor, 'Worldpac');
+  assert.match((calls[5].body as { note: string }).note, /^Vendor Worldpac; PO 9500; credit USD 15\.00$/);
+
+  // A caller note at the 2000-character limit: the header comes first, the end of the note is cut and the answer says so.
+  calls = [];
+  replies = [orderParts(), noReturns, poLine, poForReturn, { body: { success: true, data: { id: 'r9' } } }];
+  const long = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1, note: 'n'.repeat(2000) } })));
+  const sent = (calls[4].body as { note: string }).note;
+  assert.equal(sent.length, 2000);
+  assert.match(sent, /^Vendor TireHub; PO 9421/);
+  assert.match(long.warning, /note was cut to 2000 characters: \d+ characters at the end of your note were dropped/);
+});
+
 test('returns move Ready -> Returned -> Refunded with the app enums, and delete needs confirm', async () => {
   replies = [{ body: { success: true, data: { id: 'r1', status: 'Returned' } } }, { body: { success: true, data: { id: 'r1', status: 'Refunded' } } }];
   const returned = await client.callTool({ name: 'update_part_return', arguments: { id: 'r1', body: { status: 'Returned', returnedDate: '2026-12-15T21:00:00.000Z' } } });
