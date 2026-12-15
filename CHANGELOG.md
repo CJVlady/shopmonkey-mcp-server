@@ -25,7 +25,9 @@ because the previous route returned 404 and no working call could break.
   with the tool), MCP request errors, and Shopmonkey trouble the owner should hear about (no answer, 5xx per route,
   a 429 cool-down, the key refused), at most one event per kind per 10 minutes. Sent: the error text (cut to 300
   characters), the tool, the route template, the status and Shopmonkey's code. Never sent: tool arguments or results,
-  response bodies, headers, IP addresses, breadcrumbs. No tracing, no auto-instrumentation.
+  response bodies, headers, IP addresses, breadcrumbs; a Shopmonkey or MCP request error is reduced to its class,
+  status and code. An unhandled rejection still crashes the process (Railway restarts it). No tracing, no
+  auto-instrumentation.
 - `receive_purchase_order` checks stock: for each received line linked to an inventory part or tire it reads the
   inventory record before and after the save; `verified` is false unless the quantity rose by exactly what was
   received, and the answer carries `stock` (before, after, expected and actual change, cost fields as reported). A dry

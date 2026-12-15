@@ -308,7 +308,8 @@ export const definitions: Tool[] = [
       'with every other value as read; the status follows the app: everything received is Fulfilled, otherwise Received. Refuses unknown ' +
       'or cancelled lines, more than ordered, lowering a received quantity, cancelled POs, unplaced provider drafts and a partial receive on a ' +
       'draft (the app receives a draft only in full). Lines linked to inventory raise stock and can move its cost (Shopmonkey since Sept 2026): ' +
-      'the tool reads each linked inventory record before and after and verified is false unless the quantity rose by exactly what was received. ' +
+      'the tool reads each linked inventory record before and after and verified is false unless the quantity rose by exactly what was received ' +
+      '(a stock read that fails does not stop the receive; it leaves verified false). ' +
       'Receive only with evidence (delivery mail, receipt, photo). ' +
       'dryRun: true returns the exact body and the PO updatedDate and sends nothing. The save writes the whole PO, so a change made in the app ' +
       'between the read and the write would be overwritten: pass expectedUpdatedDate (from the dry run or a read) to refuse when the PO changed. ' +

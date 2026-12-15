@@ -132,6 +132,33 @@ test('stock that cannot be read after the save leaves the receive unverified', a
   assert.match(out.differences.join(' '), /inventory part inv9: stock after the save could not be read/);
 });
 
+test('two lines on one inventory part are checked as one: the stock must rise by both', async () => {
+  const shared = po({ parts: [{ ...po().parts[0], inventoryPartId: 'inv9' }, po().parts[1]] });
+  const echoed = clone(shared);
+  echoed.parts[0].receivedQuantity = 2;
+  echoed.parts[1].receivedQuantity = 1;
+  echoed.status = 'Received';
+  replies = [read(shared), read({ id: 'inv9', quantity: 5 }), read(echoed), read({ id: 'inv9', quantity: 8 })];
+  const out = JSON.parse(text(await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'po1', lines: [{ lineId: 'pl1', receivedQuantity: 2 }, { lineId: 'pl2', receivedQuantity: 1 }] } })));
+  assert.equal(calls.filter(c => c.path === '/v3/inventory_part/inv9').length, 2, 'one read before and one after, not one per line');
+  assert.equal(out.stock.length, 1);
+  assert.deepEqual([out.stock[0].expectedChange, out.stock[0].actualChange, out.stock[0].lines], [3, 3, ['pl1', 'pl2']]);
+  assert.equal(out.verified, true, JSON.stringify(out.differences));
+});
+
+test('a stock read that fails before the save does not stop the receive, and leaves it unverified', async () => {
+  const before = po();
+  const echoed = clone(before);
+  echoed.parts[1].receivedQuantity = 1;
+  echoed.status = 'Received';
+  // 404, not a 5xx: the client retries a failed read on 5xx, which would take the next reply in this fixture.
+  replies = [read(before), { status: 404, body: { success: false, message: 'not found' } }, read(echoed), read({ id: 'inv9', quantity: 4 })];
+  const out = JSON.parse(text(await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'po1', lines: [{ lineId: 'pl2', receivedQuantity: 1 }] } })));
+  assert.equal(out.executed, true);
+  assert.equal(out.verified, false);
+  assert.match(out.differences.join(' '), /inventory part inv9: stock before the save could not be read/);
+});
+
 test('a dry run names the stock a receive will move and reads no inventory', async () => {
   const linkedTire = po({ tires: [{ ...po().tires[0], inventoryTireId: 'invT' }] });
   replies = [read(linkedTire)];

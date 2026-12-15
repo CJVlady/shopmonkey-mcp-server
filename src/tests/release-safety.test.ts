@@ -11,7 +11,8 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import type { ErrorEvent } from '@sentry/node';
 import { createServer } from '../server.js';
 import { statusSnapshot } from '../tools/status.js';
-import { scrub, reportUpstreamFailure, reportException } from '../telemetry.js';
+import { scrub, reportUpstreamFailure, reportException, upstreamEvent, reportableError, resetTelemetryThrottle } from '../telemetry.js';
+import { ShopmonkeyRequestError } from '../client.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PINNED = join(ROOT, 'src', 'tests', 'tool-names.txt');
@@ -84,4 +85,34 @@ test('without SENTRY_DSN nothing is reported and nothing throws', () => {
   reportUpstreamFailure('GET /order', 503, null, false);
   reportUpstreamFailure('GET /order', null, 'timeout', false);
   reportException(new Error('boom'), { tool: 'get_order' });
+});
+
+test('Shopmonkey failures: 4xx is not reported, outages and a refused key are one event per 10 minutes, 5xx per route', () => {
+  resetTelemetryThrottle();
+  const t0 = Date.parse('2026-12-15T12:00:00Z');
+  assert.equal(upstreamEvent('GET /order/:id', 404, null, false, t0), null, 'a missing record is ordinary traffic');
+  assert.equal(upstreamEvent('GET /order/:id', 400, null, false, t0), null);
+  const a = upstreamEvent('GET /order/:id', 503, null, false, t0)!;
+  assert.equal(a.message, 'Shopmonkey HTTP 503 on GET /order/:id');
+  assert.equal(upstreamEvent('GET /order/:id', 503, null, false, t0 + 60_000), null, 'same route and status inside 10 minutes: no second event');
+  assert.ok(upstreamEvent('GET /customer/:id', 503, null, false, t0 + 60_000), 'another route is its own event');
+  assert.ok(upstreamEvent('GET /order/:id', 503, null, false, t0 + 11 * 60_000), 'after the window it reports again');
+  const k = upstreamEvent('GET /order', 401, 'API-1', true, t0)!;
+  assert.equal(k.level, 'fatal');
+  assert.equal(k.message, 'Shopmonkey key refused');
+  assert.equal(upstreamEvent('GET /vehicle', 403, 'API-472811', true, t0 + 1000), null, 'a refused key is one event, whatever the route');
+  assert.equal(upstreamEvent('GET /order', null, 'timeout', false, t0)!.message, 'Shopmonkey no answer');
+  assert.equal(upstreamEvent('GET /order', 429, null, false, t0)!.message, 'Shopmonkey rate limited');
+  assert.deepEqual(Object.keys(a.tags).sort(), ['kind', 'upstream_route', 'upstream_status']);
+  resetTelemetryThrottle();
+});
+
+test('a Shopmonkey or MCP request error is reported by class, status and code only: never the provider text', () => {
+  const sm = reportableError(new ShopmonkeyRequestError('Shopmonkey API error: customer Jane Doe 555-0100 not allowed', 403, 'API-472811'));
+  assert.equal(sm.message, 'ShopmonkeyRequestError status 403 code API-472811');
+  assert.ok(!/Jane|555/.test(sm.stack ?? ''), 'the stack header carries the reduced message');
+  const mcp = reportableError(new Error('Parse error: {"name":"get_customer","arguments":{"phone":"555-0100"}}'), 'mcp');
+  assert.equal(mcp.message, 'Error');
+  const own = new Error('planReceive needs parts');
+  assert.equal(reportableError(own), own, 'this server\'s own faults keep their text');
 });

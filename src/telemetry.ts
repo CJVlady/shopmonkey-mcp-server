@@ -28,7 +28,8 @@ export function initTelemetry(release: string): boolean {
     enableRuntimeChannelInjection: false,
     integrations: [
       Sentry.onUncaughtExceptionIntegration(),
-      Sentry.onUnhandledRejectionIntegration({ mode: 'warn' }),
+      // strict: an unhandled rejection still crashes the process after it is reported, and Railway restarts it.
+      Sentry.onUnhandledRejectionIntegration({ mode: 'strict' }),
       Sentry.linkedErrorsIntegration(),
       Sentry.dedupeIntegration(),
     ],
@@ -66,28 +67,61 @@ function throttled(key: string, now: number): boolean {
   return false;
 }
 
-/** An exception this server did not expect (a tool handler threw, the HTTP layer failed). */
+/**
+ * What an error may say in a report. A Shopmonkey error's text can quote the provider's message (a customer or vehicle
+ * name), and an MCP request error can quote the request: both are reduced to their class, status and code.
+ */
+export function reportableError(error: unknown, layer?: string): Error {
+  if (!(error instanceof Error)) return new Error('non-Error value thrown');
+  const status = (error as { status?: unknown }).status;
+  const code = (error as { code?: unknown }).code;
+  if (error.name === 'ShopmonkeyRequestError' || layer === 'mcp') {
+    const safe = new Error([error.name, typeof status === 'number' ? `status ${status}` : null,
+      typeof code === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? `code ${code}` : null].filter(Boolean).join(' '));
+    safe.name = error.name;
+    safe.stack = `${safe.name}: ${safe.message}\n${(error.stack ?? '').split('\n').slice(1).join('\n')}`;
+    return safe;
+  }
+  return error;
+}
+
+/** An exception this server did not expect (a tool handler threw, the HTTP layer failed). Never throws. */
 export function reportException(error: unknown, tags: Tags = {}): void {
   if (!enabled) return;
-  const err = error instanceof Error ? error : new Error(String(error).slice(0, MAX_TEXT));
-  Sentry.captureException(err, { tags: clean(tags) });
+  try {
+    Sentry.captureException(reportableError(error, typeof tags.layer === 'string' ? tags.layer : undefined), { tags: clean(tags) });
+  } catch { /* reporting must never change what the caller sees */ }
 }
 
 /**
  * A Shopmonkey call that failed in a way the owner should hear about: no answer, a 5xx, a 429 cool-down or the key
  * refused. 4xx answers to a single call (not found, validation) are normal tool traffic and are not reported.
  */
-export function reportUpstreamFailure(route: string, status: number | null, code: string | null, keyRefused: boolean, now = Date.now()): void {
-  if (!enabled) return;
+export interface UpstreamEvent { key: string; message: string; level: 'fatal' | 'error'; tags: Record<string, string> }
+
+/** The event a Shopmonkey failure becomes, or null for ordinary 4xx traffic and repeats inside the 10-minute window. */
+export function upstreamEvent(route: string, status: number | null, code: string | null, keyRefused: boolean, now = Date.now()): UpstreamEvent | null {
   const kind = keyRefused ? 'key refused' : status === null ? 'no answer' : status === 429 ? 'rate limited' : status >= 500 ? `HTTP ${status}` : null;
-  if (!kind) return;
+  if (!kind) return null;
   // The route is part of the key for 5xx only: an outage or a refused key is one event, a broken route its own.
-  const key = status !== null && status >= 500 ? `${kind} ${route}` : kind;
-  if (throttled(key, now)) return;
-  Sentry.captureMessage(`Shopmonkey ${kind}${status !== null && status >= 500 ? ` on ${route}` : ''}`, {
+  const perRoute = !keyRefused && status !== null && status >= 500;
+  const key = perRoute ? `${kind} ${route}` : kind;
+  if (throttled(key, now)) return null;
+  return {
+    key,
+    message: `Shopmonkey ${kind}${perRoute ? ` on ${route}` : ''}`,
     level: keyRefused ? 'fatal' : 'error',
     tags: clean({ upstream_route: route, upstream_status: status ?? 'none', upstream_code: code, kind }),
-  });
+  };
+}
+
+/** Never throws: it runs inside the client's own error handling. */
+export function reportUpstreamFailure(route: string, status: number | null, code: string | null, keyRefused: boolean, now = Date.now()): void {
+  if (!enabled) return;
+  try {
+    const event = upstreamEvent(route, status, code, keyRefused, now);
+    if (event) Sentry.captureMessage(event.message, { level: event.level, tags: event.tags });
+  } catch { /* reporting must never change what the caller sees */ }
 }
 
 /** Sends what is queued before the process exits. */
