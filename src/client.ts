@@ -2,6 +2,7 @@ import { failedPage } from './tools/read-page.js';
 import { isSafeReadRequest, matchRoute } from './catalog/index.js';
 import type { ResponseMeta, ShopmonkeyResponse } from './types/shopmonkey.js';
 import { recordFailure, recordSuccess } from './status.js';
+import { redactProviderCredentials } from './redact.js';
 
 const RAW_BASE_URL = process.env.SHOPMONKEY_BASE_URL ?? 'https://api.shopmonkey.cloud/v3';
 const BASE_URL = RAW_BASE_URL.replace(/\/+$/, '');
@@ -318,7 +319,7 @@ export async function shopmonkeyRequestWithMeta<T>(
       releaseSlot();
     }
     recordSuccess(method, path);
-    return result;
+    return redactProviderCredentials(result);
   } catch (error) {
     if (error instanceof ShopmonkeyRequestError) recordFailure(method, path, error.status, error.code);
     else recordFailure(method, path, null, null);
