@@ -61,7 +61,7 @@ ChatGPT and Claude therefore require separate receipts. Do not mark Claude verif
 1. `/health` and `/ready` return HTTP 200.
 2. An unauthenticated MCP POST returns HTTP 401 with protected-resource metadata.
 3. OAuth discovery, registration, PKCE authorization and token exchange succeed.
-4. Authenticated `tools/list` matches the configuration, and a 2026-07-28 request (per-request `_meta` envelope, no `initialize`) lists the same tools as a 2025-11-25 one: with `MCP_ENABLE_WRITES=true` and both scope IDs, all 167 tools (95 with `SHOPMONKEY_TOOL_PROFILE=compact`); with `false`, read tools only and no `create_order`.
+4. Authenticated `tools/list` matches the configuration, and a 2026-07-28 request (per-request `_meta` envelope, no `initialize`) lists the same tools as a 2025-11-25 one: with `MCP_ENABLE_WRITES=true` and both scope IDs, all 168 tools (96 with `SHOPMONKEY_TOOL_PROFILE=compact`); with `false`, read tools only and no `create_order`.
 5. A valid access token still works after a controlled restart and a consumed grant remains rejected.
 6. Bounded Shopmonkey reads match the intended live account. Acceptance itself performs no write.
 7. HAPI searches for the project return no public entry.

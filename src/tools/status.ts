@@ -3,6 +3,7 @@ import type { ToolHandlerMap } from '../types/tools.js';
 import { ROUTES, WEBAPP_CENSUS, WEBAPP_CENSUS_BUILD, WEBAPP_NEVER, WEBAPP_ROUTES, coverageSummary } from '../catalog/index.js';
 import { rateLimitStatus } from '../client.js';
 import { callStatus } from '../status.js';
+import { journalStatus } from '../journal.js';
 
 // server_status answers from memory: it never calls Shopmonkey, so it stays cheap and works while the key is broken.
 
@@ -57,6 +58,8 @@ export function statusSnapshot(now = Date.now()) {
     scopeConfigured: s.scopeConfigured,
     toolProfile: s.toolProfile,
     apiKeyConfigured: Boolean(process.env.SHOPMONKEY_API_KEY),
+    // The write journal (get_write_journal): durable false means it is in memory only and a restart loses it.
+    journal: journalStatus(),
     shopmonkey: {
       lastSuccess: calls.lastSuccess,
       lastFailure: calls.lastFailure,
@@ -75,7 +78,8 @@ export const definitions: Tool[] = [
     description: 'Health of this MCP server without calling Shopmonkey: version, deployed commit, uptime, catalog and tool counts with the hash of '
       + 'the listed tool names (a client listing fewer tools holds an older list: start a new session), the time and route '
       + 'of the last successful Shopmonkey call and of the last failure (HTTP status and error code only), whether a 429 cool-down '
-      + 'is holding requests and until when, whether writes are enabled, and keyRefused when the API key was refused since the last success.',
+      + 'is holding requests and until when, whether writes are enabled, keyRefused when the API key was refused since the last success, '
+      + 'and the write journal (durable, rows, last entry).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];

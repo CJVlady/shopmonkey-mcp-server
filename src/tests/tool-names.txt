@@ -65,6 +65,7 @@ get_user
 get_vehicle
 get_vendor
 get_webhook
+get_write_journal
 list_appointments
 list_canned_services
 list_customer_deferred_services
