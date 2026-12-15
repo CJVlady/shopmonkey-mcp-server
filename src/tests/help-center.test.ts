@@ -83,3 +83,29 @@ test('htmlToText keeps headings, lists, links and table cells readable and drops
   assert.equal(htmlToText('<h3>Title</h3><ul><li>One</li><li>Two</li></ul>'), '### Title\n- One\n- Two');
   assert.equal(htmlToText('<p>&#99999999; &#x41; &#x110000; &#12ab;</p>'), '&#99999999; A &#x110000; &#12ab;');
 });
+
+test('language es and fr read the translated help center; an untranslated article says so', async () => {
+  serve(() => ({ body: { count: 0, page_count: 0, results: [] } }));
+  await handlers.search_help_center({ query: 'matriz', language: 'es' });
+  assert.equal(new URL(calls[0]).searchParams.get('locale'), 'es');
+
+  serve(() => ({ status: 404 }));
+  const missing = await handlers.get_help_article({ id: '42', language: 'fr' });
+  assert.equal(new URL(calls[0]).pathname, '/api/v2/help_center/fr/articles/42.json');
+  assert.equal(missing.isError, true);
+  assert.match(missing.content[0].text, /no fr translation; read it with language en/);
+
+  serve(() => ({ body: { categories: [], sections: [] } }));
+  await handlers.list_help_center({ language: 'es' });
+  assert.ok(calls.every((c) => new URL(c).pathname.startsWith('/api/v2/help_center/es/')));
+});
+
+test('an unknown language is refused before calling out', async () => {
+  serve(() => ({}));
+  for (const call of [
+    handlers.search_help_center({ query: 'labor', language: 'de' }),
+    handlers.get_help_article({ id: '1', language: 'ru' }),
+    handlers.list_help_center({ language: 'xx' }),
+  ]) assert.equal((await call).isError, true);
+  assert.equal(calls.length, 0);
+});

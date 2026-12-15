@@ -34,7 +34,8 @@ Routes are named `"<METHOD> <path>"`, for example `"POST /order/:orderId/service
 
 Shopmonkey's official help center (support.shopmonkey.io; the old help.shopmonkey.io redirects there) read live through
 its public Help Center API, so answers follow the current articles. No copy of the articles lives in this repository.
-No API key is needed and nothing is written.
+No API key is needed and nothing is written. Each tool takes `language`: `en` (default, all 356 articles), `es` or `fr`
+(258 translated articles each).
 
 | Tool | Access | Use Case |
 |------|--------|----------|
