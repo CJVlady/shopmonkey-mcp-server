@@ -24,6 +24,16 @@ let lastFailure: FailureRecord | null = null;
 // lastFailure so a later 404, 429 or timeout cannot hide it; only a successful call clears it.
 let lastKeyRefusal: FailureRecord | null = null;
 const ROLE_PERMISSION_CODE = 'API-472811';
+// Shopmonkey answers 403 API-472811 for any resource the key may not use: a permission the key owner's role lost, but
+// also a feature the account lacks (TPI scans) and most of the web app's own routes, which it serves only to a
+// signed-in user. So a 403 counts as a refused key only on a route that worked earlier in this process, or on the core
+// published routes every working key can read.
+const workedBefore = new Set<string>();
+const CORE = /^(GET|POST|PUT) \/(order|customer|vehicle|inspection|purchase_order|user\/me)(\/|$)/;
+
+function isWebAppRoute(method: string, path: string): boolean {
+  return Boolean(matchRoute(method, path.split('?')[0])?.source);
+}
 
 function routeClass(method: string, path: string): Omit<CallRecord, 'at'> {
   const route = matchRoute(method, path.split('?')[0]);
@@ -34,13 +44,16 @@ function routeClass(method: string, path: string): Omit<CallRecord, 'at'> {
 
 export function recordSuccess(method: string, path: string, at = new Date()): void {
   lastSuccess = { at: at.toISOString(), ...routeClass(method, path) };
+  if (workedBefore.size < 2000) workedBefore.add(lastSuccess.route);
   lastKeyRefusal = null;
 }
 
 export function recordFailure(method: string, path: string, status: number | null, code: string | null, at = new Date()): void {
   const safeCode = code && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? code : null;
   lastFailure = { at: at.toISOString(), ...routeClass(method, path), status, code: safeCode };
-  if (status === 401 || (status === 403 && safeCode === ROLE_PERMISSION_CODE)) lastKeyRefusal = lastFailure;
+  const route = lastFailure.route;
+  const coreOrSeen = workedBefore.has(route) || (CORE.test(route) && !isWebAppRoute(method, path));
+  if (status === 401 || (status === 403 && safeCode === ROLE_PERMISSION_CODE && coreOrSeen)) lastKeyRefusal = lastFailure;
 }
 
 export function callStatus(): { lastSuccess: CallRecord | null; lastFailure: FailureRecord | null; lastKeyRefusal: FailureRecord | null } {
@@ -52,4 +65,5 @@ export function resetCallStatus(): void {
   lastSuccess = null;
   lastFailure = null;
   lastKeyRefusal = null;
+  workedBefore.clear();
 }

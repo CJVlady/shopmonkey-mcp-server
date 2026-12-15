@@ -1,5 +1,5 @@
 import { failedPage } from './tools/read-page.js';
-import { isSafeReadRequest } from './catalog/index.js';
+import { isSafeReadRequest, matchRoute } from './catalog/index.js';
 import type { ResponseMeta, ShopmonkeyResponse } from './types/shopmonkey.js';
 import { recordFailure, recordSuccess } from './status.js';
 
@@ -29,16 +29,23 @@ const KEY_FIX = 'Fix: a Shopmonkey admin creates a new API key (Settings > Integ
   + 'puts it in SHOPMONKEY_API_KEY on the server and restarts the service.';
 
 /** Error text for a 401 or 403 from Shopmonkey: what it means and how to fix it, instead of a bare code. */
-export function authFailureMessage(status: 401 | 403, code: string | undefined, providerMessage: string | undefined): string {
+export function authFailureMessage(status: 401 | 403, code: string | undefined, providerMessage: string | undefined, webAppRoute = false): string {
   const tag = code ? ` ${code}` : '';
   const said = providerMessage ? ` Shopmonkey said: "${providerMessage.slice(0, 200)}".` : '';
+  if (status === 403 && webAppRoute) {
+    return `Shopmonkey refused this web-app route for the API key (HTTP 403${tag}); it was not run. Many of the app's own routes `
+      + 'are served only to a user signed in to the Shopmonkey app, not to an API key: do this one in the app. If it worked '
+      + `through this server before, the key owner's role lost a permission. ${KEY_FIX}${said}`;
+  }
   if (status === 401) {
     return `Shopmonkey rejected the API key (HTTP 401${tag}); the request was not run. The key is invalid, revoked or expired, `
       + `or the user who created it was deactivated. ${KEY_FIX}${said}`;
   }
   if (code === ROLE_PERMISSION_CODE) {
-    return `Shopmonkey refused the request (HTTP 403${tag}); it was not run. The API key's owner's role lost a permission this route needs `
-      + `(a key acts with the role of the user who created it). ${KEY_FIX} Restoring the permission to that user's role also works.${said}`;
+    return `Shopmonkey refused the request (HTTP 403${tag}); it was not run. The API key may not use this resource: either the key `
+      + "owner's role lacks a permission this route needs (a key acts with the role of the user who created it), or the account "
+      + 'does not include the feature (GET /tpi_scan answers this way without TPI). If routes that worked before now answer this, '
+      + `the role lost a permission. ${KEY_FIX} Restoring the permission to that user's role also works.${said}`;
   }
   return `Shopmonkey refused the request (HTTP 403${tag}); it was not run. Either the account does not include this feature `
     + `(for example TPI scans), or the API key's owner's role lacks the permission. If routes that worked before now answer 403, `
@@ -428,7 +435,8 @@ async function shopmonkeyRequestInner<T>(
       }
 
       if (response.status === 401 || response.status === 403) {
-        throw new ShopmonkeyRequestError(authFailureMessage(response.status, errorCode, providerMessage), response.status, errorCode ?? null);
+        const webApp = Boolean(matchRoute(method, path.split('?')[0])?.source);
+        throw new ShopmonkeyRequestError(authFailureMessage(response.status, errorCode, providerMessage, webApp), response.status, errorCode ?? null);
       }
       throw new ShopmonkeyRequestError(
         errorCode
