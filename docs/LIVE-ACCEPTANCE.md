@@ -3,6 +3,30 @@
 Account: Northwest Motors (Shopmonkey, plan Clever). Run from CJ's signed-in Chrome on the MacBook on 2026-12-14,
 finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v3.0.1.
 
+## Run 3: the deployed server after the fixes (v3.2.0), 6:12 PM CT
+
+Same runner and route plan as run 2, through the deployed Railway server with Google sign-in as cj@nw-motors.com.
+The runner ran from the cloud workspace instead of a browser tab (something on the Mac kept closing Chrome windows);
+Chrome was used only for the Google sign-in and the consent page. Calls were spaced 1.2 s apart.
+
+| Step | Result |
+|---|---|
+| Sign-in | Google → consent page (Allow) → code → token; server answered 3.2.0 |
+| `tools/list` | 159 tools, including the 3 help center tools |
+| Read tools with no arguments | 28 of 28 pass, including the three searches and `list_roles` fixed in 3.2.0 and `list_help_center` (first attempt, unpaced) |
+| All 146 read routes | 106 pass. 21 reached: 13 features off in this account (shared inventory, inventory transfers, TPI scans), 1 provider timeout (`GET /workflow/core_charge`, as in run 1), and 7 runner inputs (vehicle group, plate, PartsTech list) that passed in run 1 with the right inputs. 16 no record to read, 2 not found (a built-in role, a probe webhook id), 1 refused by the MCP's own check (no plate on the sampled vehicle). No timeouts |
+| Undocumented field | Refused before sending |
+| Writes on test records | **48 of 48 pass**: customer, email, vehicle, mileage, order, service, labor, part, fee, sublet, tire (add, change, read back, delete), pricing, label, column move, authorization, inspection and item, clock in and out, time entry delete, webhook create, change and delete, then order, vehicle and customer deleted |
+| Confirm gates | 17 of 17 refused without `confirm: true` |
+| Cleanup | Order, customer, vehicle, webhook and inspection each read back as `Resource not found` |
+
+The first attempt of this run (unpaced) hit Shopmonkey's rate limit with `Retry-After` of about 50 seconds; 3.2.0
+then failed fast with "the request was not run", and nothing was written (the test customer was never created). The
+limit is not published by Shopmonkey; bulk runs need pacing.
+
+Found by this run and fixed in 3.2.1: VIN validation (`GET /vehicle/vin/:vin`) answers `success` alone, as
+documented, and an unknown SKU answers with no match; the MCP reported both as failed reads.
+
 ## Run 2: through the deployed server with Google sign-in (v3.1.1), 5:46 PM CT
 
 The same checks, this time as MCP calls to the deployed Railway server, the way Claude and ChatGPT reach it. The

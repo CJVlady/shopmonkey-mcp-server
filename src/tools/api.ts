@@ -49,6 +49,14 @@ export interface ExecuteOptions extends RouteInput {
 }
 
 /** Sends one validated request for a catalog route and returns the provider's answer. */
+// Reads whose success can carry no data, by the published reference or as seen live: the answer itself is "yes" or
+// "no match", so an empty success is returned with its meaning instead of failing as an incomplete read.
+const EMPTY_READ_ANSWERS: Record<string, string> = {
+  'GET /vehicle/vin/:vin': 'success with no data: the VIN is valid (an invalid VIN is refused with an error)',
+  'POST /inventory_part/sku_exists': 'success with no data: no inventory part has this SKU',
+  'POST /inventory_tire/sku_exists': 'success with no data: no inventory tire has this SKU',
+};
+
 export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Promise<ToolResponse> {
   const built = buildRequest(route, input);
   if (!built.ok) return fail(`request does not match the documented ${route.method} /v3${route.path}:\n- ${built.errors.join('\n- ')}`);
@@ -59,7 +67,7 @@ export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Pro
   const read = routeAccess(route) === 'read';
   const { data, meta } = await shopmonkeyRequestWithMeta<unknown>(
     route.method, built.path, built.body, Object.keys(built.query).length ? built.query : undefined,
-    { allowEmptyData: !read },
+    { allowEmptyData: !read, emptyReadIsAnswer: route.id in EMPTY_READ_ANSWERS },
   );
   const request = { method: route.method, path: `/v3${built.path}`, query: built.query };
   if (!read) {
@@ -80,7 +88,8 @@ export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Pro
   }
   const foreign = foreignScope(data);
   if (foreign) return fail(`Shopmonkey returned a record from ${foreign}, outside the configured SHOPMONKEY_COMPANY_ID / SHOPMONKEY_LOCATION_ID scope; it is not shown.`);
-  return ok({ route: summary(route), request, data: data ?? null, ...(meta ? { meta } : {}) });
+  const meaning = (data === null || data === undefined) && EMPTY_READ_ANSWERS[route.id];
+  return ok({ route: summary(route), request, data: data ?? null, ...(meta ? { meta } : {}), ...(meaning ? { meaning } : {}) });
 }
 
 const routeRefProperties = {

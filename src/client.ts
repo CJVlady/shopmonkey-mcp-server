@@ -205,6 +205,8 @@ export type RequestBody = Record<string, unknown> | unknown[];
 export interface RequestOptions {
   /** Return `data: null` instead of failing when a successful write answers without a payload. */
   allowEmptyData?: boolean;
+  /** A read whose documented answer can be `success` alone (VIN validation, no SKU match): return `data: null`. */
+  emptyReadIsAnswer?: boolean;
 }
 
 /** A non-JSON answer (for example a PDF), returned instead of failing the JSON parse. */
@@ -415,6 +417,7 @@ async function shopmonkeyRequestInner<T>(
     if (data.data === undefined || data.data === null) {
       // A delete often answers { success: true } alone; that is a completed delete, not a failure.
       if ((options.allowEmptyData || method === 'DELETE') && !read) return { data: null as T, meta: data.meta };
+      if (options.emptyReadIsAnswer) return { data: null as T, meta: data.meta };
       throw new Error('Shopmonkey API returned success but no data');
     }
 
