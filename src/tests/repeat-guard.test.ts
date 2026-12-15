@@ -10,7 +10,10 @@ import { createServer } from '../server.js';
 import { resetJournal, readJournal, runAsCaller } from '../journal.js';
 import { resetCallStatus } from '../status.js';
 import { agentLetter, markNote } from '../agent-mark.js';
-import { claimCall, guarded, resetRepeatGuard, REPEAT_WINDOW_MS } from '../repeat-guard.js';
+import { CREATE_TOOLS, callIdentity, claimCall, guarded, resetRepeatGuard, REPEAT_WINDOW_MS } from '../repeat-guard.js';
+import { NAMED_ROUTES } from '../tools/route-tools.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const originalFetch = globalThis.fetch;
 const SET = ['SHOPMONKEY_API_KEY', 'MCP_ENABLE_WRITES', 'SHOPMONKEY_COMPANY_ID', 'SHOPMONKEY_LOCATION_ID', 'SHOPMONKEY_TOOL_PROFILE'];
@@ -81,7 +84,10 @@ test('the agent letter: C for Claude, G for ChatGPT, none for other clients; "�
   assert.equal(markNote('🤖 AI | moved to Parts Ordered | src: PO 9383', 'C'), '🤖 AI-C | moved to Parts Ordered | src: PO 9383');
   assert.equal(markNote('🤖 AI moved it', 'G'), '🤖 AI-G | moved it');
   assert.equal(markNote('starter backordered', 'C'), '🤖 AI-C | starter backordered');
-  assert.equal(markNote('🤖 AI-G | already marked', 'C'), '🤖 AI-G | already marked', 'an existing letter is kept');
+  assert.equal(markNote('🤖 AI-G | claims to be GPT', 'C'), '🤖 AI-C | claims to be GPT', 'a note cannot claim another agent');
+  assert.equal(markNote('🤖\uFE0F AI | variation selector', 'C'), '🤖 AI-C | variation selector');
+  assert.equal(markNote('🤖 AIrbag light on', 'C'), '🤖 AI-C | 🤖 AIrbag light on', 'a word that starts with AI is text');
+  assert.equal(markNote('🤖 AI-Generated estimate', 'G'), '🤖 AI-G | 🤖 AI-Generated estimate');
   assert.equal(markNote('plain', null), 'plain');
 });
 
@@ -161,6 +167,26 @@ test('a create whose answer never came blocks an identical one: it may have been
     assert.match(text(retry), /may have been written \(its answer never came\)/);
     assert.equal(sent.length, 1);
   } finally { await c.close(); }
+});
+
+test('one request is one identity whatever tool sends it; confirm, repeat and dryRun do not count', () => {
+  const routeId = NAMED_ROUTES.find(([n]) => n === 'add_part_to_service')![1];
+  const body = { name: 'Brake pads', quantity: 1, wholesaleCostCents: 3800 };
+  const named = callIdentity('add_part_to_service', { orderId: 'o1', serviceId: 's1', body });
+  assert.equal(callIdentity('execute_api_write', { routeId, pathParams: { orderId: 'o1', serviceId: 's1' }, body: { quantity: 1, wholesaleCostCents: 3800, name: 'Brake pads' } }), named);
+  assert.equal(callIdentity('execute_api_write', { method: 'POST', path: `/v3${routeId.split(' ')[1]}`, pathParams: { orderId: 'o1', serviceId: 's1' }, body }), named);
+  assert.equal(callIdentity('add_part_to_service', { orderId: 'o1', serviceId: 's1', body, confirm: true, repeat: true, dryRun: false }), named);
+  assert.notEqual(callIdentity('add_part_to_service', { orderId: 'o1', serviceId: 's2', body }), named);
+  assert.match(named, /^[0-9a-f]{64}$/, 'a keyed hash, never the values');
+});
+
+test('every guarded tool exists; clock in and out may repeat; the route decides the method', () => {
+  const root = join(import.meta.dirname, '..', '..');
+  const names = new Set(readFileSync(join(root, 'src/tests/tool-names.txt'), 'utf8').split(/\s+/).filter(Boolean));
+  for (const t of CREATE_TOOLS) assert.ok(names.has(t), `${t} is a tool`);
+  assert.equal(guarded('execute_api_write', { routeId: 'POST /timesheet/clock_in', body: {} }), false);
+  assert.equal(guarded('execute_api_write', { routeId: 'POST /order', method: 'PUT', body: {} }), true, 'routeId wins, as when the call is sent');
+  assert.equal(guarded('execute_api_write', { routeId: ' POST /order', body: {} }), true);
 });
 
 test('only creates are guarded: updates, reads, dry runs and catalog searches pass', () => {

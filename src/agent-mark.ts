@@ -13,15 +13,17 @@ export function agentLetter(client: string | null | undefined = currentCaller()?
   return null;
 }
 
-const MARK = /^🤖\s*AI(?:-[A-Z])?\s*(?:\|\s*)?/u;
+// The shop's marker at the start of a note: the robot (with or without its emoji variation selector), "AI", an
+// optional letter, then a space, a bar or the end. "🤖 AIrbag" or "🤖 AI-Generated" is text, not the marker.
+const MARK = /^🤖\uFE0F?\s*AI(?:-[A-Z])?(?=\s|\||$)\s*(?:\|\s*)?/u;
 
 /**
- * The note text with the agent's letter: an existing "🤖 AI | ..." becomes "🤖 AI-C | ...", any other text gets
- * "🤖 AI-C | " in front. A text that already carries a letter, or a call from an unknown client, is left as it is.
+ * The note text with the writing agent's letter: "🤖 AI | ..." becomes "🤖 AI-C | ...", any other text gets
+ * "🤖 AI-C | " in front, and a letter already there is replaced by the real one (a note cannot claim another agent).
+ * A call from an unknown client is left as it is. The letter comes from the OAuth client's own name: it says which
+ * agent wrote the note, it does not authenticate it.
  */
 export function markNote(text: string, letter: AgentLetter | null = agentLetter()): string {
   if (!letter) return text;
-  if (/^🤖\s*AI-[A-Z]\b/u.test(text)) return text;
-  const rest = text.replace(MARK, '');
-  return `🤖 AI-${letter} | ${rest}`;
+  return `🤖 AI-${letter} | ${text.replace(MARK, '')}`;
 }

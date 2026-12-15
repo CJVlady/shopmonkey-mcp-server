@@ -444,9 +444,10 @@ journal records which way each gated action was allowed.
 
 ## Double-write protection and the agent letter (4.9.0)
 
-- A create (create_*, add_*, record_refund, send_message, record_vehicle_mileage, execute_api_write POST) identical to
-  one that wrote or may have written in the last 10 minutes, or to one still running, is refused before anything is
-  sent; `repeat: true` lets a deliberate second copy through. The refusal names the time (CT) and the client.
+- A create (create_*, the add_* line and note tools, record_refund, send_message, record_vehicle_mileage,
+  execute_api_write POST except clock in and out) that sends the same request as one that wrote or may have written in
+  the last 10 minutes, or as one still running, is refused before anything is sent, whichever tool sent the first;
+  `repeat: true` lets a deliberate second copy through. The refusal names the time (CT) and the client.
 - Notes written by an agent say which one: `🤖 AI-C |` for Claude, `🤖 AI-G |` for ChatGPT, on internal notes and
   part-return notes.
 

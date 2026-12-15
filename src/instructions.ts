@@ -10,7 +10,7 @@ Writes are listed only when enabled. The owner must approve deletions, payments 
 
 Queries: orderby (GET) and orderBy (search bodies) are JSON objects such as {"createdDate":"desc"}; text such as "createdDate desc" is refused. where is a JSON object; an order number is a string ({"number":"1234"}). One call pulls the board: get_api_data GET /order with query {"where":{"archived":false},"limit":100,"include":{"services":{"include":{"labors":true,"parts":true,"fees":true,"subcontracts":true,"tires":true}},"vehicle":true,"customer":true}}; page with skip while meta.hasMore. columns trims the fields of web-app routes; documented routes take only the query keys get_api_route lists. Money is integer cents. lookup_vehicle_by_vin and lookup_vehicle_by_plate only validate; they do not search the shop's vehicles.
 
-Web-app routes: get_api_route shows live. One marked refused-to-key answers 403: mostly features the shop's plan lacks (the owner's login is refused too); no key opens it. Never-routes (API keys, sign-in, billing, payouts, credentials, staff tools, the customer portal) are refused and nothing is sent; shopmonkey://never lists them.
+Web-app routes: get_api_route shows live. One marked refused-to-key answers 403; most are features the shop's plan lacks (the owner's own login gets 403 too). Never-routes (API keys, sign-in, billing, payouts, credentials, staff tools, the customer portal) are refused and nothing is sent; shopmonkey://never lists them.
 
 Rate limit: after a 429 every call holds until Shopmonkey's pause ends. An error saying "the request was not run" means nothing happened at Shopmonkey: retry later. server_status reports health, the last failure, keyRefused and any hold, without calling Shopmonkey.
 

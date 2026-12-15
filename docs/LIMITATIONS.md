@@ -159,7 +159,8 @@ diagrams and labor data, multi-shop HQ, review requests, oil-sticker presets, sa
 shop's Shopmonkey plan does not include. Only `GET /report/dynamic/all` answered the app session (200) and not the key.
 Shopmonkey keys carry the permissions of the user who creates them, only admins can create them, and all six keys on
 the account were created by the owner's admin user: a new key opens nothing more. Opening these needs a higher
-Shopmonkey plan or add-on, not a key.
+Shopmonkey plan or add-on, not a key. The other 50 refused-to-key routes (writes and routes that need an id) were not
+tried with the app session.
 
 ### Hints, prompts and instructions are advice
 

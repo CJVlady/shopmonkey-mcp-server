@@ -22,25 +22,31 @@ because the previous route returned 404 and no working call could break.
 
 ### Added
 - **Double-write protection** (`src/repeat-guard.ts`). Shopmonkey takes no idempotency key, so a create sent twice
-  makes two payments, orders, parts or notes. A call of a create tool (create_*, add_*, record_refund, send_message,
-  record_vehicle_mileage, and execute_api_write with POST) identical to one that wrote, may have written (no answer)
-  or partly wrote in the last 10 minutes is refused, and so is one identical to a call still running; nothing is sent
-  and the refusal is journaled. Identity = tool + arguments in canonical order (confirm and repeat left out), kept in a
-  new journal column `args_hash`. A new optional argument `repeat: true` on those tools lets a deliberate second copy
-  through. Updates, reads, dry runs and receive_purchase_order (which has its own checks) are not affected. The check
-  runs before the owner approval, so the owner is never asked to approve a repeat.
+  makes two payments, orders, parts or notes. A call of a create tool (create_*, the add_* line and note tools,
+  record_refund, send_message, record_vehicle_mileage, and execute_api_write with a POST route other than clock in and
+  out) that sends the same request as one that wrote, may have written (no answer) or partly wrote in the last 10
+  minutes is refused, and so is one identical to a call still running; nothing is sent and the refusal is journaled.
+  The request is the identity, whatever tool sends it: `add_part_to_service` and `execute_api_write` to the same route,
+  path parameters, query and body are one call; confirm, repeat and dryRun do not count. The identity is a keyed hash
+  (from `OAUTH_SIGNING_SECRET`) kept in a new journal column `args_hash`, so it cannot be turned back into values. A new
+  optional argument `repeat: true` lets a deliberate second copy through. Updates, reads, dry runs and
+  receive_purchase_order (which has its own checks) are not affected. The check runs before the owner approval, so the
+  owner is never asked to approve an accidental repeat (one sent with `repeat: true` is shown as usual). When the
+  journal cannot be read the check lets the call through.
 - **The writing agent's letter on notes** (`src/agent-mark.ts`). The AI works under the owner's Shopmonkey user, so the
   app shows the owner for its changes. Internal notes (add_internal_note, execute_api_write POST /message/internal) and
-  part-return notes now start with `🤖 AI-C |` when written by a Claude client and `🤖 AI-G |` by ChatGPT (from the
-  OAuth client name); an existing `🤖 AI |` keeps its place, so notes still start with `🤖 AI`. Other clients' text is
-  unchanged.
+  part-return notes now start with `🤖 AI-C |` when written by a Claude client and `🤖 AI-G |` by ChatGPT; an existing
+  `🤖 AI |` keeps its place, so notes still start with `🤖 AI`, and a letter written by the model is replaced by the
+  real one. The letter comes from the OAuth client's own registered name: it says which agent wrote, it does not prove
+  it. Other clients' text is unchanged.
 
 ### Changed
 - The instructions no longer send a model to the Shopmonkey app for `refused-to-key` routes: checked 2026-12-15 with
   the owner's own admin session, 33 of 34 such reads answer the same 403 API-472811 (features the shop's plan does not
   have: marketing campaigns, coupons, phone calls, chatbot, MOTOR data, multi-shop HQ, review requests, oil stickers),
   and every API key on the account was created by the owner's admin user, so no other key opens them. Only
-  `GET /report/dynamic/all` answers the signed-in app and not the key.
+  `GET /report/dynamic/all` answers the signed-in app and not the key. The other 50 refused routes were not tried. To
+  stay under the 2500-character cap, the instructions no longer list the prompts (clients list them anyway).
 
 ## [4.8.0] — 2026-12-15
 

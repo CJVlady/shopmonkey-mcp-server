@@ -31,7 +31,7 @@ import * as journalTools from './tools/journal.js';
 import { journalToolCall, noteApproval } from './journal.js';
 import { approvalCodec, approvalForm, approvalRequired, checkApproval, formsAvailable, isApprovalRefusal, type ApprovalState } from './approval.js';
 import { OUTPUT_SCHEMAS, structuredAnswer } from './output-schemas.js';
-import { CREATE_TOOLS, REPEAT_ARGUMENT, claimCall } from './repeat-guard.js';
+import { CREATE_TOOLS, REPEAT_ARGUMENT, callIdentity, claimCall } from './repeat-guard.js';
 import { markNote } from './agent-mark.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -230,16 +230,15 @@ export function createServer(): Server {
     };
     // Owner approval (src/approval.ts). With a form-capable client the model's confirm flag does not count: a gated
     // action is shown to the owner, and runs once, only on approve. Without one, confirm: true still unlocks it.
+    // Double-write check (src/repeat-guard.ts): a create identical to one written in the last 10 minutes, or to one
+    // still running, is refused before anything is sent (and the refusal is journaled). The running mark is released
+    // only after the journal row is written, so an identical call never slips in between.
+    let release = (): void => {};
     const run = async (): Promise<CallToolResult | InputRequiredResult> => {
-      // Double-write check (src/repeat-guard.ts): a create identical to one written in the last 10 minutes, or to one
-      // still running, is refused before anything is sent.
       const claim = claimCall(name, input);
       if ('refusal' in claim) return { content: [{ type: 'text', text: `Error: ${claim.refusal}` }], isError: true };
-      try {
-        return await approvedRun();
-      } finally {
-        claim.release();
-      }
+      release = claim.release;
+      return approvedRun();
     };
     const approvedRun = async (): Promise<CallToolResult | InputRequiredResult> => {
       if (forms && state) {
@@ -269,7 +268,13 @@ export function createServer(): Server {
 
     try {
       // Every call of a tool that can write is journaled, refusals and dry runs included (src/journal.ts).
-      if (!isRead(name)) return await journalToolCall(name, input, run);
+      if (!isRead(name)) {
+        try {
+          return await journalToolCall(name, input, run, callIdentity(name, input));
+        } finally {
+          release();
+        }
+      }
       const result = await run();
       return 'content' in result ? withStructure(name, result as CallToolResult) : result;
     } catch (error) {
