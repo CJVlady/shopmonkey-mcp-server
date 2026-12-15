@@ -18,6 +18,27 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.0.2] — 2026-12-15
+
+### Changed
+- The web-app census follows the new Shopmonkey web app build 8fd85031 (was 5fea45ca; 660 chunks read as text, never
+  run). The app now calls 1172 routes, 828 of them unpublished: 10 added, 3 removed, no method changed. Added:
+  `POST /hq_statement/search` and `GET /reputation/:locationId/review` (reads), `GET /internal/github/pull_request`
+  (a read), `POST /integration/turn14/purchase_order` (a write behind `confirm: true`, named as a real order with a
+  parts vendor), and six Shopmonkey staff tools that are refused before anything is sent: a user's MFA settings,
+  factor reset, sign-in lock and unlock (`/internal/mfa/:id/*`, five routes) and `POST /internal/vcdb/load` (loads
+  the shared vehicle database). Removed: `GET /entity_change` (the app now searches with `POST /entity_change/search`),
+  `GET /eds/server` and `GET /coupon/:id/code/export`. Totals: 679 usable census routes (349 reads, 330 writes) and
+  146 refused (was 678: 351 and 327, and 140). Live results from run 8 stay on the routes the new build still calls.
+  `src/catalog/webapp-paths.baseline.txt` is at build 8fd85031 (351 paths).
+- `POST /report/sales` and `POST /report/technicians/summary` are writes behind `confirm: true`, like the other report
+  routes the app also exports to a file. Both answered 403 to the API key in run 8, so no working read is lost.
+
+### Fixed
+- The census gave the same report route a different purpose from run to run: when the app's action name and its
+  table-export label were the same length, Python's string hash seed picked the winner, and with it whether the route
+  was a read or a write. Ties now go by name, so `routes.json` is the same on every run.
+
 ## [4.0.1] — 2026-12-15
 
 ### Added

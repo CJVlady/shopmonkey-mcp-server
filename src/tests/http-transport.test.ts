@@ -242,7 +242,7 @@ describe('HTTP Transport — protocol 2026-07-28 and 2025 clients on one endpoin
       const result = await client.callTool({ name: 'server_status', arguments: {} });
       const content = result.content as Array<{ type: string; text: string }>;
       const status = JSON.parse(content[0].text) as { version: string; writesEnabled: boolean; catalog: { tools: { listed: number } } };
-      assert.equal(status.version, '4.0.1');
+      assert.equal(status.version, '4.0.2');
       assert.equal(status.writesEnabled, true);
       assert.equal(status.catalog.tools.listed, tools.length);
     } finally {

@@ -105,14 +105,14 @@ for h in raw['literals']:
 
 # ---------------------------------------------------------------- areas, purposes, safety
 AREA_RULES = [
-    ('auth', r'^/auth/|^/user/password$|^/integration/(discourse|zendesk)/(sso|auth|identity)'),
+    ('auth', r'^/auth/|^/user/password$|^/integration/(discourse|zendesk)/(sso|auth|identity)|^/internal/mfa/'),
     ('billing', r'^/billing_plan|^/company_subscription|/subscription(_add_on)?(/|$)|^/integration/billing|^/location/:\w+/entitlement|^/crm/demo_request|demo_request$|^/location_group/pricing|^/integration/phone/order|^/integration/payment/terminal/(order|cost_estimate|list_shipping_methods|order_preview)'),
     ('AI assistant', r'^/ai_assistant_config|^/chatbot|^/concierge_usage_setting|^/integration/duda/ai_website'),
-    ('HQ/multi-shop', r'/hq(/|$)|^/company/:\w+/(descendants|hierarchy)|^/location_group|^/canned_service/template/:\w+/location_group|^/company$'),
+    ('HQ/multi-shop', r'/hq(/|$)|^/hq_|^/company/:\w+/(descendants|hierarchy)|^/location_group|^/canned_service/template/:\w+/location_group|^/company$'),
     ('accounting', r'quickbooks_online|^/integration/(layer|backoffice)|integration_config/qbo|^/statement|^/payment_term'),
     ('payments', r'^/integration/(payment|affirm|sunbit|shared_payment|payout|finix)|^/payment_type_config|^/location/:\w+/(payment_config|payment_method)|^/cash_drawer|^/customer_credit|^/order_shared/:\w+/payment|^/onboard'),
     ('reports', r'^/report|^/dashboard|^/internal/report|^/phone_call/dashboard|^/campaign/(stats|aggregated-stats|attributable)'),
-    ('purchasing', r'^/purchase_order|^/part_return|^/integration/(partstech|nexpart|repairlink)|^/vendor|^/location/:\w+/integration_config/partstech'),
+    ('purchasing', r'^/purchase_order|^/part_return|^/integration/(partstech|nexpart|repairlink|turn14)|^/vendor|^/location/:\w+/integration_config/partstech'),
     ('inventory', r'^/inventory_|^/tire_model|^/legacy_inventory|^/express/(inventory_part|package)|^/workflow/(part|tire)'),
     ('marketing', r'campaign|^/coupon|^/order/:\w+/coupon|^/order_shared/:\w+/coupon|^/sms_opt_in|^/marketing_sms|^/location_review_request|^/location_google_review|/reputation|review_config|^/referral_source|^/segmentation|^/integration/(duda|reserve_with_google)|/marketing|marketing_sms|^/shared_canned_service|google_business_location'),
     ('messaging/CRM', r'^/message|^/inbox|^/email|^/phone_call|^/scheduled_message|^/integration/phone|^/location_phone_number|^/customer|^/shared/customer|^/user/notification|^/user/:\w+/notification'),
@@ -134,6 +134,7 @@ NEVER = [
     (r'^/auth/api_key', None, 'API keys: never automate'),
     (r'credential', None, 'third-party credentials (read or write): never automate'),
     (r'^/auth/', None, 'auth/session/token/SSO/MFA/password: never automate'),
+    (r'^/internal/mfa/', None, "a user's MFA factors and sign-in lockout (Shopmonkey staff tool): never automate"),
     (r'^/user/password$|^/integration/(discourse|zendesk)/(sso|auth|identity)', None, 'auth/SSO token: never automate'),
     (r'^/integration/billing/payment/customer/payment_method_setup_intent', None, 'saves a card for the Shopmonkey subscription: never automate'),
     (r'^/billing_plan|^/company_subscription|subscription_add_on(?!/:\w+/demo_request)|^/integration/billing/(?!.*preview)|^/location/:\w+/entitlement|^/concierge_usage_setting/(agreement|monthly_limit)|^/integration/phone/order|^/location/:\w+/subscription', 'write', 'billing/plan change or purchase: never automate'),
@@ -146,7 +147,7 @@ NEVER = [
     (r'^/role|^/user/:\w+/role$|^/user$|^/user/:\w+$|^/user/:\w+/move$', 'write', 'user access and roles: never automate'),
     (r'^/webhook', 'write', 'webhooks send shop data to outside URLs: never automate'),
     (r'^/integration/\w+/(connect|disconnect)$|^/integration/(repairlink$|partstech/credentials|alldata$|google/calendar/link|google/profile/link)', 'write', 'connects or disconnects a third-party account: never automate'),
-    (r'^/data_import_job|^/internal/hitch', 'write', 'bulk data import/export: never automate'),
+    (r'^/data_import_job|^/internal/hitch|^/internal/vcdb/', 'write', 'bulk data import/export: never automate'),
     (r'^/order_shared/:\w+/(authorization|signed_invoice|signed_inspection|marketing_sms_opt_in|payment|inspection_item)|^/shared_appointment/:\w+/(cancel|confirm|request|inquiry)$|^/integration/(affirm|sunbit)/shared_payment|^/integration/payment/shared_payment|^/shared/customer/', 'write', 'customer-side approval, signature, consent or payment (customer portal): never automate'),
 ]
 GET_SIDE_EFFECT = re.compile(r'/(activate|deactivate|disconnect|connect|authorize|callback|logout|refresh|user_connect|token\w*)(/|$)|authorization/url')
@@ -170,7 +171,7 @@ def never_reason(method, path):
 
 CONFIRM = [
     (r'^/integration/(payment|sunbit|affirm|shared_payment)|^/customer_credit|^/cash_drawer/:\w+/(transaction|session)|^/order_shared/:\w+/payment', 'write', 'moves money (charge, refund, credit, cash drawer)'),
-    (r'^/integration/(partstech|nexpart|repairlink)/(order|place_order|purchase_order)$', 'POST', 'places a real order with a parts vendor'),
+    (r'^/integration/(partstech|nexpart|repairlink|turn14)/(order|place_order|purchase_order)$', 'POST', 'places a real order with a parts vendor'),
     (r'^/message|^/order_shared/:\w+/message|^/scheduled_message|/email$|^/statement/:\w+/message|^/location_review_request|^/sms_opt_in_outreach_blast$|campaign/test$|^/report/scheduled_job/test', 'POST|PUT', 'sends or schedules a message to customers or staff'),
     (r'campaign', 'POST|PUT|PATCH', 'changes customer marketing'),
     (r'^/integration/quickbooks_online/.*(sync|import|link)|^/integration/backoffice/.*sync|/canned_service_ref/refresh', 'POST', 'writes to the accounting system'),
@@ -218,7 +219,8 @@ def purpose_of(method, path, names):
         if mm and mm.group(1) in CREATE_PURPOSE:
             return CREATE_PURPOSE[mm.group(1)].format(e=entity_words(path))
     res = entity_words(path)
-    for n in sorted(names, key=len):
+    # shortest name first, ties by name: a set's order changes from run to run (string hash seed)
+    for n in sorted(names, key=lambda n: (len(n), n)):
         if n.startswith('export: '):
             return 'export ' + n[8:] + ' (file download)'
         if '/' in n:
@@ -428,7 +430,7 @@ def id_sources(path):
         if not src:
             lits = [x for x in segs_[:i] if not x.startswith(':')]
             cands = [lit_prefix] + ['/'.join(lits[-j:]) for j in (3, 2, 1) if len(lits) >= j]
-            for k in sorted(set(cands), key=len, reverse=True):
+            for k in sorted(set(cands), key=lambda k: (-len(k), k)):
                 if k in RES_ALIAS:
                     src = RES_ALIAS[k]
                     break

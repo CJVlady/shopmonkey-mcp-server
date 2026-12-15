@@ -1,7 +1,7 @@
 import type { RouteSpec } from './types.js';
 
 // Routes the Shopmonkey web app itself calls on the same /v3 API, which shopmonkey.dev does not publish.
-// Read from the app's code (build 5fea45ca, 2026-12-15) and checked live before use (docs/LIVE-ACCEPTANCE.md).
+// Read from the app's code (build 5fea45ca, 2026-12-15; unchanged in build 8fd85031) and checked live before use (docs/LIVE-ACCEPTANCE.md).
 // They go through the same validator as documented routes; only the fields listed here are accepted.
 const S = (name: string, description?: string, values?: string[]) => ({ name, type: 'string', required: false, ...(values ? { enum: values } : {}), ...(description ? { description } : {}) });
 const N = (name: string, description?: string) => ({ name, type: 'number', required: false, ...(description ? { description } : {}) });

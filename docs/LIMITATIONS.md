@@ -120,11 +120,11 @@ table and fails on any other undocumented route; a path assembled some other way
 
 ### The web app's own routes (census)
 
-The 678 app-only routes in `src/catalog/webapp-census.generated.ts` come from reading the web app's code, not from a
+The 679 app-only routes in `src/catalog/webapp-census.generated.ts` come from reading the web app's code, not from a
 published contract, so the server cannot check their query keys or body fields: it passes them through as given and
 gates every write behind `confirm: true`. A route answering `Route ... not found` with the API key means Shopmonkey
 serves it only to a signed-in web session; the live probe records which ones (`live` in `get_api_route`). The census
-infers the method for 358 routes from the app's entity factories (`certainty: medium`); the order and canned-service
+infers the method for 357 routes from the app's entity factories (`certainty: medium`); the order and canned-service
 line routes were expanded to the five line types from the published routes. A new app build can add, rename or
 drop routes: `webapp-drift.yml` opens an issue when the paths change, and `scripts/webapp-census` regenerates the list.
 
