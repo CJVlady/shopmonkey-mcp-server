@@ -101,8 +101,8 @@ Complete the OAuth flow in each approved client. With writes enabled and both sc
   check that `commit` is the merged commit and `tools.listed` is the expected count.
 - With `SENTRY_DSN` set, Sentry receives crashes, unexpected tool faults, MCP request errors and Shopmonkey trouble
   (no answer, 5xx, 429 cool-down, key refused), at most one event per kind per 10 minutes, with no arguments, results,
-  bodies, headers or IP addresses. Sentry emails new issues to the organization's members. A Sentry uptime monitor on
-  `/ready` alerts when the server stops answering between GitHub's 30-minute probes.
+  bodies, headers or IP addresses. Sentry emails new issues to the organization's members (free plan; no paid Sentry
+  uptime monitor, CJ 2026-12-14). Downtime is caught by the 30-minute GitHub probe below.
 - `.github/workflows/uptime.yml` probes `/ready` and `/health` every 30 minutes (three tries, 20 seconds apart). On a
   failure it opens one issue labeled `uptime`, or updates the open one, with the time (CT) and the status codes; when
   both answer 200 again it comments and closes it. It uses only the workflow's own token with `issues: write`. The URL
