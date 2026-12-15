@@ -226,7 +226,8 @@ test('the catalog summary counts routes and tools, without calling Shopmonkey', 
   assert.equal(summary.webApp.curated, 7);
   assert.deepEqual(summary.webApp.census, { build: '8fd85031', routes: WEBAPP_CENSUS.length, reads: censusReads, writes: WEBAPP_CENSUS.length - censusReads });
   assert.deepEqual(summary.never, { routes: Object.keys(WEBAPP_NEVER).length + 1, documented: 1, webApp: Object.keys(WEBAPP_NEVER).length });
-  assert.deepEqual(summary.tools, { registered: 167, listed: 167 });
+  assert.deepEqual({ ...summary.tools, hash: undefined }, { registered: 167, listed: 167, hash: undefined });
+  assert.match(summary.tools.hash, /^[0-9a-f]{12}$/);
   process.env.MCP_ENABLE_WRITES = 'false';
   const readOnly = JSON.parse(textOf(await client.readResource({ uri: 'shopmonkey://catalog/summary' })));
   assert.equal(readOnly.tools.listed, (await client.listTools()).tools.length);

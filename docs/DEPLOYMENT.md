@@ -47,6 +47,8 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `SHOPMONKEY_COMPANY_ID` | Required for production; with the location ID, scopes every catalog read |
 | `SHOPMONKEY_LOCATION_ID` | Required for production; default location for legacy tools and scope check for catalog tools |
 | `MCP_AUTH_TOKEN` | Optional independent CLI/diagnostic credential |
+| `SENTRY_DSN` | Optional; turns on error reporting to Sentry (project `shopmonkey-mcp` in the `dexdmscom` organization). A DSN is not a secret but stays in Railway Variables |
+| `SENTRY_ENVIRONMENT` | Optional; defaults to `production` |
 
 Do not print secret values while verifying configuration.
 
@@ -92,8 +94,15 @@ Complete the OAuth flow in each approved client. With writes enabled and both sc
 ## Monitoring and restarts
 
 - `railway.json` restarts the service when it crashes (`ON_FAILURE`, up to 10 times; `ALWAYS` is not available on
-  Railway's free and trial plans) and gates each deploy on `/ready`. Railway checks `/ready` only while a deploy
-  goes live, not afterwards.
+  Railway's free and trial plans) and gates each deploy on `/ready`, which needs a usable OAuth store and a non-empty
+  tool list. Railway checks `/ready` only while a deploy goes live, not afterwards; a deploy that fails it never takes
+  traffic and the previous deployment keeps serving.
+- `/health` answers `version`, `commit` and `tools` (`listed`, `hash`) without calling Shopmonkey: after a deploy,
+  check that `commit` is the merged commit and `tools.listed` is the expected count.
+- With `SENTRY_DSN` set, Sentry receives crashes, unexpected tool faults, MCP request errors and Shopmonkey trouble
+  (no answer, 5xx, 429 cool-down, key refused), at most one event per kind per 10 minutes, with no arguments, results,
+  bodies, headers or IP addresses. Sentry emails new issues to the organization's members (free plan; no paid Sentry
+  uptime monitor, CJ 2026-12-14). Downtime is caught by the 30-minute GitHub probe below.
 - `.github/workflows/uptime.yml` probes `/ready` and `/health` every 30 minutes (three tries, 20 seconds apart). On a
   failure it opens one issue labeled `uptime`, or updates the open one, with the time (CT) and the status codes; when
   both answer 200 again it comments and closes it. It uses only the workflow's own token with `issues: write`. The URL

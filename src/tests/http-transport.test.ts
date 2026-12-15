@@ -108,8 +108,11 @@ describe('HTTP Transport — smoke test', () => {
   it('GET /health returns 200 with status ok', async () => {
     const response = await fetch(`http://localhost:${serverPort}/health`);
     assert.equal(response.status, 200);
-    const body = await response.json() as Record<string, unknown>;
+    const body = await response.json() as { status: string; version: string; tools: { listed: number; hash: string } };
     assert.equal(body.status, 'ok');
+    assert.match(body.version, /^\d+\.\d+\.\d+$/);
+    assert.ok(body.tools.listed > 0);
+    assert.match(body.tools.hash, /^[0-9a-f]{12}$/, 'a probe can tell which tool list answers');
   });
 
   it('GET /ready verifies OAuth state and returns hardened headers', async () => {
@@ -243,7 +246,7 @@ describe('HTTP Transport — protocol 2026-07-28 and 2025 clients on one endpoin
       const result = await client.callTool({ name: 'server_status', arguments: {} });
       const content = result.content as Array<{ type: string; text: string }>;
       const status = JSON.parse(content[0].text) as { version: string; writesEnabled: boolean; catalog: { tools: { listed: number } } };
-      assert.equal(status.version, '4.2.0');
+      assert.equal(status.version, '4.3.0');
       assert.equal(status.writesEnabled, true);
       assert.equal(status.catalog.tools.listed, tools.length);
     } finally {

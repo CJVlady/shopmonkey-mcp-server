@@ -16,6 +16,8 @@ import {
   oauthReady,
 } from './oauth.js';
 import { requestLog, securityHeaders } from './http-security.js';
+import { statusSnapshot } from './tools/status.js';
+import { initTelemetry, reportException, flushTelemetry } from './telemetry.js';
 
 // Optional static bearer token, kept for curl/CI and non-OAuth clients.
 // Unlike the previous behaviour, leaving it unset no longer opens the server:
@@ -35,6 +37,8 @@ function checkAuth(req: IncomingMessage, res: ServerResponse): boolean {
 
 async function main(): Promise<void> {
   const PORT = Number(process.env.PORT ?? 3000);
+  // Sentry, when SENTRY_DSN is set: crashes, unexpected tool faults and Shopmonkey outages reach the owner by email.
+  initTelemetry(statusSnapshot().version);
 
   // Refuse to start misconfigured rather than serve an unprotected endpoint.
   const configError = oauthConfigError();
@@ -55,7 +59,10 @@ async function main(): Promise<void> {
   // when its exchange ends; a server serves one exchange at a time, so none is shared between requests.
   // Errors and refused requests are logged server-side only: the detail can carry internal paths, upstream URLs and
   // Shopmonkey error text, none of which should reach an HTTP caller, who gets the SDK's generic JSON-RPC error.
-  const logError = (error: Error): void => { process.stderr.write(`MCP request error: ${error.message}\n`); };
+  const logError = (error: Error): void => {
+    process.stderr.write(`MCP request error: ${error.message}\n`);
+    reportException(error, { layer: 'mcp' });
+  };
   const mcpHandler = createMcpHandler(() => createServer(), { legacy: 'stateless', onerror: logError });
   // 4 MiB, stated here rather than left to the adapter's default.
   const serveMcp = toNodeHandler(mcpHandler, { onerror: logError, maxRequestBodySize: 4 * 1024 * 1024 });
@@ -75,14 +82,19 @@ async function main(): Promise<void> {
     for (const [name, value] of Object.entries(securityHeaders('json'))) res.setHeader(name, value);
 
     // D3: Health check — Railway / load balancer probes
+    // Never calls Shopmonkey. version, commit and the tool count and hash let a probe confirm which build answers.
     if (req.method === 'GET' && (req.url === '/health' || req.url === '/')) {
+      const snap = statusSnapshot();
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ status: 'ok' }));
+      res.end(JSON.stringify({ status: 'ok', version: snap.version, commit: snap.commit, tools: { listed: snap.catalog.tools.listed, hash: snap.catalog.tools.hash } }));
       return;
     }
 
+    // Railway's deploy gate (railway.json healthcheckPath): a build whose OAuth store or tool list is broken never
+    // takes traffic, and the deployment before it keeps serving.
     if (req.method === 'GET' && req.url === '/ready') {
-      const ready = oauthReady();
+      const tools = statusSnapshot().catalog.tools.listed;
+      const ready = oauthReady() && tools > 0;
       res.writeHead(ready ? 200 : 503, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ status: ready ? 'ready' : 'not_ready' }));
       return;
@@ -126,7 +138,7 @@ async function main(): Promise<void> {
     void mcpHandler.close().catch(() => {});
     httpServer.close(() => {
       closeOAuthState();
-      process.exit(0);
+      void flushTelemetry().finally(() => process.exit(0));
     });
     setTimeout(() => {
       process.stderr.write('Shutdown timeout — forcing exit\n');
@@ -138,7 +150,9 @@ async function main(): Promise<void> {
   process.on('SIGINT', shutdown);
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   process.stderr.write(`Fatal error: ${err instanceof Error ? err.message : String(err)}\n`);
+  reportException(err, { layer: 'startup' });
+  await flushTelemetry();
   process.exit(1);
 });

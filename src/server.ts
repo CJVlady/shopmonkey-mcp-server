@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { Server, type CallToolResult, type Tool as McpTool } from '@modelcontextprotocol/server';
@@ -7,6 +8,7 @@ import { LEGACY_CONFIRM, isRead, toolAnnotations, toolTitle } from './tool-meta.
 import { INSTRUCTIONS } from './instructions.js';
 import { getPrompt, listPrompts } from './prompts.js';
 import { RESOURCES, RESOURCE_TEMPLATES, readResource } from './resources.js';
+import { reportException } from './telemetry.js';
 
 import * as orders from './tools/orders.js';
 import * as customers from './tools/customers.js';
@@ -106,10 +108,17 @@ const toolAvailable = (name: string): boolean =>
   && (!routeToolNames.has(name) || !compactProfile())
   && (writesEnabled() || isRead(name));
 
-const toolCounts = (): status.ToolCounts => ({ registered: allDefinitions.length, listed: allDefinitions.filter(t => toolAvailable(t.name)).length });
+// The hash names the exact tool list a client should see: compare it (and the count) with what a client lists to spot a
+// client that still holds an older list. It changes when a tool is added, removed or renamed, not when a description does.
+const toolCounts = (): status.ToolCounts => {
+  const listed = allDefinitions.filter(t => toolAvailable(t.name)).map(t => t.name).sort();
+  return { registered: allDefinitions.length, listed: listed.length, hash: createHash('sha256').update(listed.join('\n')).digest('hex').slice(0, 12) };
+};
 
 status.setServerSettings(() => ({
   version: pkg.version,
+  // Railway sets the deployed commit; null when run elsewhere.
+  commit: process.env.RAILWAY_GIT_COMMIT_SHA ? process.env.RAILWAY_GIT_COMMIT_SHA.slice(0, 7) : null,
   writesEnabled: writesEnabled(),
   scopeConfigured: scopeConfigured(),
   toolProfile: compactProfile() ? 'compact' : 'full',
@@ -173,6 +182,8 @@ export function createServer(): Server {
     try {
       return await handler(input) as CallToolResult;
     } catch (error) {
+      // Handlers answer Shopmonkey errors as tool results; a throw here is a fault in this server.
+      reportException(error, { tool: name });
       const message = error instanceof Error ? error.message : String(error);
       return {
         content: [{ type: 'text', text: `Error: ${message}` }],
