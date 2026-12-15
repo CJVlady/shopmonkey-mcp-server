@@ -4,6 +4,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createServer } from '../server.js';
+import { resetJournal } from '../journal.js';
 import { findRoute, needsConfirmation } from '../catalog/index.js';
 import { planReceive } from '../tools/purchasing.js';
 
@@ -41,6 +42,7 @@ after(async () => {
 });
 
 beforeEach(() => {
+  resetJournal(); // the double-write check reads the journal: each test starts from an empty one
   calls = [];
   replies = [];
   process.env.MCP_ENABLE_WRITES = 'true';
@@ -366,14 +368,14 @@ test('a return is refused for an unknown line, more than the line holds, or a li
     [{}, { vendorId: null, purchaseOrderPartId: null }, /no vendor and no purchase order/],
   ];
   for (const [args, line, message] of cases) {
-    calls = [];
+    calls = []; resetJournal();
     replies = [orderParts(line)];
     const r = await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1, ...args } });
     assert.equal(r.isError, true);
     assert.match(text(r), message);
     assert.deepEqual(calls.map(c => c.method), ['GET']);
   }
-  calls = [];
+  calls = []; resetJournal();
   replies = [orderParts({ vendorId: null }), noReturns, poLine, poForReturn, { body: { success: true, data: { id: 'r3', vendorId: null } } }];
   const viaPo = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
   assert.match(viaPo.warning, /only a PO link/);
@@ -381,12 +383,12 @@ test('a return is refused for an unknown line, more than the line holds, or a li
   assert.match((calls[4].body as { note: string }).note, /^Vendor TireHub; PO 9421/);
 
   // A line with its own vendor and no PO: the vendor is read by id. A lookup that fails never blocks the return.
-  calls = [];
+  calls = []; resetJournal();
   replies = [orderParts({ purchaseOrderPartId: null }), noReturns, { body: { success: true, data: { id: 'v1', name: "O'Reilly" } } }, { body: { success: true, data: { id: 'r4' } } }];
   const direct = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
   assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), ['GET /v3/order/o1/part', 'POST /v3/part_return/search', 'GET /v3/vendor/v1', 'POST /v3/part_return']);
   assert.equal(direct.vendor, "O'Reilly");
-  calls = [];
+  calls = []; resetJournal();
   replies = [orderParts({ vendorId: null }), noReturns, { status: 404, body: { success: false, message: 'not found' } }, { body: { success: true, data: { id: 'r5' } } }];
   const gap = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
   assert.equal(gap.executed, true);
@@ -394,7 +396,7 @@ test('a return is refused for an unknown line, more than the line holds, or a li
   assert.match((calls[3].body as { note: string }).note, /^Vendor unknown; credit USD 15\.00$/);
 
   // One return per line, as on the order screen: a second create (or a retry) is refused after the search.
-  calls = [];
+  calls = []; resetJournal();
   replies = [orderParts(), { body: { success: true, data: [{ id: 'r1', partId: 'op1', returnType: 'PartReturn', status: 'Ready' }] } }];
   const twice = await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Core', quantity: 1, amountCents: 100 } });
   assert.match(text(twice), /already has return r1 \(PartReturn, Ready\)/);
@@ -410,13 +412,13 @@ test('the return note: the PO vendor wins and a different line vendor is flagged
   assert.equal(calls.length, 5, 'no extra lookup for the line vendor');
 
   // The same vendor on both: no warning.
-  calls = [];
+  calls = []; resetJournal();
   replies = [orderParts(), noReturns, poLine, { body: { success: true, data: { ...poForReturn.body.data, vendorId: 'v1' } } }, { body: { success: true, data: { id: 'r7' } } }];
   const same = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
   assert.equal(same.warning, undefined);
 
   // A PO with no vendor name: the line's vendor is read by id.
-  calls = [];
+  calls = []; resetJournal();
   replies = [orderParts(), noReturns, poLine, { body: { success: true, data: { id: 'po1', number: '9500' } } }, { body: { success: true, data: { id: 'v1', name: 'Worldpac' } } }, { body: { success: true, data: { id: 'r8' } } }];
   const fallback = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
   assert.deepEqual(calls.map(c => `${c.method} ${c.path}`).slice(2, 5), ['GET /v3/purchase_order_part/pl1', 'GET /v3/purchase_order/po1', 'GET /v3/vendor/v1']);
@@ -424,7 +426,7 @@ test('the return note: the PO vendor wins and a different line vendor is flagged
   assert.match((calls[5].body as { note: string }).note, /^Vendor Worldpac; PO 9500; credit USD 15\.00$/);
 
   // A caller note at the 2000-character limit: the header comes first, the end of the note is cut and the answer says so.
-  calls = [];
+  calls = []; resetJournal();
   replies = [orderParts(), noReturns, poLine, poForReturn, { body: { success: true, data: { id: 'r9' } } }];
   const long = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1, note: 'n'.repeat(2000) } })));
   const sent = (calls[4].body as { note: string }).note;

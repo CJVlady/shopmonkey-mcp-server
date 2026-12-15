@@ -1,4 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { argsHash } from './args-hash.js';
+
+export { argsHash };
 import { CLIENT_CAPABILITIES_META_KEY, PROTOCOL_VERSION_META_KEY, createRequestStateCodec, inputRequired, inputResponse } from '@modelcontextprotocol/server';
 import type { RequestStateCodec } from '@modelcontextprotocol/server';
 import type { CallToolResult, InputRequiredResult, ServerContext } from '@modelcontextprotocol/server';
@@ -68,12 +71,6 @@ export function resetApprovalCodec(): void {
 }
 
 /** The call an approval is for: the tool and its arguments without confirm, as a SHA-256. */
-export function argsHash(tool: string, input: Record<string, unknown>): string {
-  const canonical = (v: unknown): unknown => Array.isArray(v) ? v.map(canonical)
-    : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v as object).sort().map(k => [k, canonical((v as Record<string, unknown>)[k])])) : v;
-  const { confirm: _ignored, ...rest } = input;
-  return createHash('sha256').update(tool).update('\0').update(JSON.stringify(canonical(rest))).digest('hex');
-}
 
 // What identifies the action and what it costs come first, so no long argument can push them out of sight.
 const rank = (key: string): number =>

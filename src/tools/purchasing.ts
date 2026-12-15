@@ -1,4 +1,5 @@
 import type { Tool, ToolHandlerMap, ToolResponse } from '../types/tools.js';
+import { markNote } from '../agent-mark.js';
 import { findRoute, type RouteSpec } from '../catalog/index.js';
 import { PO_RECEIVE_ROUTE, RETURN_REASON } from '../catalog/webapp-routes.js';
 import { executeRoute } from './api.js';
@@ -333,7 +334,8 @@ async function createPartReturn(args: Rec): Promise<ToolResponse> {
   const context = await returnContext(vendorId, purchaseOrderPartId);
   if (context.gaps.length) warnings.push(`${context.gaps.join('; ')}: the note may lack the vendor or PO`);
   if (context.vendorMismatch) warnings.push(`the line's vendor is not the PO's vendor: the note names the PO's vendor (${context.vendor}), the return's vendor field shows the line's`);
-  const fullNote = returnNote(context, amount, vendorInvoiceNumber as string | undefined, note as string | undefined);
+  // The writing agent's letter goes first (src/agent-mark.ts), as on internal notes.
+  const fullNote = markNote(returnNote(context, amount, vendorInvoiceNumber as string | undefined, note as string | undefined));
   if (fullNote.length > RETURN_NOTE_MAX) warnings.push(`the note was cut to ${RETURN_NOTE_MAX} characters: ${fullNote.length - RETURN_NOTE_MAX} characters at the end of your note were dropped`);
   const body: Rec = {
     partId, partReturnPartType: 'PartReturn', returnType: type === 'Core' ? 'CoreReturn' : 'PartReturn',

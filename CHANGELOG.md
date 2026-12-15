@@ -18,6 +18,30 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.9.0] — 2026-12-15
+
+### Added
+- **Double-write protection** (`src/repeat-guard.ts`). Shopmonkey takes no idempotency key, so a create sent twice
+  makes two payments, orders, parts or notes. A call of a create tool (create_*, add_*, record_refund, send_message,
+  record_vehicle_mileage, and execute_api_write with POST) identical to one that wrote, may have written (no answer)
+  or partly wrote in the last 10 minutes is refused, and so is one identical to a call still running; nothing is sent
+  and the refusal is journaled. Identity = tool + arguments in canonical order (confirm and repeat left out), kept in a
+  new journal column `args_hash`. A new optional argument `repeat: true` on those tools lets a deliberate second copy
+  through. Updates, reads, dry runs and receive_purchase_order (which has its own checks) are not affected. The check
+  runs before the owner approval, so the owner is never asked to approve a repeat.
+- **The writing agent's letter on notes** (`src/agent-mark.ts`). The AI works under the owner's Shopmonkey user, so the
+  app shows the owner for its changes. Internal notes (add_internal_note, execute_api_write POST /message/internal) and
+  part-return notes now start with `🤖 AI-C |` when written by a Claude client and `🤖 AI-G |` by ChatGPT (from the
+  OAuth client name); an existing `🤖 AI |` keeps its place, so notes still start with `🤖 AI`. Other clients' text is
+  unchanged.
+
+### Changed
+- The instructions no longer send a model to the Shopmonkey app for `refused-to-key` routes: checked 2026-12-15 with
+  the owner's own admin session, 33 of 34 such reads answer the same 403 API-472811 (features the shop's plan does not
+  have: marketing campaigns, coupons, phone calls, chatbot, MOTOR data, multi-shop HQ, review requests, oil stickers),
+  and every API key on the account was created by the owner's admin user, so no other key opens them. Only
+  `GET /report/dynamic/all` answers the signed-in app and not the key.
+
 ## [4.8.0] — 2026-12-15
 
 ### Added
