@@ -2,6 +2,7 @@ import type { Tool } from '../types/tools.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { ROUTES, WEBAPP_CENSUS, WEBAPP_CENSUS_BUILD, WEBAPP_NEVER, WEBAPP_ROUTES, coverageSummary } from '../catalog/index.js';
 import { rateLimitStatus } from '../client.js';
+import { resilienceStatus } from '../resilience.js';
 import { callStatus } from '../status.js';
 import { journalStatus } from '../journal.js';
 
@@ -68,6 +69,8 @@ export function statusSnapshot(now = Date.now()) {
       keyRefused: calls.lastKeyRefusal !== null,
       lastKeyRefusal: calls.lastKeyRefusal,
       rateLimit: rateLimitStatus(now),
+      // Pacing from Shopmonkey's rate-limit headers and the failure circuit.
+      ...resilienceStatus(now),
     },
   };
 }
@@ -79,7 +82,8 @@ export const definitions: Tool[] = [
       + 'the listed tool names (a client listing fewer tools holds an older list: start a new session), the time and route '
       + 'of the last successful Shopmonkey call and of the last failure (HTTP status and error code only), whether a 429 cool-down '
       + 'is holding requests and until when, whether writes are enabled, keyRefused when the API key was refused since the last success, '
-      + 'and the write journal (durable, rows, last entry).',
+      + 'the write journal (durable, rows, last entry), the rate-limit budget Shopmonkey last reported (pace), whether requests '
+      + 'are paused after Shopmonkey failed 5 times in a row (circuit).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];

@@ -1,3 +1,5 @@
+import { backoff, circuitCheck, noteUpstreamFine, notePace, noteUpstreamTrouble, paceReserve, releaseProbe, resetResilience } from './resilience.js';
+import { reportUpstreamFailure } from './telemetry.js';
 import { failedPage } from './tools/read-page.js';
 import { isSafeReadRequest, matchRoute } from './catalog/index.js';
 import type { ResponseMeta, ShopmonkeyResponse } from './types/shopmonkey.js';
@@ -67,9 +69,10 @@ async function waitOutCoolDown(maxWait: number): Promise<void> {
   await sleep(hold);
 }
 
-/** Test hook: forget a cool-down left by an earlier test. */
+/** Test hook: forget a cool-down, pacing and an open circuit left by an earlier test. */
 export function resetRateLimitCoolDown(): void {
   coolDownUntil = 0;
+  resetResilience();
 }
 
 /** Whether requests are held after a 429, and until when (for server_status). */
@@ -120,12 +123,12 @@ async function sleep(ms: number): Promise<void> {
 }
 
 function parseRetryAfter(header: string | null, attempt: number): number {
-  if (!header) return 1000 * Math.pow(2, attempt);
+  if (!header) return backoff(attempt);
   const seconds = parseInt(header, 10);
   if (!isNaN(seconds)) return seconds * 1000;
   const date = Date.parse(header);
   if (!isNaN(date)) return Math.max(0, date - Date.now());
-  return 1000 * Math.pow(2, attempt);
+  return backoff(attempt);
 }
 
 export function sanitizePathParam(value: string): string {
@@ -309,8 +312,21 @@ export async function shopmonkeyRequestWithMeta<T>(
 ): Promise<RequestResult<T>> {
   const apiKey = getApiKey();
   try {
+    // A failing Shopmonkey is not hammered: after repeated failures requests are refused for a short pause.
+    const gate = circuitCheck();
+    if (!gate.allowed) {
+      throw new ShopmonkeyRequestError(`Shopmonkey is failing (${gate.failures} failures in a row); the request was not run. Retry in ${gate.retryInSeconds} seconds.`, 503, 'circuit_open');
+    }
     // Wait out a cool-down before taking a slot, so held requests do not block the others.
-    await waitOutCoolDown(isSafeReadRequest(method, path) ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS);
+    const maxWait = isSafeReadRequest(method, path) ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS;
+    await waitOutCoolDown(maxWait);
+    // A nearly spent minute: take a turn at the limit's pace, or refuse rather than send late (a late write could
+    // outlive its caller, who might send it again).
+    const turn = paceReserve(maxWait);
+    if (turn === null) {
+      throw new ShopmonkeyRequestError('Shopmonkey\'s rate limit is nearly spent for this minute; the request was not run. Retry in a minute.', 429, 'paced');
+    }
+    if (turn > 0) await sleep(turn);
     await acquireSlot();
     let result: RequestResult<T>;
     const sink: { status: number | null } = { status: null };
@@ -319,11 +335,26 @@ export async function shopmonkeyRequestWithMeta<T>(
     } finally {
       releaseSlot();
     }
+    noteUpstreamFine();
     recordSuccess(method, path, new Date(), sink.status);
     return redactProviderCredentials(result);
   } catch (error) {
-    if (error instanceof ShopmonkeyRequestError) recordFailure(method, path, error.status, error.code);
-    else recordFailure(method, path, null, null);
+    if (error instanceof ShopmonkeyRequestError) {
+      // Trouble at Shopmonkey: no answer, or a 5xx (a write's 5xx too: it was sent and Shopmonkey failed).
+      const trouble = (error.status === null && (error.code === 'timeout' || error.code === 'network'))
+        || (error.status !== null && error.status >= 500 && error.code !== 'circuit_open');
+      if (trouble) {
+        if (noteUpstreamTrouble()) reportUpstreamFailure('circuit', error.status, 'circuit_opened', false);
+      } else if (error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 429) {
+        noteUpstreamFine(); // Shopmonkey answered: it is up.
+      } else if (error.code !== 'circuit_open') {
+        releaseProbe(); // no verdict (a 429, a local error): let the next request probe
+      }
+      recordFailure(method, path, error.status, error.code);
+    } else {
+      releaseProbe();
+      recordFailure(method, path, null, null);
+    }
     throw error;
   }
 }
@@ -382,6 +413,7 @@ async function shopmonkeyRequestInner<T>(
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
+      notePace(response.headers);
     } catch (error) {
       const timedOut = error instanceof DOMException && error.name === 'AbortError';
       if (timedOut) {
@@ -391,7 +423,7 @@ async function shopmonkeyRequestInner<T>(
       }
       if (!safeRetry) throw new ShopmonkeyRequestError('Mutation outcome uncertain after network failure; reconcile the native record before retrying.', null, timedOut ? 'timeout' : 'network');
       if (attempt < MAX_RETRIES - 1) {
-        await sleep(1000 * Math.pow(2, attempt));
+        await sleep(backoff(attempt));
         continue;
       }
       throw new ShopmonkeyRequestError(`Network error after ${MAX_RETRIES} attempts: ${lastError.message}`, null, timedOut ? 'timeout' : 'network');
