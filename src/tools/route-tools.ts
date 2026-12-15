@@ -69,6 +69,10 @@ export const NAMED_ROUTES: ReadonlyArray<readonly [name: string, routeId: string
   ['search_purchase_orders', 'POST /purchase_order/search'],
   ['get_purchase_order_activity', 'GET /purchase_order/:id/activity'],
   ['search_part_returns', 'POST /part_return/search'],
+  // Web-app routes (catalog/webapp-routes.ts): returns and cores, vendor invoice numbers on purchase orders
+  ['get_part_return', 'GET /part_return/:id'],
+  ['update_part_return', 'PUT /part_return/:id'],
+  ['update_purchase_order', 'PUT /purchase_order/:id'],
   // Customer contacts and vehicle logs
   ['add_customer_email', 'POST /customer/:id/email'],
   ['update_customer_email', 'PUT /customer/:id/email/:emailId'],

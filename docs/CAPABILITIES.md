@@ -30,6 +30,15 @@ protocol and checks the exact method, path, query and body that reach the API.
 
 Routes are named `"<METHOD> <path>"`, for example `"POST /order/:orderId/service/:serviceId/labor"`.
 
+### Web app routes (3, not published)
+Shopmonkey publishes no route to move a part or core return along or to put the vendor's invoice number on a purchase
+order, although its own web app does both on the same API. These three routes were read from the web app's code
+(`src/catalog/webapp-routes.ts`) and go through the same validator, accepting only the fields listed there:
+`GET /part_return/:id`, `PUT /part_return/:id` (status, credit invoice #, credit method, amounts, dates, reason, note)
+and `PUT /purchase_order/:id` (invoice #, vendor order #, note; never lines or status). `search_api_routes` lists them
+with `includeWebApp: true`; each answer marks them `source: webapp`. Receiving a purchase order is not among them: the web
+app does it by saving the whole purchase order, which is too broad to expose safely.
+
 ## Help center (3 tools)
 
 Shopmonkey's official help center (support.shopmonkey.io; the old help.shopmonkey.io redirects there) read live through
@@ -108,6 +117,9 @@ Path parameters are top-level arguments; body fields go inside `body`, query par
 | `search_purchase_orders` | `POST /v3/purchase_order/search` | read |
 | `get_purchase_order_activity` | `GET /v3/purchase_order/:id/activity` | read |
 | `search_part_returns` | `POST /v3/part_return/search` | read |
+| `get_part_return` | `GET /v3/part_return/:id` (web app route) | read |
+| `update_part_return` | `PUT /v3/part_return/:id` (web app route) | write |
+| `update_purchase_order` | `PUT /v3/purchase_order/:id` (web app route: invoice #, vendor order #, note) | write |
 | `add_customer_email` | `POST /v3/customer/:id/email` | write |
 | `update_customer_email` | `PUT /v3/customer/:id/email/:emailId` | write |
 | `remove_customer_email` | `DELETE /v3/customer/:id/email/:emailId` | write |
@@ -326,6 +338,6 @@ another company or location. List results report page coverage, not a full enume
 | Workflow & Locations | 2 | Core MCP |
 | Scoped reads (company + location checked) | 17 | Core MCP |
 | Full API coverage | 4 | Core MCP — every documented route |
-| Shop workflow tools | 65 | Core MCP |
+| Shop workflow tools | 68 | Core MCP (3 use web app routes, see below) |
 | Help center | 3 | Shopmonkey's own documentation, live |
-| **Total** | **159** | |
+| **Total** | **162** | |

@@ -463,7 +463,7 @@ test('docs/CAPABILITIES.md documents every tool the server can list', async () =
   try {
     const capabilities = readFileSync(join(SRC, '..', 'docs', 'CAPABILITIES.md'), 'utf8');
     const tools = (await client.listTools()).tools.map(t => t.name);
-    assert.equal(tools.length, 159);
+    assert.equal(tools.length, 162);
     const missing = tools.filter(name => !capabilities.includes('`' + name + '`'));
     assert.deepEqual(missing, []);
   } finally {
@@ -528,4 +528,30 @@ test('orderby given as an object goes out as the JSON Shopmonkey parses (text is
   assert.match(JSON.stringify(tool.inputSchema), /orderby \{\\"createdDate\\": \\"desc\\"\}/);
   const note = JSON.parse(text(await client.callTool({ name: 'get_api_route', arguments: { routeId: 'GET /workflow/core_charge' } })));
   assert.match(note.liveNote, /Unsupported filter key/);
+});
+
+test('web-app routes: returns and PO details reach Shopmonkey, other fields are refused, and search lists them only on request', async () => {
+  replies = [{ body: { success: true, data: { id: 'r1', status: 'Refunded' } } }];
+  const r = await client.callTool({ name: 'update_part_return', arguments: { id: 'r1', body: { status: 'Refunded', creditInvoiceNumber: 'CM-1', creditMethod: 'Card', refundedDate: '2026-12-15' } } });
+  assert.notEqual(r.isError, true, text(r));
+  assert.equal(calls[0].method, 'PUT');
+  assert.equal(calls[0].path, '/v3/part_return/r1');
+  assert.deepEqual(calls[0].body, { status: 'Refunded', creditInvoiceNumber: 'CM-1', creditMethod: 'Card', refundedDate: '2026-12-15' });
+
+  calls = [];
+  const bad = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PUT /purchase_order/:id', pathParams: { id: 'p1' }, body: { status: 'Received' } } });
+  assert.equal(bad.isError, true);
+  assert.equal(calls.length, 0, 'a PO status change never reaches Shopmonkey');
+
+  replies = [{ body: { success: true, data: { id: 'p1', invoiceNumber: 'INV-9' } } }];
+  const po = await client.callTool({ name: 'update_purchase_order', arguments: { id: 'p1', body: { invoiceNumber: 'INV-9' } } });
+  assert.notEqual(po.isError, true, text(po));
+  assert.deepEqual(calls[0].body, { invoiceNumber: 'INV-9' });
+
+  const plain = JSON.parse(text(await client.callTool({ name: 'search_api_routes', arguments: { text: 'part_return' } })));
+  assert.ok(plain.routes.every((x: { routeId: string }) => x.routeId !== 'PUT /part_return/:id'));
+  const withApp = JSON.parse(text(await client.callTool({ name: 'search_api_routes', arguments: { text: 'part_return', includeWebApp: true } })));
+  const hit = withApp.routes.find((x: { routeId: string }) => x.routeId === 'PUT /part_return/:id');
+  assert.match(hit.source, /webapp/);
+  assert.equal(withApp.catalog.routes, 390, 'the documented count is unchanged');
 });
