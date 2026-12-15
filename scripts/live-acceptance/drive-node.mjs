@@ -55,7 +55,6 @@ const save = () => {
 const tick = setInterval(save, 5000);
 while (!E.done && E.phase !== 'failed') await new Promise((r) => setTimeout(r, 1000));
 clearInterval(tick);
-save();
 E.finished = new Date().toISOString();
 save();
 console.log('finished:', E.phase, E.error ?? '', E.fatal ?? '', 'GAP_MS=' + gapMs);
