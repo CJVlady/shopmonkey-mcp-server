@@ -1,7 +1,7 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { ROUTES, WEBAPP_ROUTES, coverageSummary } from '../catalog/index.js';
-import { ROLE_PERMISSION_CODE, rateLimitStatus } from '../client.js';
+import { rateLimitStatus } from '../client.js';
 import { callStatus } from '../status.js';
 
 // server_status answers from memory: it never calls Shopmonkey, so it stays cheap and works while the key is broken.
@@ -54,10 +54,10 @@ export function statusSnapshot(now = Date.now()) {
     shopmonkey: {
       lastSuccess: calls.lastSuccess,
       lastFailure: calls.lastFailure,
-      // The key was refused and nothing has worked since: a 401, or the 403 a lost role permission gives.
-      keyRefused: calls.lastFailure !== null
-        && (calls.lastFailure.status === 401 || (calls.lastFailure.status === 403 && calls.lastFailure.code === ROLE_PERMISSION_CODE))
-        && (calls.lastSuccess === null || calls.lastSuccess.at <= calls.lastFailure.at),
+      // The key was refused (a 401, or the 403 a lost role permission gives) and nothing has worked since,
+      // whatever else failed in between.
+      keyRefused: calls.lastKeyRefusal !== null,
+      lastKeyRefusal: calls.lastKeyRefusal,
       rateLimit: rateLimitStatus(now),
     },
   };

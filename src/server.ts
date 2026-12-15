@@ -88,7 +88,8 @@ export function argumentError(tool: Tool, input: Record<string, unknown>): strin
   const schema = tool.inputSchema;
   const properties = Object.keys(schema.properties ?? {});
   if (schema.additionalProperties === false) {
-    const unknown = Object.keys(input).find(name => !properties.includes(name));
+    // confirm: true is harmless on a tool that needs none (clients that always send it keep working).
+    const unknown = Object.keys(input).find(name => !properties.includes(name) && !(name === 'confirm' && input.confirm === true));
     if (unknown !== undefined) {
       return `${tool.name} has no argument "${unknown}" (allowed: ${properties.length ? properties.join(', ') : 'none'})`;
     }

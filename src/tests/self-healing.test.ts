@@ -145,6 +145,23 @@ test('403 API-472811 says the key owner role lost a permission and that an admin
   assert.equal(s.shopmonkey.keyRefused, true);
 });
 
+test('keyRefused survives later unrelated failures and clears only on a success', async () => {
+  replies = [
+    { status: 401, body: { success: false, code: 'API-401aaa', message: 'bad key' } },
+    { status: 404, body: { success: false, code: 'API-b72ce5', message: 'Resource not found' } },
+  ];
+  await client.callTool({ name: 'get_order', arguments: { id: 'a' } });
+  await client.callTool({ name: 'get_order', arguments: { id: 'b' } });
+  const s = await status();
+  assert.equal(s.shopmonkey.lastFailure.status, 404, 'the 404 is the last failure');
+  assert.equal(s.shopmonkey.keyRefused, true, 'a later 404 does not hide the refused key');
+  assert.equal(s.shopmonkey.lastKeyRefusal.status, 401);
+  await client.callTool({ name: 'get_order', arguments: { id: 'c' } });
+  const healed = await status();
+  assert.equal(healed.shopmonkey.keyRefused, false);
+  assert.equal(healed.shopmonkey.lastKeyRefusal, null);
+});
+
 test('any other 403 names both causes: a feature the account lacks or a missing role permission', async () => {
   replies = [{ status: 403, body: { success: false, code: 'API-999999', message: 'TPI not included' } }];
   const r = await client.callTool({ name: 'get_order', arguments: { id: 'o' } });
@@ -312,6 +329,14 @@ test('an argument the schema does not list is refused, with the allowed names, b
   assert.equal(calls.length, 0);
   const ok = await client.callTool({ name: 'search_api_routes', arguments: { text: 'part_return', includeWebApp: true } });
   assert.notEqual(ok.isError, true, text(ok));
+});
+
+test('confirm: true is tolerated on a tool whose schema does not list it; any other stray argument is not', async () => {
+  const r = await client.callTool({ name: 'search_api_routes', arguments: { text: 'order', confirm: true } });
+  assert.notEqual(r.isError, true, text(r));
+  const bad = await client.callTool({ name: 'search_api_routes', arguments: { text: 'order', confirm: 'yes' } });
+  assert.equal(bad.isError, true);
+  assert.match(text(bad), /has no argument "confirm"/);
 });
 
 test('a missing required argument is refused before the handler runs', async () => {

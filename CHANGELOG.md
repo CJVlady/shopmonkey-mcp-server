@@ -24,8 +24,8 @@ because the previous route returned 404 and no working call could break.
 - `server_status` (read-only, listed with writes off): version, uptime, catalog counts (390 documented routes, 4 web-app
   routes, registered and listed tools), the time and route template of the last successful Shopmonkey call and of the
   last failure (HTTP status and error code only: no bodies, record IDs or keys), an active 429 cool-down and until when,
-  the write switch, and `keyRefused` after a 401 or a 403 `API-472811` until a call succeeds again. It never calls
-  Shopmonkey. 164 tools; 61 read-only by default, 78 with both scope IDs.
+  the write switch, and `keyRefused` with `lastKeyRefusal` after a 401 or a 403 `API-472811`, kept through later
+  unrelated failures (404, 429, timeouts) until a call succeeds again. It never calls Shopmonkey. 164 tools; 61 read-only by default, 78 with both scope IDs.
 - `uptime.yml`: every 30 minutes GETs `/ready` and `/health` (repository variable `MCP_PUBLIC_URL`, default the current
   Railway URL); on failure it opens or updates one issue labeled `uptime` with the time (CT) and status codes, and closes
   it when both answer 200 again. Uses only the workflow token with `issues: write`.
@@ -39,7 +39,7 @@ because the previous route returned 404 and no working call could break.
 - Calls are checked against the tool's `inputSchema` before the handler runs: an argument the schema does not list
   (where `additionalProperties` is false) or a missing required one is refused with the allowed or required names.
   Found live: `search_api_routes({ query: "part_return" })` ignored `query` (the field is `text`) and returned all 394
-  routes. `confirm` keeps its own message.
+  routes. `confirm` keeps its own message, and `confirm: true` is tolerated on tools that need none.
 - A 401 from Shopmonkey now says the key is invalid, revoked or expired (or its creator was deactivated); a 403
   `API-472811` says the key owner's role lost a permission; both say an admin creates a new key while signed in as an
   active admin, sets `SHOPMONKEY_API_KEY` and restarts. Other 403s name both causes (a feature the account lacks, or a
