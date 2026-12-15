@@ -52,6 +52,10 @@ because the previous route returned 404 and no working call could break.
   segment that is `shared`, ends in `_shared` or starts with `shared_`, and a test reads every census path segment by
   segment. Totals: 672 usable census routes (344 reads, 328 writes) and 153 refused (was 677: 347 and 330, and 148).
 
+### Changed
+- `lookup_vehicle_by_vin` and `lookup_vehicle_by_plate` count as read tools (they call Shopmonkey's read-only validators): listed with writes off, `readOnlyHint` true. Read-only mode lists 63 tools (80 with both scope IDs).
+
+
 ## [4.0.2] — 2026-12-15
 
 ### Changed

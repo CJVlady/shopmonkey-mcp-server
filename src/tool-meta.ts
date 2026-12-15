@@ -17,8 +17,8 @@ export const LEGACY_CONFIRM = new Set([
   'remove_canned_service_subcontract', 'remove_canned_service_tire',
 ]);
 
-// server_status reads only this process's memory, so it is a read tool despite its name.
-const READ_TOOLS = new Set(['server_status']);
+// server_status reads only this process's memory; the VIN and plate lookups call Shopmonkey's read-only validators.
+const READ_TOOLS = new Set(['server_status', 'lookup_vehicle_by_vin', 'lookup_vehicle_by_plate']);
 export const isRead = (name: string): boolean => /^(get_|list_|search_|report_)/.test(name) || READ_TOOLS.has(name);
 
 // These answer from this process alone (the route catalog, the server's own memory): no outside system is touched.

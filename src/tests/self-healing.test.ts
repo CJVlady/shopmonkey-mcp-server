@@ -76,7 +76,7 @@ test('server_status reports version, uptime, catalog counts and the write switch
   assert.equal(s.catalog.documentedRoutes, 390);
   assert.equal(s.catalog.documentedReads + s.catalog.documentedWrites, 390);
   assert.equal(s.catalog.webAppRoutes, 4);
-  assert.deepEqual(s.catalog.tools, { registered: 164, listed: 61 });
+  assert.deepEqual(s.catalog.tools, { registered: 164, listed: 63 });
   assert.equal(s.writesEnabled, false);
   assert.equal(s.scopeConfigured, false);
   assert.equal(s.toolProfile, 'full');
