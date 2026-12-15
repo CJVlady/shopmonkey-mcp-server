@@ -641,6 +641,32 @@ test('census: every app-only route is either usable or refused, none shadows a d
   }
 });
 
+test('census rules: staff MFA and data-load tools are never, a vendor order waits for a yes, new reads stay reads', () => {
+  for (const id of ['GET /internal/mfa/:id/settings', 'POST /internal/mfa/:id/settings', 'POST /internal/mfa/:id/lockout', 'DELETE /internal/mfa/:id/lockout', 'DELETE /internal/mfa/:id/factor', 'POST /internal/vcdb/load']) {
+    assert.match(WEBAPP_NEVER[id] ?? '', /never automate/, id);
+    assert.ok(neverReason({ routeId: id }), id);
+  }
+  const turn14 = findRoute({ routeId: 'POST /integration/turn14/purchase_order' });
+  assert.ok(turn14, 'the Turn14 purchase order route is in the census');
+  assert.equal(routeAccess(turn14!), 'write');
+  assert.equal(turn14!.gate, 'places a real order with a parts vendor');
+  assert.equal(needsConfirmation(turn14!, {}), true);
+  for (const id of ['POST /hq_statement/search', 'GET /reputation/:locationId/review']) {
+    assert.equal(routeAccess(findRoute({ routeId: id })!), 'read', id);
+  }
+  // /internal/ is Shopmonkey's own staff and import tooling; only the app's config and per-user store stay usable.
+  for (const id of ['GET /internal/github/pull_request', 'GET /internal/hitch/import/template']) {
+    assert.ok(neverReason({ routeId: id }), id);
+  }
+  for (const r of WEBAPP_CENSUS.filter(x => x.path.startsWith('/internal/'))) {
+    assert.match(r.path, /^\/internal\/app\//, `${r.id} should be refused`);
+  }
+  // A report route the app also exports is classed by its export label, whatever the hash seed of the census run.
+  for (const id of ['POST /report/sales', 'POST /report/technicians/summary', 'POST /report/technicians/services']) {
+    assert.equal(routeAccess(findRoute({ routeId: id })!), 'write', id);
+  }
+});
+
 test('a documented never route is refused however it is spelled, and an empty routeId is refused', async () => {
   for (const args of [
     { routeId: 'POST /user/password' },
@@ -656,8 +682,8 @@ test('a documented never route is refused however it is spelled, and an empty ro
 });
 
 test('census: a read passes any plainly named query through, a write is gated, a never route sends nothing', async () => {
-  const route = WEBAPP_CENSUS.find(r => r.id === 'POST /report/sales');
-  assert.ok(route, 'POST /report/sales is in the census');
+  const route = WEBAPP_CENSUS.find(r => r.id === 'POST /report/sales_by_line_item_category/chart');
+  assert.ok(route, 'POST /report/sales_by_line_item_category/chart is in the census');
   assert.equal(routeAccess(route!), 'read');
 
   replies = [{ body: { success: true, data: [{ id: 'c1' }] } }];
@@ -676,7 +702,7 @@ test('census: a read passes any plainly named query through, a write is gated, a
   assert.equal(calls.length, 0);
 
   replies = [{ body: { success: true, data: { rows: [] } } }];
-  const report = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'POST /report/sales', body: { startDate: '2026-12-01', endDate: '2026-12-14' } } });
+  const report = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'POST /report/sales_by_line_item_category/chart', body: { startDate: '2026-12-01', endDate: '2026-12-14' } } });
   assert.notEqual(report.isError, true, text(report));
   assert.equal(calls[0].method, 'POST');
   assert.deepEqual(calls[0].body, { startDate: '2026-12-01', endDate: '2026-12-14' });
@@ -702,7 +728,7 @@ test('census: a read passes any plainly named query through, a write is gated, a
   assert.equal(spec.callWith, 'get_api_data');
   assert.ok(['high', 'medium'].includes(spec.certainty));
   const listed = JSON.parse(text(await client.callTool({ name: 'search_api_routes', arguments: { text: 'report sales', includeWebApp: true, limit: 400 } })));
-  assert.ok(listed.routes.some((x: { routeId: string }) => x.routeId === 'POST /report/sales'));
+  assert.ok(listed.routes.some((x: { routeId: string }) => x.routeId === 'POST /report/sales_by_line_item_category/chart'));
 });
 
 test('user and role writes need confirm (who can do what is the owner\'s call)', () => {

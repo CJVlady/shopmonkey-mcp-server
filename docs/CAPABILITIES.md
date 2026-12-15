@@ -41,19 +41,20 @@ an empty change and null values. `search_api_routes` lists them
 with `includeWebApp: true`; each answer marks them `source: webapp`. Receiving a purchase order is not among them: the web
 app does it by saving the whole purchase order, which is too broad to expose safely.
 
-### The rest of the web app (678 routes from the census, 141 refused)
-The web app calls 1165 routes; 344 of them are published. The other 821 were found by reading the app's code as text
-(build 5fea45ca, `scripts/webapp-census`, never run) and are listed in `src/catalog/webapp-census.generated.ts`:
+### The rest of the web app (677 routes from the census, 149 refused)
+The web app calls 1172 routes; 344 of them are published. The other 828 were found by reading the app's code as text
+(build 8fd85031, `scripts/webapp-census`, never run) and are listed in `src/catalog/webapp-census.generated.ts`:
 
 | Kind | Routes | Through | Gate |
 |---|---:|---|---|
-| Reads (GETs, and POSTs the app uses only to read: searches, reports, charts, availability) | 351 | `get_api_data` | none |
-| Writes (exports, PDFs, validations, audiences and previews included, and the outside plate/VIN lookup that may be billed) | 327 | `execute_api_write` | always `confirm: true`; `get_api_route` names the stronger reason (money, deletes, messages, vendor orders, accounting) where the census found one |
-| Never called by an agent | 140 + `POST /user/password` | refused, nothing sent | API keys, sign-in, MFA and passwords, billing and plan purchases, payout accounts and instant payouts, card readers, payment processing settings, third-party credentials and connect/disconnect, bulk import, deleting company data, the customer portal |
+| Reads (GETs, and POSTs the app uses only to read: searches, reports, charts, availability) | 347 | `get_api_data` | none |
+| Writes (exports, PDFs, validations, audiences and previews included, and the outside plate/VIN lookup that may be billed) | 330 | `execute_api_write` | always `confirm: true`; `get_api_route` names the stronger reason (money, deletes, messages, vendor orders, accounting) where the census found one |
+| Never called by an agent | 148 + `POST /user/password` | refused, nothing sent | API keys, sign-in, MFA and passwords, billing and plan purchases, payout accounts and instant payouts, card readers, payment processing settings, third-party credentials and connect/disconnect, bulk import and data loads, Shopmonkey staff and internal tools (`/internal/`, except the app's own config and per-user store), including a user's MFA and lockout, deleting company data, the customer portal |
 
-Live (run 8, 2026-12-15): of the 351 reads, 89 answered with data and 79 more are served to the API key (they answered
-with a parameter or feature message of their own); 85 answer 403 because the app serves them only to a signed-in user;
-4 are not found; 94 were not called for lack of an id. `get_api_route` shows each route's result as `live`.
+Live (run 8, 2026-12-15, on build 5fea45ca; kept for the routes build 8fd85031 still calls): of the 347 reads, 88 answered
+with data and 78 more are served to the API key (they answered with a parameter or feature message of their own); 82
+answer 403 because the app serves them only to a signed-in user; 4 are not found; 95 were not called (93 for lack of an
+id, 2 are new in build 8fd85031). `get_api_route` shows each route's result as `live`.
 
 Their query keys (any plain name) and bodies pass through as given: Shopmonkey publishes no contract for them.
 `get_api_route` shows the body fields the app's code was seen sending (`bodySeen`), how sure the census is of the method
@@ -371,7 +372,7 @@ Listed in read-only mode.
 | Labels | 3 | Core MCP |
 | Workflow & Locations | 2 | Core MCP |
 | Scoped reads (company + location checked) | 17 | Core MCP |
-| Full API coverage | 4 | Core MCP — every documented route, and 678 of the web app's own routes |
+| Full API coverage | 4 | Core MCP — every documented route, and 677 of the web app's own routes |
 | Shop workflow tools | 69 | Core MCP (4 use web app routes, see below) |
 | Help center | 3 | Shopmonkey's own documentation, live |
 | Server status | 1 | Operations — no Shopmonkey call |

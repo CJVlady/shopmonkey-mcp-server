@@ -24,6 +24,9 @@ const curated = new Set([...readFileSync(new URL('../src/catalog/webapp-routes.t
 
 const PORTAL = /(^|\/)[a-z_]*_shared(\/|$)|(^|\/)shared(\/|$)/;
 const PORTAL_REASON = "customer portal: the customer's side of an estimate, invoice, payment or appointment";
+// /internal/ holds Shopmonkey's own staff and import tools; only the app's own config and per-user store stay usable.
+const STAFF = /^\/internal\/(?!app\/)/;
+const STAFF_REASON = "Shopmonkey staff or internal tool";
 const SAVES = /\/(async)(\/|$)|\/scheduled_job(\/test)?$|\/view_user_preset$|\/email(\/|$)|\/(export|pdf|validation|audience|preview)$/;
 // Exports, PDFs, validations (a phone check can text), audiences and previews may do more than read: owner's yes.
 const NOT_JUST_READ = /^export\b|file download|\bpdf\b|validat|audience|preview|print/i;
@@ -36,7 +39,10 @@ for (const r of census.routes) {
   if (r.documented || !/^(GET|POST|PUT|PATCH|DELETE)$/.test(r.method)) continue;
   const id = `${r.method} ${r.path}`;
   if (curated.has(id)) continue;
-  if (r.never_automate || PORTAL.test(r.path)) { never[id] = r.never_automate || PORTAL_REASON; continue; }
+  if (r.never_automate || PORTAL.test(r.path) || STAFF.test(r.path)) {
+    never[id] = r.never_automate || (PORTAL.test(r.path) ? PORTAL_REASON : STAFF_REASON);
+    continue;
+  }
   const postRead = r.method === 'POST' && r.post_used_as_read && !r.confirm_first && !SAVES.test(r.path) && !NOT_JUST_READ.test(String(r.purpose || '')) && !MAY_COST.test(r.path);
   const access = r.method === 'GET' || postRead ? 'read' : 'write';
   const pathParams = [...r.path.matchAll(/:([A-Za-z0-9_]+)/g)].map((m) => ({ name: m[1], type: 'string', required: true }));
