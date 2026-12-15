@@ -1,6 +1,6 @@
 import { approvalRequired } from '../approval.js';
 import type { Tool } from '../types/tools.js';
-import { shopmonkeyRequest, getDefaultLocationId, sanitizePathParam } from '../client.js';
+import { shopmonkeyRequest, getDefaultLocationId, RECORD_ID, ShopmonkeyRequestError } from '../client.js';
 import type { Payment } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { findRoute } from '../catalog/index.js';
@@ -54,8 +54,8 @@ export const definitions: Tool[] = [
     name: 'record_internal_payment',
     description:
       'Close the shop\'s own invoice as internal: records its whole balance as one payment of type Other with the note "Internal". No money ' +
-      'moves. Call it only when the owner asked to close this order. Works only on an invoice whose customer is the shop itself (a Fleet ' +
-      'customer named exactly like the location), with no payment on it yet and a total and balance equal to expectedAmountCents; anything ' +
+      'moves. Call it only when the owner asked to close this order. Works only on an invoice whose customer is the shop\'s own record (set on ' +
+      'the server), with no payment on it yet and a total and balance equal to expectedAmountCents; anything ' +
       'else is refused before any write (a customer\'s payment goes through create_payment). Reads the order back: verified is true when it is paid in full.',
     inputSchema: {
       type: 'object' as const,
@@ -70,23 +70,27 @@ export const definitions: Tool[] = [
 ];
 
 interface InvoiceRead {
-  id?: string; number?: string; locationId?: string; status?: string; deleted?: boolean; paid?: boolean;
+  id?: string; number?: string; customerId?: string | null; locationId?: string; status?: string; deleted?: boolean; paid?: boolean;
   totalCostCents?: number | null; remainingCostCents?: number | null; paidCostCents?: number | null;
-  customer?: { customerType?: string | null; companyName?: string | null } | null;
 }
 
-// Orders whose internal payment is being recorded right now: two calls at once must not both pass the checks.
-const recording = new Set<string>();
+// Orders whose internal payment is being recorded, or ended without a clear answer, and until when no second one may
+// start: two calls at once must not both pass the checks, nor a repeat before an uncertain payment becomes visible.
+const held = new Map<string, number>();
+const HOLD_MS = 10 * 60_000;
 
 /**
  * Why this order is not the shop's own unpaid invoice of `amount` cents, or null when it is. This is the whole reason
- * record_internal_payment may run without the owner's form (the owner's standing yes, 2026-12-15), so every fact comes
- * from Shopmonkey and a missing one refuses.
+ * record_internal_payment may run without the owner's form (the owner's choice, 2026-12-15): the shop's customer record
+ * is pinned in the server's settings, every other fact comes from Shopmonkey, and a missing one refuses.
  */
-function notInternal(order: InvoiceRead, orderId: string, amount: number, locationName: string | undefined): string | null {
-  if (order?.id !== orderId || order.deleted !== false) return 'the order was not found';
+function notInternal(order: InvoiceRead, orderId: string, amount: number): string | null {
+  const house = process.env.SHOPMONKEY_HOUSE_CUSTOMER_ID?.trim();
+  const location = getDefaultLocationId()?.trim();
+  if (!house || !location) return 'SHOPMONKEY_HOUSE_CUSTOMER_ID or SHOPMONKEY_LOCATION_ID is not set on the server';
+  if (order?.id !== orderId || order.deleted !== false || order.locationId !== location) return 'the order was not found at this location';
   if (order.status !== 'Invoice') return `the order is ${order.status ?? 'of unknown status'}, not an invoice`;
-  if (!locationName || order.customer?.customerType !== 'Fleet' || order.customer.companyName !== locationName) return 'the customer is not the shop itself';
+  if (order.customerId !== house) return 'the customer is not the shop itself';
   if (order.paid !== false || order.paidCostCents !== 0) return 'something was already paid on it';
   if (order.totalCostCents !== amount || order.remainingCostCents !== amount) return `its total is ${order.totalCostCents} and its balance ${order.remainingCostCents} cents, not ${amount}`;
   return null;
@@ -160,30 +164,40 @@ export const handlers: ToolHandlerMap = {
 
   async record_internal_payment(args) {
     const refuse = (why: string) => ({ content: [{ type: 'text', text: `Error: ${why}; nothing was recorded.` }], isError: true });
-    if (!args.orderId) return refuse('orderId is required');
+    const orderId = String(args.orderId ?? '');
+    if (!RECORD_ID.test(orderId)) return refuse('orderId must be the ID of one order');
     const amountCents = args.expectedAmountCents;
     if (typeof amountCents !== 'number' || !Number.isInteger(amountCents) || amountCents <= 0) return refuse('expectedAmountCents must be a positive integer (cents, not dollars)');
-    const orderId = String(args.orderId);
-    if (recording.has(orderId)) return refuse('a payment on this order is being recorded right now');
-    recording.add(orderId);
+    if ((held.get(orderId) ?? 0) > Date.now()) return refuse('a payment on this order is being recorded, or ended without a clear answer less than 10 minutes ago: read list_payments first');
+    held.set(orderId, Date.now() + HOLD_MS);
+    let uncertain = false;
     try {
-      const path = `/order/${sanitizePathParam(orderId)}`;
-      const order = await shopmonkeyRequest<InvoiceRead>('GET', path);
-      const locations = await shopmonkeyRequest<Array<{ id: string; name?: string }>>('GET', '/location');
-      const why = notInternal(order, orderId, amountCents, locations.find(l => l.id === order?.locationId)?.name);
+      const order = await shopmonkeyRequest<InvoiceRead>('GET', `/order/${orderId}`);
+      const why = notInternal(order, orderId, amountCents);
       if (why) return refuse(why);
       const existing = await shopmonkeyRequest<Payment[]>('POST', '/integration/payment/search', { limit: 1, where: { orderId } });
       if (!Array.isArray(existing) || existing.length > 0) return refuse('the order already has a payment');
-      const payment = await shopmonkeyRequest<Payment>('POST', '/integration/payment/manual/charge', {
-        orderId, amountCents, paymentType: 'Other', recordedDate: new Date().toISOString(), provider: 'Manual', note: 'Internal',
-      });
+      uncertain = true;
+      let payment: Payment;
+      try {
+        payment = await shopmonkeyRequest<Payment>('POST', '/integration/payment/manual/charge', {
+          orderId, amountCents, paymentType: 'Other', recordedDate: new Date().toISOString(), provider: 'Manual', note: 'Internal',
+        });
+      } catch (error) {
+        const status = error instanceof ShopmonkeyRequestError ? error.status : null;
+        // A 4xx is Shopmonkey's clear no. A timeout, a 5xx or an unreadable 200 may hide a recorded payment.
+        uncertain = !(status !== null && status >= 400 && status < 500);
+        if (!uncertain) throw error;
+        return { content: [{ type: 'text', text: `Error: ${error instanceof Error ? error.message : String(error)} The payment may have been recorded: read list_payments for this order before anything else. This tool refuses a second one for 10 minutes.` }], isError: true };
+      }
+      uncertain = false;
       // The payment is in: a failed read-back must not read as a refusal.
-      const after = await shopmonkeyRequest<InvoiceRead>('GET', path).catch(() => undefined);
+      const after = await shopmonkeyRequest<InvoiceRead>('GET', `/order/${orderId}`).catch(() => undefined);
       return { content: [{ type: 'text', text: JSON.stringify({
         recorded: true, verified: after?.paid === true && after.remainingCostCents === 0, paymentId: payment?.id, orderId, number: order.number, amountCents,
       }, null, 2) }] };
     } finally {
-      recording.delete(orderId);
+      if (!uncertain) held.delete(orderId);
     }
   },
 };

@@ -16,6 +16,8 @@ const MODERN = '2026-07-28';
 const originalFetch = globalThis.fetch;
 let calls: Array<{ method: string; path: string }> = [];
 let asked: string[] = [];
+/** A route-aware shop for one test; null = the plain fixture answer. */
+let shop: ((method: string, path: string) => Response) | null = null;
 let answer: { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, string> } = { action: 'accept', content: { decision: 'approve' } };
 const SET = ['SHOPMONKEY_API_KEY', 'MCP_ENABLE_WRITES', 'SHOPMONKEY_COMPANY_ID', 'SHOPMONKEY_LOCATION_ID', 'SHOPMONKEY_TOOL_PROFILE'];
 const saved = Object.fromEntries(SET.map(k => [k, process.env[k]]));
@@ -65,6 +67,7 @@ before(async () => {
     // The test's own MCP client talks to the local HTTP server for real; only Shopmonkey is faked.
     if (url.hostname === '127.0.0.1') return originalFetch(input, init);
     calls.push({ method: init?.method ?? (input instanceof Request ? input.method : 'GET'), path: url.pathname });
+    if (shop) return shop(calls.at(-1)!.method, url.pathname);
     return new Response(JSON.stringify({ success: true, data: { id: 'pay1' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
 });
@@ -81,6 +84,7 @@ after(async () => {
 beforeEach(() => {
   calls = [];
   asked = [];
+  shop = null;
   answer = { action: 'accept', content: { decision: 'approve' } };
   resetJournal();
   resetCallStatus();
@@ -118,6 +122,49 @@ test('a form-capable client: the owner rejects (or closes the form) and nothing 
     const declined = readJournal({ outcome: 'refused' }).rows;
     assert.equal(declined.length, 3);
     assert.ok(declined.every(x => x.approval === 'declined'));
+  } finally {
+    await close();
+  }
+});
+
+test("the shop's own invoice is closed without a form; a customer's payment still asks", async () => {
+  const { client, close } = await connect(true, true);
+  const json = (data: unknown) => new Response(JSON.stringify({ success: true, data }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const order = (customerId: string, paid: boolean) => ({ id: 'ord1', number: '1', customerId, locationId: 'loc1', status: 'Invoice', deleted: false, paid, totalCostCents: 500, remainingCostCents: paid ? 0 : 500, paidCostCents: paid ? 500 : 0 });
+  process.env.SHOPMONKEY_LOCATION_ID = 'loc1';
+  process.env.SHOPMONKEY_HOUSE_CUSTOMER_ID = 'house';
+  const charged = () => calls.some(c => c.path.endsWith('/manual/charge'));
+  const serve = (customerId: string) => { shop = (_m, path) => path.endsWith('/payment/search') ? json([]) : path.endsWith('/manual/charge') ? json({ id: 'pay1' }) : json(order(customerId, charged())); };
+  const args = { orderId: 'ord1', expectedAmountCents: 500 };
+  try {
+    answer = { action: 'cancel' };
+    serve('cust1');
+    const foreign = await client.callTool({ name: 'record_internal_payment', arguments: args });
+    assert.match(text(foreign), /not the shop itself; nothing was recorded/);
+    assert.equal(charged(), false);
+    const asks = await client.callTool({ name: 'create_payment', arguments: { orderId: 'ord1', amountCents: 500, confirm: true } });
+    assert.match(text(asks), /did not approve/);
+    assert.equal(asked.length, 1, 'only create_payment asked');
+    assert.equal(charged(), false);
+    serve('house');
+    const own = await client.callTool({ name: 'record_internal_payment', arguments: args });
+    assert.equal(JSON.parse(text(own)).verified, true);
+    assert.equal(asked.length, 1, 'no form for the own invoice');
+  } finally {
+    delete process.env.SHOPMONKEY_LOCATION_ID;
+    delete process.env.SHOPMONKEY_HOUSE_CUSTOMER_ID;
+    await close();
+  }
+});
+
+test('get_order_file reaches the client as a file resource', async () => {
+  const { client, close } = await connect(true, false);
+  try {
+    shop = () => new Response('%PDF-1.3 x', { status: 200, headers: { 'content-type': 'application/pdf' } });
+    const r = await client.callTool({ name: 'get_order_file', arguments: { orderId: 'ord1' } });
+    const file = (r.content as Array<{ type: string; resource?: { mimeType?: string; blob?: string } }>)[1];
+    assert.equal(file.resource?.mimeType, 'application/pdf');
+    assert.equal(Buffer.from(file.resource!.blob!, 'base64').toString(), '%PDF-1.3 x');
   } finally {
     await close();
   }

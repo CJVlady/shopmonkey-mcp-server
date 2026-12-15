@@ -46,6 +46,7 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `MCP_ENABLE_WRITES` | Required; production value `true` by CJ's decision of 2026-12-14 (see STANDALONE-BRIDGE.md, Required configuration) |
 | `SHOPMONKEY_COMPANY_ID` | Required for production; with the location ID, scopes every catalog read |
 | `SHOPMONKEY_LOCATION_ID` | Required for production; default location for legacy tools and scope check for catalog tools |
+| `SHOPMONKEY_HOUSE_CUSTOMER_ID` | Optional; the ID of the shop's own customer record. Turns on `record_internal_payment` for that customer's invoices; unset, the tool refuses every order |
 | `MCP_AUTH_TOKEN` | Optional independent CLI/diagnostic credential |
 | `JOURNAL_PATH` | Optional; the write journal's SQLite file. Default: `write-journal.sqlite` beside `OAUTH_STATE_PATH` (on the volume); in memory when neither is set |
 | `SENTRY_DSN` | Optional; turns on error reporting to Sentry (project `shopmonkey-mcp` in the `dexdmscom` organization). A DSN is not a secret but stays in Railway Variables |

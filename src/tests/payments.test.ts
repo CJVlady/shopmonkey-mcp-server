@@ -201,11 +201,10 @@ describe('create_payment', () => {
 // ─── record_internal_payment ──────────────────────────────────────────────────
 
 describe('record_internal_payment', () => {
-  beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test-key-123'; delete process.env.SHOPMONKEY_LOCATION_ID; });
-  afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; if (originalLocationId) process.env.SHOPMONKEY_LOCATION_ID = originalLocationId; });
+  beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test-key-123'; process.env.SHOPMONKEY_LOCATION_ID = 'loc-1'; process.env.SHOPMONKEY_HOUSE_CUSTOMER_ID = 'house'; });
+  afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; delete process.env.SHOPMONKEY_HOUSE_CUSTOMER_ID; delete process.env.SHOPMONKEY_LOCATION_ID; if (originalLocationId) process.env.SHOPMONKEY_LOCATION_ID = originalLocationId; });
 
-  const house = { customerType: 'Fleet', companyName: 'Test Motors Inc.' };
-  const invoice = { id: 'ord-1', number: '5701', locationId: 'loc-1', status: 'Invoice', deleted: false, hasPayments: false, paid: false, totalCostCents: 36928, remainingCostCents: 36928, paidCostCents: 0, customer: house };
+  const invoice = { id: 'ord-1', number: '5701', locationId: 'loc-1', status: 'Invoice', deleted: false, hasPayments: false, paid: false, totalCostCents: 36928, remainingCostCents: 36928, paidCostCents: 0, customerId: 'house', customer: { customerType: 'Fleet', companyName: 'Test Motors Inc.' } };
   const at = (url: string) => new URL(url).pathname.replace(/^.*\/v3/, '');
 
   /** A shop that answers by route; the charge settles the order unless `sticks`. */
@@ -223,7 +222,7 @@ describe('record_internal_payment', () => {
         return new Response(JSON.stringify({ success: true, data: { id: 'pay-1' } }), { status: 200 });
       }
       if (opts.blindAfter && charges().length) return new Response('{}', { status: 400 });
-      const data = path === '/integration/payment/search' ? opts.payments ?? [] : path === '/location' ? [{ id: 'loc-1', name: 'Test Motors Inc.' }, { id: 'loc-2', name: 'Other' }] : now;
+      const data = path === '/integration/payment/search' ? opts.payments ?? [] : now;
       return new Response(JSON.stringify({ success: true, data }), { status: 200 });
     }) as typeof fetch;
   }
@@ -242,12 +241,10 @@ describe('record_internal_payment', () => {
 
   it('refuses everything else before any write', async () => {
     const cases: Array<[string, Record<string, unknown>, Parameters<typeof shop>[1]?, Record<string, unknown>?]> = [
-      ['a customer', { customer: { customerType: 'Customer', companyName: null, firstName: 'A' } }],
-      ['a person with the shop name', { customer: { customerType: 'Customer', companyName: 'Test Motors Inc.' } }],
-      ['another fleet', { customer: { customerType: 'Fleet', companyName: 'Test Motors Inc. of Ohio' } }],
-      ["another location's name", { customer: { customerType: 'Fleet', companyName: 'Other' } }],
-      ['an unknown location', { locationId: 'loc-9' }],
-      ['no customer', { customer: null }],
+      ['a customer', { customerId: 'cust-1' }],
+      ['another record with the shop name', { customerId: 'cust-2', customer: { customerType: 'Fleet', companyName: 'Test Motors Inc.' } }],
+      ['no customer', { customerId: null }],
+      ['another location', { locationId: 'loc-2' }],
       ['an estimate', { status: 'Estimate' }],
       ['a repair order', { status: 'RepairOrder' }],
       ['deleted', { deleted: true }],
@@ -269,11 +266,35 @@ describe('record_internal_payment', () => {
   });
 
   it('refuses a missing id or an amount that is not whole cents, without a request', async () => {
-    for (const args of [{ orderId: '' }, { expectedAmountCents: undefined }, { expectedAmountCents: 369.28 }, { expectedAmountCents: 0 }, { expectedAmountCents: '36928' }]) {
+    for (const args of [{ orderId: '' }, { orderId: '..' }, { orderId: 'a/b' }, { expectedAmountCents: undefined }, { expectedAmountCents: 369.28 }, { expectedAmountCents: 0 }, { expectedAmountCents: '36928' }]) {
       shop();
       assert.equal((await call(args)).isError, true);
       assert.equal(capturedRequests.length, 0);
     }
+  });
+
+  it('refuses while the shop record or the location is not set on the server', async () => {
+    for (const name of ['SHOPMONKEY_HOUSE_CUSTOMER_ID', 'SHOPMONKEY_LOCATION_ID']) {
+      const was = process.env[name];
+      for (const value of [undefined, '', ' ']) {
+        if (value === undefined) delete process.env[name]; else process.env[name] = value;
+        shop({ customerId: value ?? null, ...(name === 'SHOPMONKEY_LOCATION_ID' ? { customerId: 'house', locationId: value } : {}) });
+        assert.equal((await call()).isError, true, `${name}=${JSON.stringify(value)}`);
+        assert.equal(charges().length, 0);
+      }
+      process.env[name] = was;
+    }
+  });
+
+  it('after an unclear answer it warns, and refuses a second payment on that order only', async () => {
+    const one = { id: 'ord-5xx' }; const args = { orderId: 'ord-5xx' };
+    shop(one, { chargeStatus: 502 });
+    assert.match((await call(args)).content[0].text, /may have been recorded/);
+    shop(one);
+    assert.match((await call(args)).content[0].text, /without a clear answer.*nothing was recorded/);
+    assert.equal(charges().length, 0);
+    shop();
+    assert.equal(JSON.parse((await call()).content[0].text).verified, true, 'another order is not held');
   });
 
   it('two calls at once record one payment', async () => {

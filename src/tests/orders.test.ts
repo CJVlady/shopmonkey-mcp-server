@@ -272,16 +272,18 @@ describe('get_order_file', () => {
 
   it('answers with the invoice PDF as a blob resource', async () => {
     const urls = answer('application/pdf');
-    const r = await orders.handlers.get_order_file({ orderId: 'a/b' }) as unknown as { content: Array<{ type: string; text?: string; resource?: { uri: string; mimeType: string; blob: string } }> };
-    assert.ok(urls[0].includes('/order/a%2Fb/pdf?document_type=invoice'), urls[0]);
+    const r = await orders.handlers.get_order_file({ orderId: 'ord-9' }) as unknown as { content: Array<{ type: string; text?: string; resource?: { uri: string; mimeType: string; blob: string } }> };
+    assert.ok(urls[0].includes('/order/ord-9/pdf?document_type=invoice'), urls[0]);
     assert.equal(JSON.parse(r.content[0].text!).byteLength, 10);
     assert.equal(r.content[1].type, 'resource');
-    assert.deepEqual(r.content[1].resource, { uri: 'shopmonkey-file://order/a%2Fb/invoice.pdf', mimeType: 'application/pdf', blob: Buffer.from('%PDF-1.3 x').toString('base64') });
+    assert.deepEqual(r.content[1].resource, { uri: 'shopmonkey-file://order/ord-9/invoice.pdf', mimeType: 'application/pdf', blob: Buffer.from('%PDF-1.3 x').toString('base64') });
   });
 
-  it('refuses an answer that is not a PDF, and a missing id', async () => {
+  it('refuses an answer that is not a PDF, and a bad id or document type without a request', async () => {
     answer('application/json');
     assert.equal((await orders.handlers.get_order_file({ orderId: 'o' })).isError, true);
-    assert.equal((await orders.handlers.get_order_file({})).isError, true);
+    const urls = answer('application/pdf');
+    for (const args of [{}, { orderId: '..' }, { orderId: 'a/b' }, { orderId: 'o', documentType: '../x' }]) assert.equal((await orders.handlers.get_order_file(args)).isError, true);
+    assert.equal(urls.length, 0);
   });
 });
