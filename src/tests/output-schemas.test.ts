@@ -46,7 +46,10 @@ const scoped = (extra: Record<string, unknown> = {}) => ({ id: 'x1', companyId: 
 test('at least 20 read tools declare an output schema; every schema is an object schema that compiles', async () => {
   const listed = (await client.listTools()).tools;
   const typed = listed.filter(t => t.outputSchema);
-  assert.ok(typed.length >= 20, `typed tools: ${typed.length}`);
+  // Full profile with the scope set: 8 own-shape tools, get_api_data, 19 named read routes, 17 scoped tools.
+  assert.equal(typed.length, 45, `typed tools: ${typed.map(t => t.name).join(', ')}`);
+  assert.equal(OUTPUT_SCHEMAS.size, 45);
+  assert.equal(listed.find(t => t.name === 'get_order_pdf')?.outputSchema, undefined, 'binary answers are not sent twice');
   for (const name of ['get_api_data', 'get_order', 'search_purchase_orders', 'search_part_returns', 'get_purchase_order', 'list_vendors',
     'list_order_parts', 'get_order_parts_summary', 'server_status', 'get_write_journal', 'search_api_routes', 'get_api_route', 'search_customers']) {
     assert.ok(typed.some(t => t.name === name), `${name} has an outputSchema`);
@@ -87,6 +90,14 @@ test('an error answer carries no structuredContent', async () => {
   const r = await client.callTool({ name: 'get_api_route', arguments: { routeId: 'GET /no/such/route' } });
   assert.equal(r.isError, true);
   assert.equal(r.structuredContent, undefined);
+});
+
+test('through the server, an answer that does not fit becomes an error that keeps the whole text', async () => {
+  replies = [{ success: true, data: 'not a record' }];
+  const r = await client.callTool({ name: 'get_order', arguments: { id: 'x1' } });
+  assert.equal(r.isError, true);
+  assert.equal(r.structuredContent, undefined);
+  assert.match(text(r), /did not match this tool's declared output \(the answer is not a JSON object\)\. The answer follows:\n"not a record"/);
 });
 
 test('an answer that does not fit its schema becomes an error that keeps the whole text', () => {

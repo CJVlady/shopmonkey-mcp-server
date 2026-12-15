@@ -1,5 +1,5 @@
 {
-  "about": "Shop tasks phrased the way Northwest Motors asks them, with the tool(s) a client should reach for first. A pick is right when it is in expect. Run: npm run eval:tools (needs ANTHROPIC_API_KEY), or hand evals/tool-choice-prompt.json to any model and score its picks with --score.",
+  "about": "Shop tasks phrased the way Northwest Motors asks them, with the tool(s) a client should reach for first. A pick is right when it is in expect. Run: npm run eval:tools (needs ANTHROPIC_API_KEY), or write the prompt file with --prompt <file>, hand it to any model or agent, and score its picks with --score <file>. The accepted answers were written by the author of the tool descriptions; there is no held-out set.",
   "tasks": [
     { "id": "board-open", "task": "Show me every open repair order on the board with its services, vehicle and customer.", "expect": ["list_orders", "get_api_data"] },
     { "id": "column-parts", "task": "Which cars are sitting in the Parts Ordered column right now?", "expect": ["list_workflow_statuses", "list_workflow_orders"] },

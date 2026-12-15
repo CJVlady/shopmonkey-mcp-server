@@ -120,28 +120,32 @@ error. Both protocol eras expose the same instructions, prompts and resources (`
 
 ### Typed outputs (4.7.0)
 
-46 read tools list an `outputSchema` and answer with `structuredContent` (the same object as their JSON text), so a
-client can read fields without parsing text (`src/output-schemas.ts`):
+45 read tools list an `outputSchema` and answer with `structuredContent` (the same object as their JSON text), so a
+client can read fields without parsing text (`src/output-schemas.ts`). The 17 scoped tools are listed only when the
+company and location IDs are set, and the 19 named read routes leave the list in the compact profile:
 
 | Shape | Tools |
 |---|---|
 | Route read: `route`, `request`, `data`, `meta` | `get_api_data` and every named read route (`list_order_parts`, `get_order_parts_summary`, `search_purchase_orders`, `get_purchase_order_activity`, `search_part_returns`, `get_part_return`, `search_inventory_parts`, `list_messages`...) |
 | Scoped record: `record`, `scope` | `get_purchase_order`, `get_vendor`, `get_inspection`, `get_role` and the other scoped `get_` tools |
 | Scoped page: `rows`, `scope`, `requested`, `nextSkip`, `total`, `hasMore` | `list_purchase_orders`, `list_vendors`, `list_inspections` and the other scoped `list_` tools |
-| Record: the Shopmonkey record | `get_order`, `get_customer`, `get_vehicle` |
+| Record: the Shopmonkey record (the schema only says it is an object with a string `id`) | `get_order`, `get_customer`, `get_vehicle` |
 | Own shape | `server_status`, `get_write_journal`, `search_api_routes`, `get_api_route`, `search_customers` |
 
 Each schema states only what this server's code always sets; Shopmonkey's records inside stay open objects. The server
 checks every answer against its schema before sending it: an answer that does not fit (none is known) comes back as an
-error that still carries the whole text, and is reported to Sentry. Tools that answer with a bare list (`list_orders`,
+error that still carries the whole text, and is reported to Sentry. A typed answer travels twice (text and structure),
+so `get_order_pdf` (up to 10 MiB of base64) is left out. Tools that answer with a bare list (`list_orders`,
 `list_labels`, `list_users`, `list_canned_services`...) keep a text answer only.
 
 ### Tool-choice eval
 
 `evals/tool-choice.json` holds 42 shop tasks in the shop's own words with the tool a client should call first.
 `npm run eval:tools` asks a model (needs `ANTHROPIC_API_KEY`; `EVAL_MODEL`, default `claude-haiku-5-5`) with the full
-168-tool list and the server instructions; `--prompt` and `--score` run it with any other model or agent. On
-2026-12-15 a Haiku-class agent given only the tool list and instructions picked the right tool for 42 of 42 tasks.
+168-tool list and the server instructions; `--prompt` and `--score` run it with any other model or agent (exit 2 means
+nothing was run). On 2026-12-15 an agent on a Haiku model, given only the `--prompt` file (tool list and instructions),
+picked an accepted tool for 42 of 42 tasks. The accepted answers were written by the author of the tool descriptions and
+allow one to three tools per task, so this is a regression check on descriptions, not an independent benchmark.
 
 ## Help center (3 tools)
 

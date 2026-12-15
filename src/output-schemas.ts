@@ -24,7 +24,7 @@ const ROUTE_READ: Schema = {
     },
     request: { type: 'object', properties: { method: { type: 'string' }, path: { type: 'string' }, query: { type: 'object' } }, required: ['method', 'path'] },
     data: { description: 'Shopmonkey\'s answer: a record, a list of records, or null' },
-    meta: { type: 'object', description: 'Paging from Shopmonkey: total, hasMore' },
+    meta: { description: 'Paging from Shopmonkey: total, hasMore' },
     meaning: { type: 'string', description: 'What an empty answer means on this route' },
     scope: { type: 'object', properties: { withheldRows: { type: 'integer' }, reason: { type: 'string' } } },
   },
@@ -126,12 +126,15 @@ const BY_TOOL: Record<string, Schema> = {
   },
 };
 
+const BINARY_TOOLS = new Set(['get_order_pdf']);
+
 function build(): Map<string, Schema> {
   const out = new Map<string, Schema>(Object.entries(BY_TOOL));
   out.set('get_api_data', ROUTE_READ);
   for (const [name, routeId] of routeTools.NAMED_ROUTES) {
     const route = findRoute({ routeId });
-    if (route && routeAccess(route) === 'read') out.set(name, ROUTE_READ);
+    // get_order_pdf answers with up to 10 MiB of base64: a second copy as structuredContent would double it.
+    if (route && routeAccess(route) === 'read' && !BINARY_TOOLS.has(name)) out.set(name, ROUTE_READ);
   }
   for (const t of scopedApi.definitions) out.set(t.name, t.name.startsWith('get_') ? SCOPED_DETAIL : SCOPED_LIST);
   return out;
