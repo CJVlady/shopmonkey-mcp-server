@@ -2,6 +2,7 @@ import type { Tool } from '../types/tools.js';
 import { findRoute, LIVE_NOTES, needsConfirmation, routeAccess, type FieldSpec, type RouteSpec } from '../catalog/index.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { executeRoute } from './api.js';
+import * as purchasing from './purchasing.js';
 
 // Named tools for the shop-floor work a service writer, parts person and
 // technicians do every day. Each one is a thin, typed front for a single
@@ -69,9 +70,11 @@ export const NAMED_ROUTES: ReadonlyArray<readonly [name: string, routeId: string
   ['search_purchase_orders', 'POST /purchase_order/search'],
   ['get_purchase_order_activity', 'GET /purchase_order/:id/activity'],
   ['search_part_returns', 'POST /part_return/search'],
-  // Web-app routes (catalog/webapp-routes.ts): returns and cores, vendor invoice numbers on purchase orders
+  // Web-app routes (catalog/webapp-routes.ts): returns and cores, vendor invoice numbers on purchase orders.
+  // receive_purchase_order and create_part_return read before they write: they live in purchasing.ts.
   ['get_part_return', 'GET /part_return/:id'],
   ['update_part_return', 'PUT /part_return/:id'],
+  ['delete_part_return', 'DELETE /part_return/:id'],
   ['update_purchase_order', 'PUT /purchase_order/:id'],
   ['add_internal_note', 'POST /message/internal'],
   // Customer contacts and vehicle logs
@@ -145,7 +148,7 @@ function routeFor(routeId: string): RouteSpec {
   return route;
 }
 
-export const definitions: Tool[] = NAMED_ROUTES.map(([name, routeId]) => {
+export const definitions: Tool[] = [...NAMED_ROUTES.map(([name, routeId]): Tool => {
   const route = routeFor(routeId);
   const verb = routeAccess(route) === 'read' ? 'Reads' : 'Changes live data';
   return {
@@ -153,9 +156,9 @@ export const definitions: Tool[] = NAMED_ROUTES.map(([name, routeId]) => {
     description: `${route.title}${route.description && route.description !== route.title ? ` — ${route.description}` : ''}. ${verb}: Shopmonkey ${route.method} /v3${route.path}.${LIVE_NOTES[routeId] ? ` ${LIVE_NOTES[routeId]}` : ''}`,
     inputSchema: inputSchemaFor(route),
   };
-});
+}), ...purchasing.definitions];
 
-export const handlers: ToolHandlerMap = Object.fromEntries(NAMED_ROUTES.map(([name, routeId]) => {
+export const handlers: ToolHandlerMap = { ...Object.fromEntries(NAMED_ROUTES.map(([name, routeId]) => {
   const route = routeFor(routeId);
   return [name, async (args: Record<string, unknown>) => {
     const pathParams: Record<string, unknown> = {};
@@ -166,4 +169,4 @@ export const handlers: ToolHandlerMap = Object.fromEntries(NAMED_ROUTES.map(([na
     }
     return executeRoute(route, { pathParams, query: args.query, body: args.body, confirm: args.confirm });
   }];
-}));
+})), ...purchasing.handlers };

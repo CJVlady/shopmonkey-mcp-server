@@ -24,7 +24,8 @@ const writePlan = writes
   .map((s) => {
     const route = findRoute({ routeId: s.routeId });
     const generic = routeAccess(route) === 'read' ? 'get_api_data' : 'execute_api_write';
-    return { ...s, tool: named[s.routeId] ?? generic, generic, confirm: needsConfirmation(route, fill(s.path), fill(s.body)) };
+    // A tool step (receive_purchase_order, create_part_return) keeps its tool; its gate follows the route it writes.
+    return { ...s, tool: s.tool ?? named[s.routeId] ?? generic, generic, confirm: needsConfirmation(route, fill(s.path), fill(s.body)) };
   });
 
 const source = readFileSync(here('reads-runner.template.js'), 'utf8');
@@ -39,5 +40,5 @@ const runner = readFileSync(here('e2e-runner.template.js'), 'utf8')
 if (/__READS__|__WRITES__|__FILL_POOL__/.test(runner)) throw new Error('a placeholder in e2e-runner.template.js was not replaced');
 writeFileSync(here('runner-e2e.js'), runner);
 console.log('e2e reads', readPlan.length, '(named tools', readPlan.filter((r) => r.tool !== 'get_api_data').length + ')',
-  'writes', writePlan.length, '(named tools', writePlan.filter((s) => s.tool !== s.generic).length + ',',
+  'writes', writePlan.length, '(named tools', writePlan.filter((s) => s.tool !== s.generic).length + ',', 'purchasing', writePlan.filter((s) => s.e2eOnly).length + ',',
   'confirm-gated', writePlan.filter((s) => s.confirm).length + ')');

@@ -28,14 +28,14 @@ flowchart TB
 
     subgraph Core
         SRV["server.ts<br/>createServer()"]
-        REG["Tool Registry<br/>164 tools (70 legacy + 17 scoped + 4 catalog + 69 workflow + 3 help center + server_status), collision-detected, arguments checked; titles and hints from tool-meta.ts"]
+        REG["Tool Registry<br/>167 tools (70 legacy + 17 scoped + 4 catalog + 72 workflow + 3 help center + server_status), collision-detected, arguments checked; titles and hints from tool-meta.ts"]
         GUIDE["instructions.ts, prompts.ts, resources.ts<br/>operating guide, 5 prompts, 3 catalog resources (no Shopmonkey call)"]
         CLIENT["client.ts<br/>HTTP client + resilience"]
     end
 
     subgraph Tool Modules ["17 Tool Modules (src/tools/)"]
         APIX["api — catalog tools (every route)"]
-        RTE["route-tools — 69 workflow tools"]
+        RTE["route-tools — 72 workflow tools"]
         SCP[scoped-api]
         LBL[labels]
         ORD[orders]
@@ -196,8 +196,8 @@ shopmonkey-mcp-server/
 │   ├── resources.ts          # Catalog summary, route contract template, refused routes
 │   ├── catalog/
 │   │   ├── routes.generated.ts  # 390 documented routes (generated from shopmonkey.dev)
-│   │   ├── webapp-routes.ts  # 4 routes read from the web app's code, curated and live-tested
-│   │   ├── webapp-census.generated.ts  # 672 more app routes and 153 refused ones (scripts/generate-webapp-census.mjs)
+│   │   ├── webapp-routes.ts  # 7 routes read from the web app's code, curated (4 live-tested)
+│   │   ├── webapp-census.generated.ts  # 669 more app routes and 153 refused ones (scripts/generate-webapp-census.mjs)
 │   │   ├── webapp-paths.baseline.txt  # /v3 paths in the web app's code (scripts/webapp-drift.mjs)
 │   │   ├── index.ts          # Route lookup, access class, request validation, confirmation rules
 │   │   └── types.ts
@@ -219,7 +219,7 @@ shopmonkey-mcp-server/
 │   │   ├── labels.ts         # 3 tools
 │   │   ├── scoped-api.ts     # 17 scoped read tools
 │   │   ├── api.ts            # 4 catalog tools: every documented route
-│   │   ├── route-tools.ts    # 69 workflow tools built from the catalog
+│   │   ├── route-tools.ts    # 72 workflow tools built from the catalog
 │   │   ├── help-center.ts    # 3 help center tools
 │   │   └── status.ts         # server_status
 │   └── tests/

@@ -29,7 +29,7 @@ Two different things are covered:
 | Features / Customers | 8 | API | Customers (incl. fleets), emails, phones, vehicles, messages. Overpayment credits: web app only |
 | Features / Calendar | 6 | Partly | Appointments: create, change, search. Reminder and calendar settings: web app only |
 | Features / Inspections | 5 | API | Inspections, items, templates, quick notes; sending to the customer is `POST /message` (inspection share) |
-| Features / Inventory | 10 | Partly | Parts, tires, fees, labor, categories, tire models, brands, vendors, part reservation, returns search, availability. Web app only: creating and receiving purchase orders (the API reads, searches and deletes them), barcode and TIN scanning, bulk adjustments as a tool |
+| Features / Inventory | 10 | Partly | Parts, tires, fees, labor, categories, tire models, brands, vendors, part reservation, returns search, availability. Receiving purchase orders, creating manual draft POs, and part and core returns from start to refund go through the web app's own routes (`receive_purchase_order`, `create_part_return`, `update_part_return`, `delete_part_return`). Web app only: barcode and TIN scanning, bulk adjustments as a tool |
 | Features / Payments on Orders | 7 | Partly | Recording payments, deposits, bulk payments and refunds (money: owner's yes), statements. Web app only: coupons, sending receipts |
 | Features / Time Clocks | 1 | API | Clock in/out, timesheets, notes, users on the clock |
 | Features / General | 12 | Partly | Labels (tags), global search through the search routes, internal notes on orders, restore (undelete). Web app only: audit logs, dashboards, import templates, lists and workflow views, keyboard shortcuts, oil stickers |
@@ -55,8 +55,8 @@ Two different things are covered:
 The day-to-day shop loop is all reachable: build and price the order, approve, assign technicians, inspect, clock
 time, move it through the columns, invoice, record the payment, label it. The parts that are not:
 
-1. Purchase orders are created and received in the web app (or by the parts integrations). The MCP reads, searches
-   and deletes them.
+1. Purchase orders are placed with vendors in the web app (or by the parts integrations). The MCP reads, searches,
+   receives and deletes them, creates manual drafts, and runs part and core returns to the refund.
 2. Built-in reports are web app only. The MCP computes from the records instead.
 3. Parts ordering through PartsTech, Nexpart and RepairLink, QuickBooks sync, card readers and payouts, CRM
    campaigns and accounting stay in the web app.

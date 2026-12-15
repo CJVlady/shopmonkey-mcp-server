@@ -81,7 +81,7 @@ test('initialize carries the operating guide, and it names only tools and prompt
 
 test('every tool has a readable title and all four hints', async () => {
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 164);
+  assert.equal(tools.length, 167);
   const titles = new Set<string>();
   for (const t of tools) {
     assert.ok(t.title && /^[A-Z]/.test(t.title) && !t.title.includes('_') && t.title !== t.name, `${t.name}: "${t.title}"`);
@@ -222,10 +222,10 @@ test('the catalog summary counts routes and tools, without calling Shopmonkey', 
   const summary = JSON.parse(textOf(await client.readResource({ uri: 'shopmonkey://catalog/summary' })));
   const censusReads = WEBAPP_CENSUS.filter(r => r.access === 'read').length;
   assert.deepEqual(summary.documented, { routes: ROUTES.length, reads: 146, writes: 244, resources: 46 });
-  assert.equal(summary.webApp.curated, 4);
+  assert.equal(summary.webApp.curated, 7);
   assert.deepEqual(summary.webApp.census, { build: '8fd85031', routes: WEBAPP_CENSUS.length, reads: censusReads, writes: WEBAPP_CENSUS.length - censusReads });
   assert.deepEqual(summary.never, { routes: Object.keys(WEBAPP_NEVER).length + 1, documented: 1, webApp: Object.keys(WEBAPP_NEVER).length });
-  assert.deepEqual(summary.tools, { registered: 164, listed: 164 });
+  assert.deepEqual(summary.tools, { registered: 167, listed: 167 });
   process.env.MCP_ENABLE_WRITES = 'false';
   const readOnly = JSON.parse(textOf(await client.readResource({ uri: 'shopmonkey://catalog/summary' })));
   assert.equal(readOnly.tools.listed, (await client.listTools()).tools.length);

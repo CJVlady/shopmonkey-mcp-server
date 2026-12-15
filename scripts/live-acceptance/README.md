@@ -12,7 +12,8 @@ tab with that tab's own session token, which never leaves the page.
 4. Writes: `node scripts/live-acceptance/gen-writes.mjs` writes `runner-writes.js`. It creates a test customer,
    vehicle and order with no email or phone, exercises 49 write routes on them (including a 1-cent manual
    payment that is deleted right away) and soft-deletes everything at the end. Run it only with the owner's
-   approval. Results land in `window.__w.out`.
+   approval. Results land in `window.__w.out`. The purchasing chain (below) is skipped here: it goes through MCP tools
+   that read before they write.
 
 5. End to end through the deployed server (it writes test records, so run it only with the owner's approval): run steps 2 and 4's generators, then
    `node scripts/live-acceptance/gen-e2e.mjs` writes `runner-e2e.js`. Open `<server>/health` in a browser, run
@@ -23,7 +24,12 @@ tab with that tab's own session token, which never leaves the page.
    orders with their lines, the orderby object, a web-app read of a part return, four bodies the validator must refuse
    before they reach Shopmonkey, `server_status` when the server lists it, the negotiated protocol version, and `tools/list` plus `tools/call` over protocol 2026-07-28 on the same endpoint), a refused
    request with an undocumented field, and the write chain without the payment steps (through the named tool
-   where one exists, else `execute_api_write`). Every step that needs `confirm` is sent once without it and
+   where one exists, else `execute_api_write`). The chain includes purchasing on the test order (14 steps): a manual
+   draft PO for the test part line under the first active vendor (`POST /purchase_order`, note "MCP acceptance"),
+   `receive_purchase_order` for the full quantity with a test invoice number, a read-back of the PO, then a part return
+   and a core return one after the other (`create_part_return`, `update_part_return` to Returned and to Refunded with
+   credit memo `MCP-ACC-CM-1`, a read-back, `delete_part_return`), and `DELETE /purchase_order/:id`, before the line and
+   order cleanup. Every step that needs `confirm` is sent once without it and
    must be refused (`gate: GATED`) before it is sent with it. The access token stays in the page; results land
    in `window.__e2e` (in Node: `drive-node.mjs` runs the same runner and writes `result.json`; `orphanRisk` lists any create step that timed out, so its record may exist without an ID:
    search Shopmonkey for "MCP acceptance"). This is live acceptance, not the read-only deployment acceptance in

@@ -120,6 +120,11 @@
   };
   const capture = (spec, data) => {
     if (spec === 'id') return data && (data.id || (data.current && data.current.id) || (data.authorization && data.authorization.id) || (Array.isArray(data) && data[0] && data[0].id)) || undefined;
+    // at:parts.0.id reads one value by its path in the answer.
+    if (spec.startsWith('at:')) {
+      const value = spec.slice(3).split('.').reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), data);
+      return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+    }
     const kind = spec.slice(0, spec.indexOf(':'));
     const value = spec.slice(spec.indexOf(':') + 1);
     const hit = findBy(data, (o) => o[kind] === value && typeof o.id === 'string');
@@ -140,6 +145,20 @@
       };
     },
     pricing: (d) => ({ hasTotals: Boolean(d) && typeof d === 'object' && ['laborCents', 'partsCents', 'feesCents'].every((k) => typeof d[k] === 'number') }),
+    // Purchasing: what Shopmonkey answered, not what was sent (it ignores what it does not take, without an error).
+    poCreated: (d) => ({ draft: Boolean(d) && d.status === 'Draft', manual: Boolean(d) && !d.provider, vendor: Boolean(d) && d.vendorId === vars.vendorId,
+      lineLinked: Boolean(d && Array.isArray(d.parts) && d.parts[0] && d.parts[0].part && d.parts[0].part.id === vars.partId) }),
+    poReceive: (d, p) => ({ verified: Boolean(p) && p.verified === true, fulfilled: Boolean(p) && p.statusAfter === 'Fulfilled', differences: p && p.differences }),
+    poReceived: (d) => {
+      const line = d && Array.isArray(d.parts) ? d.parts.find((x) => x.id === vars.poLineId) || {} : {};
+      return { fulfilled: Boolean(d) && d.status === 'Fulfilled', received2of2: line.receivedQuantity === 2 && line.quantity === 2,
+        invoiceNumber: Boolean(d) && d.invoiceNumber === 'MCP-ACC-1', numberKept: Boolean(d) && String(d.number) === String(vars.poNumber),
+        noteKept: Boolean(d) && /MCP acceptance: test PO/.test(d.note || ''), vendorKept: Boolean(d) && d.vendorId === vars.vendorId };
+    },
+    returnCreated: (d, p) => ({ linked: Boolean(d) && d.partId === vars.partId, type: d && d.returnType, vendorId: (d && d.vendorId) || null,
+      vendorFromLine: Boolean(d) && d.vendorId === vars.vendorId, poLink: (d && d.purchaseOrderPartId) || null, warning: (p && p.warning) || null }),
+    returnRefunded: (d) => ({ refunded: Boolean(d) && d.status === 'Refunded', credit: Boolean(d) && d.creditInvoiceNumber === 'MCP-ACC-CM-1' && d.creditMethod === 'Credit',
+      returnedDate: Boolean(d && d.returnedDate), refundedDate: Boolean(d && d.refundedDate) }),
   };
   async function dataOf(routeId, query) {
     const out = await tool('get_api_data', { routeId, ...(query ? { query } : {}) });
@@ -156,15 +175,23 @@
     vars.status1 = statuses[0] && statuses[0].id;
     vars.status2 = statuses[1] && statuses[1].id;
     vars.now = new Date().toISOString();
-    E.writePre = { me: Boolean(vars.meId), label: Boolean(vars.labelId), statuses: statuses.length };
+    // The test PO goes under an existing vendor (first active one listed); it places no order with it.
+    const vendor = ((await dataOf('GET /vendor', { limit: 50 })) || []).find((v) => v && v.id && !v.deleted);
+    vars.vendorId = vendor && vendor.id;
+    E.writePre = { me: Boolean(vars.meId), label: Boolean(vars.labelId), statuses: statuses.length, vendor: Boolean(vars.vendorId) };
     for (const s of WRITES) {
       const pathParams = subst(s.path);
       const query = subst(s.query);
       const body = s.body === undefined ? undefined : subst(s.body);
-      if (hasUndef(pathParams) || (s.body !== undefined && hasUndef(body))) { rows.push({ key: s.key, verdict: 'SKIPPED' }); continue; }
-      const args = s.tool === s.generic ? { routeId: s.routeId, pathParams } : { ...pathParams };
-      if (query && Object.keys(query).length) args.query = query;
-      if (body !== undefined) args.body = body;
+      const toolArgs = s.args === undefined ? undefined : subst(s.args);
+      if (hasUndef(pathParams) || (s.body !== undefined && hasUndef(body)) || (s.args !== undefined && hasUndef(toolArgs))) { rows.push({ key: s.key, verdict: 'SKIPPED' }); continue; }
+      let args;
+      if (toolArgs) args = toolArgs; // a tool that reads before it writes, called with its own arguments
+      else {
+        args = s.tool === s.generic ? { routeId: s.routeId, pathParams } : { ...pathParams };
+        if (query && Object.keys(query).length) args.query = query;
+        if (body !== undefined) args.body = body;
+      }
       const row = { key: s.key, tool: s.tool };
       let out = null;
       if (s.confirm) {
@@ -180,7 +207,7 @@
       if (out.verdict === 'PASS' && s.capture) {
         for (const [name, spec] of Object.entries(s.capture)) { vars[name] = capture(spec, data); row.captured = Boolean(vars[name]); }
       }
-      if (out.verdict === 'PASS' && s.check) row.check = checks[s.check](data);
+      if (out.verdict === 'PASS' && s.check) row.check = checks[s.check](data, out.parsed);
       if (out.parsed && out.parsed.scopeWarning) row.scopeWarning = out.parsed.scopeWarning;
       rows.push(row);
     }
@@ -320,7 +347,8 @@
 
     E.phase = 'cleanup check';
     const gone = {};
-    for (const [name, routeId] of [['orderId', 'GET /order/:id'], ['customerId', 'GET /customer/:id'], ['vehicleId', 'GET /vehicle/:id'], ['webhookId', 'GET /webhook/:id'], ['inspectionId', 'GET /inspection/:id']]) {
+    for (const [name, routeId] of [['orderId', 'GET /order/:id'], ['customerId', 'GET /customer/:id'], ['vehicleId', 'GET /vehicle/:id'], ['webhookId', 'GET /webhook/:id'], ['inspectionId', 'GET /inspection/:id'],
+      ['poId', 'GET /purchase_order/:id'], ['returnPartId', 'GET /part_return/:id'], ['returnCoreId', 'GET /part_return/:id']]) {
       if (!vars[name]) { gone[name] = 'never created'; continue; }
       const out = await tool('get_api_data', { routeId, pathParams: { id: vars[name] } });
       gone[name] = out.verdict === 'MISSING' ? 'gone (404)' : out.verdict === 'PASS' ? (out.parsed && out.parsed.data && out.parsed.data.deleted ? 'soft-deleted' : 'STILL PRESENT') : out.verdict;
