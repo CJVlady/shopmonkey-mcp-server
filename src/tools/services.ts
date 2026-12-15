@@ -38,6 +38,7 @@ export const definitions: Tool[] = [
         pricing: { type: 'string', enum: ['FixedPrice', 'LineItem'], description: 'Pricing model for a custom service' },
       },
       required: ['orderId'],
+      additionalProperties: false,
     },
   },
   {
@@ -50,12 +51,13 @@ export const definitions: Tool[] = [
         limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
+      additionalProperties: false,
     },
   },
   {
     name: 'get_canned_service',
     description: 'Get detailed information about a single canned service template by its ID.',
-    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The canned service ID' } }, required: ['id'] },
+    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The canned service ID' } }, required: ['id'], additionalProperties: false },
   },
 
   // ── Task 12: Canned service CRUD ──────────────────────────────────────────
@@ -75,6 +77,7 @@ export const definitions: Tool[] = [
         express: { type: 'boolean', description: 'Whether this is an express service' },
         locationId: { type: 'string', description: 'Location ID to associate the service with. Defaults to SHOPMONKEY_LOCATION_ID env var if set.' },
       },
+      additionalProperties: false,
     },
   },
   {
@@ -94,6 +97,7 @@ export const definitions: Tool[] = [
         express: { type: 'boolean', description: 'Whether this is an express service' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
   {
@@ -105,6 +109,7 @@ export const definitions: Tool[] = [
         id: { type: 'string', description: 'The canned service ID to delete' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
 
@@ -120,6 +125,7 @@ export const definitions: Tool[] = [
         itemId: { type: 'string', description: 'The fee line item ID to remove' },
       },
       required: ['cannedServiceId', 'itemId'],
+      additionalProperties: false,
     },
   },
   // Labor line items
@@ -133,6 +139,7 @@ export const definitions: Tool[] = [
         itemId: { type: 'string', description: 'The labor line item ID to remove' },
       },
       required: ['cannedServiceId', 'itemId'],
+      additionalProperties: false,
     },
   },
   // Part line items
@@ -146,6 +153,7 @@ export const definitions: Tool[] = [
         itemId: { type: 'string', description: 'The part line item ID to remove' },
       },
       required: ['cannedServiceId', 'itemId'],
+      additionalProperties: false,
     },
   },
   // Subcontract line items
@@ -159,6 +167,7 @@ export const definitions: Tool[] = [
         itemId: { type: 'string', description: 'The subcontract line item ID to remove' },
       },
       required: ['cannedServiceId', 'itemId'],
+      additionalProperties: false,
     },
   },
   // Tire line items
@@ -172,6 +181,7 @@ export const definitions: Tool[] = [
         itemId: { type: 'string', description: 'The tire line item ID to remove' },
       },
       required: ['cannedServiceId', 'itemId'],
+      additionalProperties: false,
     },
   },
 
@@ -187,6 +197,7 @@ export const definitions: Tool[] = [
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
       required: ['customerId'],
+      additionalProperties: false,
     },
   },
 ];

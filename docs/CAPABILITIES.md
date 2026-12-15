@@ -30,7 +30,7 @@ protocol and checks the exact method, path, query and body that reach the API.
 
 Routes are named `"<METHOD> <path>"`, for example `"POST /order/:orderId/service/:serviceId/labor"`.
 
-### Web app routes (4, not published)
+### Web app routes, curated (4, not published)
 Shopmonkey publishes no route to move a part or core return along or to put the vendor's invoice number on a purchase
 order, although its own web app does both on the same API. These routes were read from the web app's code
 (`src/catalog/webapp-routes.ts`) and go through the same validator, accepting only the fields listed there:
@@ -40,6 +40,22 @@ staff-only note on an order; unlike `POST /message` it never reaches the custome
 an empty change and null values. `search_api_routes` lists them
 with `includeWebApp: true`; each answer marks them `source: webapp`. Receiving a purchase order is not among them: the web
 app does it by saving the whole purchase order, which is too broad to expose safely.
+
+### The rest of the web app (678 routes from the census, 141 refused)
+The web app calls 1165 routes; 344 of them are published. The other 821 were found by reading the app's code as text
+(build 5fea45ca, `scripts/webapp-census`, never run) and are listed in `src/catalog/webapp-census.generated.ts`:
+
+| Kind | Routes | Through | Gate |
+|---|---:|---|---|
+| Reads (GETs, and POSTs the app uses only to read: searches, reports, charts, availability) | 400 | `get_api_data` | none |
+| Writes | 278 | `execute_api_write` | always `confirm: true`; `get_api_route` names the stronger reason (money, deletes, messages, vendor orders, accounting) where the census found one |
+| Never called by an agent | 140 + `POST /user/password` | refused, nothing sent | API keys, sign-in, MFA and passwords, billing and plan purchases, payout accounts and instant payouts, card readers, payment processing settings, third-party credentials and connect/disconnect, bulk import, deleting company data, the customer portal |
+
+Their query keys (any plain name) and bodies pass through as given: Shopmonkey publishes no contract for them.
+`get_api_route` shows the body fields the app's code was seen sending (`bodySeen`), how sure the census is of the method
+(`certainty`) and, after a live probe, what the route answered (`live`). Areas: settings, reports, accounting, payments,
+marketing, integrations, purchasing, inventory, messaging, AI assistant, HQ/multi-shop. `search_api_routes` lists them with
+`includeWebApp: true`, and its `text` filter also matches the area.
 
 ## Help center (3 tools)
 
@@ -351,7 +367,7 @@ Listed in read-only mode.
 | Labels | 3 | Core MCP |
 | Workflow & Locations | 2 | Core MCP |
 | Scoped reads (company + location checked) | 17 | Core MCP |
-| Full API coverage | 4 | Core MCP — every documented route |
+| Full API coverage | 4 | Core MCP — every documented route, and 678 of the web app's own routes |
 | Shop workflow tools | 69 | Core MCP (4 use web app routes, see below) |
 | Help center | 3 | Shopmonkey's own documentation, live |
 | Server status | 1 | Operations — no Shopmonkey call |

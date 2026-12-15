@@ -21,7 +21,7 @@ cloud workspace, calls 1.2 s apart. One sign-in, one token, seven minutes.
 | Undocumented body field | Refused |
 | Write chain on test records | 48 of 48 pass; 17 steps that need `confirm` were refused without it first; services read back with every changed line; pricing totals returned |
 | Cleanup | Test order, customer, vehicle, webhook and inspection all gone (404) |
-| Found | `search_api_routes` ignored a misspelled argument (`query` instead of `text`) and listed all 394 routes. Fixed in 3.6.0: every tool now refuses arguments its schema does not list |
+| Found | `search_api_routes` ignored a misspelled argument (`query` instead of `text`) and listed all 394 routes. Fixed in 3.6.0 (catalog, workflow, help and status tools) and 3.7.0 (the 56 legacy tools): every tool refuses arguments its schema does not list |
 
 ## Run 6: web-app routes and include (v3.5.0), 7:37 PM CT
 

@@ -118,12 +118,23 @@ Two legacy tools call routes the reference does not list: `list_locations` (`GET
 (`GET /webhook`). Both answered normally in the live run of 2026-12-14. A test scans the literal paths in `src/tools/` and the scoped read
 table and fails on any other undocumented route; a path assembled some other way would not be seen by it.
 
+### The web app's own routes (census)
+
+The 678 app-only routes in `src/catalog/webapp-census.generated.ts` come from reading the web app's code, not from a
+published contract, so the server cannot check their query keys or body fields: it passes them through as given and
+gates every write behind `confirm: true`. A route answering `Route ... not found` with the API key means Shopmonkey
+serves it only to a signed-in web session; the live probe records which ones (`live` in `get_api_route`). The census
+infers the method for 358 routes from the app's entity factories (`certainty: medium`); the order and canned-service
+line routes were expanded to the five line types from the published routes. A new app build can add, rename or
+drop routes: `webapp-drift.yml` opens an issue when the paths change, and `scripts/webapp-census` regenerates the list.
+
 ### Confirmation and scope on the catalog tools
 
 With writes enabled, the catalog and workflow tools need `confirm: true` for deletions (DELETE routes and
 `/:action` soft deletes with `delete`), payments and refunds, payment types and terms, statements, customer
 messages, every appointment create or change (Shopmonkey does not document whether it texts or emails the
-customer when the notify flags are left out) and webhook registrations (they send shop events to an outside URL).
+customer when the notify flags are left out), webhook registrations (they send shop events to an outside URL),
+user and role changes, and every web-app write from the census.
 The legacy `create_payment`, `create_appointment`, `update_appointment`, `create_webhook`, `update_webhook`,
 `delete_webhook`, `delete_canned_service` and `remove_canned_service_*` tools need it too. A delete that answers
 `{ success: true }` without data is reported as done; it is not read back. `confirm` is set by the

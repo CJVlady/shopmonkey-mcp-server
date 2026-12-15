@@ -23,6 +23,7 @@ export const definitions: Tool[] = [
         limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
+      additionalProperties: false,
     },
   },
   {
@@ -34,6 +35,7 @@ export const definitions: Tool[] = [
         email: { type: 'string', description: 'Customer email address to search for' },
       },
       required: ['email'],
+      additionalProperties: false,
     },
   },
   {
@@ -45,6 +47,7 @@ export const definitions: Tool[] = [
         phoneNumber: { type: 'string', description: 'Customer phone number to search for' },
       },
       required: ['phoneNumber'],
+      additionalProperties: false,
     },
   },
   {
@@ -56,6 +59,7 @@ export const definitions: Tool[] = [
         id: { type: 'string', description: 'The customer ID' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
   {
@@ -71,6 +75,7 @@ export const definitions: Tool[] = [
         state: { type: 'string', description: 'State' },
         zip: { type: 'string', description: 'ZIP code' },
       },
+      additionalProperties: false,
     },
   },
   {
@@ -88,6 +93,7 @@ export const definitions: Tool[] = [
         zip: { type: 'string', description: 'ZIP code' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
 ];

@@ -33,6 +33,7 @@ export const definitions: Tool[] = [
         id: { type: 'string', description: 'The work order ID' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
   {
@@ -50,6 +51,7 @@ export const definitions: Tool[] = [
         complaint: { type: 'string', description: "Customer's stated concern. This is the order-level note field — what the customer told you." },
         recommendation: { type: 'string', description: 'Shop recommendation / suggested approach, stored alongside the complaint.' },
       },
+      additionalProperties: false,
     },
   },
   {
@@ -65,6 +67,7 @@ export const definitions: Tool[] = [
         name: { type: 'string', description: 'Service name' },
       },
       required: ['orderId', 'serviceId'],
+      additionalProperties: false,
     },
   },
   {
@@ -83,6 +86,7 @@ export const definitions: Tool[] = [
         recommendation: { type: 'string', description: 'Shop recommendation / suggested approach, stored alongside the complaint.' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
 ];

@@ -18,6 +18,31 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.7.0] — 2026-12-15
+
+### Added
+- The Shopmonkey web app's own routes. A census of the web app's code (build 5fea45ca, read as text and never run;
+  `scripts/webapp-census`) found 1165 routes: 344 published on shopmonkey.dev and 821 only in the app (settings,
+  reports, accounting, payments, marketing, integrations, purchasing, inventory, messaging, AI assistant, HQ).
+  678 of them are now reachable through the catalog tools (`src/catalog/webapp-census.generated.ts`,
+  `scripts/generate-webapp-census.mjs`): 400 reads through `get_api_data` (GETs, plus the POSTs the app uses only to
+  read: searches, reports, charts, availability) and 278 writes through `execute_api_write`, every one of them behind
+  `confirm: true` because their contract is read from the app, not published. Their query keys and bodies pass
+  through as given; `get_api_route` shows the body fields seen in the app's code, the census certainty and any
+  stronger reason for the owner's yes. `search_api_routes` lists them with `includeWebApp: true`; `server_status`
+  counts them.
+- Routes no agent may call are refused before anything is sent, with the reason (140 from the app, 1 published):
+  API keys, sign-in, MFA and password, billing and plan purchases, payout accounts and instant payouts, card readers,
+  payment processing settings, third-party credentials and connect/disconnect, bulk import, deleting company data,
+  and the customer portal (the customer's side of estimates, invoices, payments and appointments).
+
+### Changed
+- The 56 legacy tools now have closed schemas too, so every one of the 164 tools refuses an argument it does not
+  list. A tolerated `confirm: true` on a tool that takes none is dropped before the handler runs.
+- Writes to users and roles (`/user`, `/role`) need `confirm: true`: who can see and do what is the owner's call.
+- The end-to-end runner gained an extras phase (help center, include, a web-app read, validator refusals,
+  `server_status`, the negotiated protocol); run 7 of the live acceptance is recorded.
+
 ## [3.6.0] — 2026-12-15
 
 ### Added

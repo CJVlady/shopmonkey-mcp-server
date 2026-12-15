@@ -23,6 +23,7 @@ export const definitions: Tool[] = [
         limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
+      additionalProperties: false,
     },
   },
   {
@@ -34,6 +35,7 @@ export const definitions: Tool[] = [
         id: { type: 'string', description: 'The webhook ID' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
   {
@@ -57,6 +59,7 @@ export const definitions: Tool[] = [
         version: { type: 'number', description: 'Webhook payload version' },
       },
       required: ['name', 'url', 'triggers'],
+      additionalProperties: false,
     },
   },
   {
@@ -81,6 +84,7 @@ export const definitions: Tool[] = [
         version: { type: 'number', description: 'Updated payload version' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
   {
@@ -92,6 +96,7 @@ export const definitions: Tool[] = [
         id: { type: 'string', description: 'The webhook ID to delete' },
       },
       required: ['id'],
+      additionalProperties: false,
     },
   },
 ];

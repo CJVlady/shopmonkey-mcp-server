@@ -165,7 +165,8 @@ export function createServer(): Server {
     }
     const invalid = argumentError(definitionsByName.get(name)!, input);
     if (invalid) return { content: [{ type: 'text', text: `Error: ${invalid}` }], isError: true };
-    if (LEGACY_CONFIRM.has(name)) delete input.confirm;
+    // A tolerated confirm: true on a tool that takes none goes no further than this check.
+    if (LEGACY_CONFIRM.has(name) || !('confirm' in (definitionsByName.get(name)!.inputSchema.properties ?? {}))) delete input.confirm;
 
     try {
       return await handler(input);

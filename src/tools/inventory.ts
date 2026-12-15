@@ -14,12 +14,13 @@ export const definitions: Tool[] = [
         limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
+      additionalProperties: false,
     },
   },
   {
     name: 'get_inventory_part',
     description: 'Get detailed information about a single inventory part by its ID.',
-    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The inventory part ID' } }, required: ['id'] },
+    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The inventory part ID' } }, required: ['id'], additionalProperties: false },
   },
   {
     name: 'list_inventory_tires',
@@ -31,6 +32,7 @@ export const definitions: Tool[] = [
         limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
+      additionalProperties: false,
     },
   },
   {
@@ -44,6 +46,7 @@ export const definitions: Tool[] = [
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
       required: ['query'],
+      additionalProperties: false,
     },
   },
 ];

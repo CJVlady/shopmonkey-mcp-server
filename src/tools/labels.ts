@@ -22,12 +22,13 @@ export const definitions: Tool[] = [
         limit: { type: 'number', description: 'Maximum number of results to return (default: 50)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
       },
+      additionalProperties: false,
     },
   },
   {
     name: 'get_label',
     description: 'Get a single label by its ID.',
-    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The label ID' } }, required: ['id'] },
+    inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The label ID' } }, required: ['id'], additionalProperties: false },
   },
   {
     name: 'assign_label',
@@ -40,6 +41,7 @@ export const definitions: Tool[] = [
         entityId: { type: 'string', description: 'The ID of the entity to assign the label to' },
       },
       required: ['labelId', 'entity', 'entityId'],
+      additionalProperties: false,
     },
   },
 ];

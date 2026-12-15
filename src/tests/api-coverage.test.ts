@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../server.js';
-import { ROUTES, findRoute, matchRoute, routeAccess, coverageSummary, type FieldSpec, type RouteSpec } from '../catalog/index.js';
+import { ROUTES, WEBAPP_CENSUS, WEBAPP_NEVER, findRoute, matchRoute, needsConfirmation, neverReason, routeAccess, coverageSummary, type FieldSpec, type RouteSpec } from '../catalog/index.js';
 import { NAMED_ROUTES } from '../tools/route-tools.js';
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src');
@@ -119,6 +119,19 @@ test('the catalog holds every route of the published reference, once, with match
 });
 
 for (const route of ROUTES) {
+  if (neverReason({ routeId: route.id })) {
+    test(`refused on purpose, nothing sent: ${route.id}`, async () => {
+      const f = fixtureFor(route);
+      const result = await client.callTool({
+        name: 'execute_api_write',
+        arguments: { routeId: route.id, pathParams: f.pathParams, ...(f.body !== undefined ? { body: f.body } : {}), confirm: true },
+      });
+      assert.equal(result.isError, true);
+      assert.match(text(result), /is never called by an agent: .+Do it in the Shopmonkey app\./);
+      assert.equal(calls.length, 0);
+    });
+    continue;
+  }
   test(`reachable through MCP: ${route.id}`, async () => {
     const f = fixtureFor(route);
     const tool = routeAccess(route) === 'read' ? 'get_api_data' : 'execute_api_write';
@@ -598,4 +611,87 @@ test('include goes out in bracket form, internal notes need no confirm, and web-
   await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /order', query: { limit: 1, include: { services: { include: { labors: true } } } } } });
   assert.equal(calls[0].query.get('include[services][include][labors]'), 'true', 'the nested shape the web app sends');
   assert.equal(calls[0].query.get('include'), null, 'no JSON copy of include leaks out');
+});
+
+// ── The web app's own routes, from the census of its code ──────────────────
+
+test('census: every app-only route is either usable or refused, none shadows a documented or curated route', () => {
+  assert.ok(WEBAPP_CENSUS.length >= 600, `${WEBAPP_CENSUS.length} census routes`);
+  assert.ok(Object.keys(WEBAPP_NEVER).length >= 100, `${Object.keys(WEBAPP_NEVER).length} never routes`);
+  const ids = new Set<string>();
+  for (const r of WEBAPP_CENSUS) {
+    assert.ok(!ids.has(r.id), `duplicate ${r.id}`);
+    ids.add(r.id);
+    assert.equal(r.source, 'webapp-census');
+    assert.equal(r.id, `${r.method} ${r.path}`);
+    assert.equal(WEBAPP_NEVER[r.id], undefined, `${r.id} is both usable and never`);
+    assert.doesNotMatch(r.path, /(^|\/)[a-z_]*_shared(\/|$)|(^|\/)shared(\/|$)|^\/auth(\/|$)|^\/onboard(\/|$)/, `${r.id} should be refused`);
+    assert.equal(findRoute({ routeId: r.id }), r, `${r.id} resolves to itself`);
+    // A write needs confirm whatever its path; a read never does.
+    assert.equal(needsConfirmation(r, Object.fromEntries(r.pathParams.map(p => [p.name, 'x']))), routeAccess(r) === 'write', r.id);
+  }
+  for (const d of ROUTES) assert.equal(findRoute({ routeId: d.id }), d, `documented ${d.id} still wins`);
+  for (const id of ['GET /auth/api_key', 'POST /auth/login', 'POST /integration/payment/payout', 'POST /order_shared/:id/authorization', 'POST /user/password']) {
+    assert.ok(neverReason({ routeId: id }), id);
+  }
+  assert.ok(neverReason({ method: 'post', path: '/v3/integration/payment/payout' }), 'by method and path');
+});
+
+test('census: a read passes any plainly named query through, a write is gated, a never route sends nothing', async () => {
+  const route = WEBAPP_CENSUS.find(r => r.id === 'POST /report/sales');
+  assert.ok(route, 'POST /report/sales is in the census');
+  assert.equal(routeAccess(route!), 'read');
+
+  replies = [{ body: { success: true, data: [{ id: 'c1' }] } }];
+  const r = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /chatbot', query: { limit: 5, where: { enabled: true }, include: { settings: true } } } });
+  assert.notEqual(r.isError, true, text(r));
+  assert.equal(calls[0].path, '/v3/chatbot');
+  assert.equal(calls[0].query.get('limit'), '5');
+  assert.equal(calls[0].query.get('where'), '{"enabled":true}');
+  assert.equal(calls[0].query.get('include[settings]'), 'true');
+  const out = JSON.parse(text(r));
+  assert.match(out.route.source, /webapp-census/);
+
+  calls = [];
+  const odd = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /chatbot', query: { 'bad key': 1 } } });
+  assert.equal(odd.isError, true);
+  assert.equal(calls.length, 0);
+
+  replies = [{ body: { success: true, data: { rows: [] } } }];
+  const report = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'POST /report/sales', body: { startDate: '2026-12-01', endDate: '2026-12-14' } } });
+  assert.notEqual(report.isError, true, text(report));
+  assert.equal(calls[0].method, 'POST');
+  assert.deepEqual(calls[0].body, { startDate: '2026-12-01', endDate: '2026-12-14' });
+
+  calls = [];
+  const write = WEBAPP_CENSUS.find(r => routeAccess(r) === 'write' && r.method === 'PUT' && r.pathParams.length === 0)!;
+  const gated = await client.callTool({ name: 'execute_api_write', arguments: { routeId: write.id, body: { a: 1 } } });
+  assert.equal(gated.isError, true);
+  assert.match(text(gated), /Confirm with the owner/);
+  assert.equal(calls.length, 0);
+  replies = [{ body: { success: true, data: {} } }];
+  const sent = await client.callTool({ name: 'execute_api_write', arguments: { routeId: write.id, body: { a: 1 }, confirm: true } });
+  assert.notEqual(sent.isError, true, text(sent));
+  assert.equal(calls[0].method, 'PUT');
+
+  calls = [];
+  const never = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'POST /integration/payment/payout', body: {}, confirm: true } });
+  assert.equal(never.isError, true);
+  assert.match(text(never), /never called by an agent: moves money out/);
+  assert.equal(calls.length, 0);
+
+  const spec = JSON.parse(text(await client.callTool({ name: 'get_api_route', arguments: { routeId: 'GET /chatbot' } })));
+  assert.equal(spec.callWith, 'get_api_data');
+  assert.ok(['high', 'medium'].includes(spec.certainty));
+  const listed = JSON.parse(text(await client.callTool({ name: 'search_api_routes', arguments: { text: 'report sales', includeWebApp: true, limit: 400 } })));
+  assert.ok(listed.routes.some((x: { routeId: string }) => x.routeId === 'POST /report/sales'));
+});
+
+test('user and role writes need confirm (who can do what is the owner\'s call)', () => {
+  for (const id of ['POST /user', 'PUT /user/:id', 'PUT /user/:userId/role', 'POST /role', 'PUT /role/:id']) {
+    const route = findRoute({ routeId: id });
+    assert.ok(route, id);
+    assert.equal(needsConfirmation(route!, { id: 'x', userId: 'x' }), true, id);
+  }
+  assert.equal(needsConfirmation(findRoute({ routeId: 'GET /user/me' })!), false);
 });
