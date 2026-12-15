@@ -95,6 +95,9 @@ function open(path: string): DatabaseSync {
   // Added in 4.5.0: a journal file from 4.4.0 gets the column in place.
   const columns = (d.prepare('PRAGMA table_info(write_journal)').all() as Array<{ name: string }>).map(c => c.name);
   if (!columns.includes('approval')) d.exec('ALTER TABLE write_journal ADD COLUMN approval TEXT');
+  // Added in 4.9.0: the call's identity (repeat-guard.ts callIdentity, keyed), so a repeated create can be spotted.
+  if (!columns.includes('args_hash')) d.exec('ALTER TABLE write_journal ADD COLUMN args_hash TEXT');
+  d.exec('CREATE INDEX IF NOT EXISTS write_journal_identity ON write_journal (args_hash, at)');
   prune(d);
   return d;
 }
@@ -196,12 +199,12 @@ export function outcomeOf(isError: boolean, upstream: UpstreamWrite[]): Outcome 
 
 /** Runs one write-capable tool call and journals it, whatever happens. A journal failure never changes the result. */
 export async function journalToolCall<R extends object>(
-  tool: string, args: Record<string, unknown>, run: () => Promise<R>,
+  tool: string, args: Record<string, unknown>, run: () => Promise<R>, identity: string | null = null,
 ): Promise<R> {
   const started = Date.now();
   const ctx = { upstream: [] as UpstreamWrite[], approval: null as Approval | null };
   const caller = callerStore.getStore() ?? null;
-  const base = { tool, caller, dryRun: args.dryRun === true, confirm: args.confirm === true, recordIds: recordIdsOf(args) };
+  const base = { tool, caller, dryRun: args.dryRun === true, confirm: args.confirm === true, recordIds: recordIdsOf(args), argsHash: identity };
   try {
     const result = await callStore.run(ctx, run);
     const r = result as { content?: unknown; isError?: unknown; resultType?: unknown };
@@ -218,18 +221,32 @@ export async function journalToolCall<R extends object>(
   }
 }
 
-function write(e: { tool: string; caller: Caller | null; dryRun: boolean; confirm: boolean; recordIds: Record<string, string>; outcome: Outcome; verified: boolean | null; upstream: UpstreamWrite[]; approval: Approval | null; started: number }): void {
+function write(e: { tool: string; caller: Caller | null; dryRun: boolean; confirm: boolean; recordIds: Record<string, string>; argsHash: string | null; outcome: Outcome; verified: boolean | null; upstream: UpstreamWrite[]; approval: Approval | null; started: number }): void {
   try {
     const d = database();
-    d.prepare(`INSERT INTO write_journal (id, at, tool, subject, client, dry_run, confirm, outcome, verified, record_ids, upstream, duration_ms, approval)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    d.prepare(`INSERT INTO write_journal (id, at, tool, subject, client, dry_run, confirm, outcome, verified, record_ids, upstream, duration_ms, approval, args_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       randomUUID(), new Date(e.started).toISOString(), e.tool, e.caller?.subject ?? null, e.caller?.client ?? null,
       e.dryRun ? 1 : 0, e.confirm ? 1 : 0, e.outcome, e.verified === null ? null : e.verified ? 1 : 0,
-      JSON.stringify(e.recordIds), JSON.stringify(e.upstream), Date.now() - e.started, e.approval,
+      JSON.stringify(e.recordIds), JSON.stringify(e.upstream), Date.now() - e.started, e.approval, e.argsHash,
     );
     if (++inserts % 1000 === 0) prune(d);
   } catch (error) {
     process.stderr.write(`Write journal: could not record ${e.tool}: ${error instanceof Error ? error.message : String(error)}\n`);
+  }
+}
+
+/**
+ * The latest call of this tool with the same identity since the given time that wrote, or may have written
+ * (written, uncertain, partial). Dry runs never count. Null when the journal cannot be read.
+ */
+export function recentWrite(identity: string, sinceIso: string): { at: string; outcome: Outcome; client: string | null; tool: string } | null {
+  try {
+    const row = database().prepare(`SELECT at, outcome, client, tool FROM write_journal WHERE args_hash = ? AND at >= ? AND dry_run = 0
+      AND outcome IN ('written', 'uncertain', 'partial') ORDER BY at DESC LIMIT 1`).get(identity, sinceIso) as { at: string; outcome: Outcome; client: string | null; tool: string } | undefined;
+    return row ?? null;
+  } catch {
+    return null;
   }
 }
 

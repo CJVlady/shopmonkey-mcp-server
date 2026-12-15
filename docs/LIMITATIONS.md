@@ -150,6 +150,18 @@ is refused. Until 4.1.0 the last form was missed, so five portal routes (`/share
 `/shared_canned_service/bookable`, `/integration/shared_payment/...`) were usable; a new portal route under another name
 would still need the census rule to learn it.
 
+### Routes refused to the key: plan features, not key scope
+
+84 web-app census routes answer 403 to the API key (`refused-to-key`). On 2026-12-15 the owner's own admin session
+in the Shopmonkey app was sent 34 of their reads: 33 answered the same `403 API-472811 Forbidden: Access denied to this
+resource` (marketing campaigns and coupons, SMS opt-in blasts, phone calls, chatbot and concierge settings, MOTOR
+diagrams and labor data, multi-shop HQ, review requests, oil-sticker presets, saved queries), so they are features the
+shop's Shopmonkey plan does not include. Only `GET /report/dynamic/all` answered the app session (200) and not the key.
+Shopmonkey keys carry the permissions of the user who creates them, only admins can create them, and all six keys on
+the account were created by the owner's admin user: a new key opens nothing more. Opening these needs a higher
+Shopmonkey plan or add-on, not a key. The other 50 refused-to-key routes (writes and routes that need an id) were not
+tried with the app session.
+
 ### Hints, prompts and instructions are advice
 
 Tool hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), the server instructions and the five

@@ -31,6 +31,8 @@ import * as journalTools from './tools/journal.js';
 import { journalToolCall, noteApproval } from './journal.js';
 import { approvalCodec, approvalForm, approvalRequired, checkApproval, formsAvailable, isApprovalRefusal, type ApprovalState } from './approval.js';
 import { OUTPUT_SCHEMAS, structuredAnswer } from './output-schemas.js';
+import { CREATE_TOOLS, REPEAT_ARGUMENT, callIdentity, claimCall } from './repeat-guard.js';
+import { markNote } from './agent-mark.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -74,7 +76,24 @@ const withConfirm = (tool: Tool): Tool => {
   };
 };
 
-const allDefinitions = toolModules.flatMap(m => m.definitions).map(withConfirm);
+// Create tools take repeat (src/repeat-guard.ts): the one way past the double-write check.
+const withRepeat = (tool: Tool): Tool => CREATE_TOOLS.has(tool.name)
+  ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...(tool.inputSchema.properties ?? {}), repeat: REPEAT_ARGUMENT } } }
+  : tool;
+
+/**
+ * An internal note gets the writing agent's letter (src/agent-mark.ts). A copy is changed, not the call's arguments,
+ * so the journal and an owner approval see the call as it was made.
+ */
+function withAgentLetter(name: string, input: Record<string, unknown>): Record<string, unknown> {
+  const note = name === 'add_internal_note'
+    || (name === 'execute_api_write' && (input.routeId === 'POST /message/internal' || (String(input.method).toUpperCase() === 'POST' && /^(\/v3)?\/message\/internal$/.test(String(input.path)))));
+  const body = input.body as Record<string, unknown> | undefined;
+  if (!note || !body || typeof body !== 'object' || typeof body.text !== 'string') return input;
+  return { ...input, body: { ...body, text: markNote(body.text) } };
+}
+
+const allDefinitions = toolModules.flatMap(m => m.definitions).map(withConfirm).map(withRepeat);
 const definitionsByName = new Map(allDefinitions.map(t => [t.name, t]));
 // What tools/list shows: each definition with its title and behaviour hints (src/tool-meta.ts), computed once.
 // Read tools whose answer is an object this server builds also declare its shape (src/output-schemas.ts).
@@ -205,11 +224,23 @@ export function createServer(): Server {
       }
       // A tolerated confirm: true on a tool that takes none goes no further than this check.
       if (LEGACY_CONFIRM.has(name) || !('confirm' in (definitionsByName.get(name)!.inputSchema.properties ?? {}))) delete input.confirm;
-      return await handler(input) as CallToolResult;
+      // repeat is for the double-write check only; handlers never see it.
+      const { repeat: _repeat, ...callArgs } = input;
+      return await handler(withAgentLetter(name, callArgs)) as CallToolResult;
     };
     // Owner approval (src/approval.ts). With a form-capable client the model's confirm flag does not count: a gated
     // action is shown to the owner, and runs once, only on approve. Without one, confirm: true still unlocks it.
+    // Double-write check (src/repeat-guard.ts): a create identical to one written in the last 10 minutes, or to one
+    // still running, is refused before anything is sent (and the refusal is journaled). The running mark is released
+    // only after the journal row is written, so an identical call never slips in between.
+    let release = (): void => {};
     const run = async (): Promise<CallToolResult | InputRequiredResult> => {
+      const claim = claimCall(name, input);
+      if ('refusal' in claim) return { content: [{ type: 'text', text: `Error: ${claim.refusal}` }], isError: true };
+      release = claim.release;
+      return approvedRun();
+    };
+    const approvedRun = async (): Promise<CallToolResult | InputRequiredResult> => {
       if (forms && state) {
         const answer = checkApproval(name, input, state, ctx);
         if (!answer.ok) {
@@ -237,7 +268,13 @@ export function createServer(): Server {
 
     try {
       // Every call of a tool that can write is journaled, refusals and dry runs included (src/journal.ts).
-      if (!isRead(name)) return await journalToolCall(name, input, run);
+      if (!isRead(name)) {
+        try {
+          return await journalToolCall(name, input, run, callIdentity(name, input));
+        } finally {
+          release();
+        }
+      }
       const result = await run();
       return 'content' in result ? withStructure(name, result as CallToolResult) : result;
     } catch (error) {

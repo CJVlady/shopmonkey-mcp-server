@@ -442,6 +442,16 @@ approve; the model's `confirm: true` does not count there. A rejected or closed 
 (2025-era clients, scheduled runs) `confirm: true` after the owner's yes in chat still unlocks the action. The write
 journal records which way each gated action was allowed.
 
+## Double-write protection and the agent letter (4.9.0)
+
+- A create (create_*, the add_* line and note tools, record_refund, send_message, record_vehicle_mileage,
+  execute_api_write POST except clock in and out) that sends the same request as one that wrote or may have written in
+  the last 10 minutes, or as one still running, is refused before anything is sent (a named route tool and
+  execute_api_write to the same route count as the same request);
+  `repeat: true` lets a deliberate second copy through. The refusal names the time (CT) and the client.
+- Notes written by an agent say which one: `🤖 AI-C |` for Claude, `🤖 AI-G |` for ChatGPT, on internal notes and
+  part-return notes.
+
 ## Server status and write journal (2 tools)
 
 Both answer from the server itself and never call Shopmonkey, so they are cheap and still work when the key is refused.

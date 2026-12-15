@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createServer } from '../server.js';
+import { resetJournal } from '../journal.js';
 import { ROUTES, WEBAPP_CENSUS, WEBAPP_NEVER, findRoute, matchRoute, needsConfirmation, neverReason, routeAccess, coverageSummary, type FieldSpec, type RouteSpec } from '../catalog/index.js';
 import { NAMED_ROUTES } from '../tools/route-tools.js';
 
@@ -56,6 +57,7 @@ after(async () => {
 });
 
 beforeEach(() => {
+  resetJournal(); // the double-write check reads the journal: each test starts from an empty one
   calls = [];
   replies = [];
   process.env.MCP_ENABLE_WRITES = 'true';
