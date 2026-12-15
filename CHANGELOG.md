@@ -26,8 +26,10 @@ because the previous route returned 404 and no working call could break.
   record_refund, send_message, record_vehicle_mileage, and execute_api_write with a POST route other than clock in and
   out) that sends the same request as one that wrote, may have written (no answer) or partly wrote in the last 10
   minutes is refused, and so is one identical to a call still running; nothing is sent and the refusal is journaled.
-  The request is the identity, whatever tool sends it: `add_part_to_service` and `execute_api_write` to the same route,
-  path parameters, query and body are one call; confirm, repeat and dryRun do not count. The identity is a keyed hash
+  For the named route tools and execute_api_write the request is the identity: `add_part_to_service` and
+  `execute_api_write` to the same route, path parameters, query and body are one call. Tools with their own code
+  (create_order, create_payment, create_part_return...) are identified by their own arguments, so one of those retried
+  through execute_api_write is not caught. confirm, repeat and dryRun do not count. The identity is a keyed hash
   (from `OAUTH_SIGNING_SECRET`) kept in a new journal column `args_hash`, so it cannot be turned back into values. A new
   optional argument `repeat: true` lets a deliberate second copy through. Updates, reads, dry runs and
   receive_purchase_order (which has its own checks) are not affected. The check runs before the owner approval, so the
