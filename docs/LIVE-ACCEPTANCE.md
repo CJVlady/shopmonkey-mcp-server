@@ -12,7 +12,7 @@ apart).
 |---|---|
 | Server | 3.3.0, 159 tools |
 | `list_help_center` | 14 categories, 51 sections; listing every section gave 356 article ids, exactly the ids in the help center's public sitemap (none missing, none extra) |
-| `get_help_article` | All 356 articles read through the MCP, 1.23 million characters. 351 came back with text; 5 are a video and nothing else (Quote to Cash, four payment webinars) and came back empty, so 3.3.1 keeps the video address |
+| `get_help_article` | All 356 articles read through the MCP, 1.23 million characters. 351 came back with text; 5 are a video and nothing else (Quote to Cash, four payment webinars) and came back empty, so 3.3.1 keeps the video address. Checked on the deployed 3.3.1 at 6:47 PM CT: all 5 return their Vimeo address, so 356 of 356 articles come back with content |
 | `search_help_center` | English ("labor matrix" → Add a Labor Matrix, "core return" → Track Core Returns), Spanish ("matriz de precios" → Agregar una matriz de precios, read in full) and French ("inspection" → Effectuer des inspections) |
 | Vehicle lookups | years (132) → makes for 2018 (47) → models (6) → submodels → full vehicle: all pass with vehicle group `LightDuty` |
 | `GET /vehicle/vin/:vin`, `lookup_vehicle_by_vin` | Pass (3.2.1 fix): "Shopmonkey accepted the VIN" |
