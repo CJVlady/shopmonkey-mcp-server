@@ -23,6 +23,9 @@ export const CREATE_TOOLS: ReadonlySet<string> = new Set([
   'add_canned_service_subcontract', 'add_canned_service_tire', 'record_vehicle_mileage', 'execute_api_write',
 ]);
 
+/** One record per order by nature: repeat is not offered for it and does not open the guard. */
+export const takesRepeat = (tool: string): boolean => CREATE_TOOLS.has(tool) && tool !== 'record_internal_payment';
+
 export const REPEAT_ARGUMENT = {
   type: 'boolean',
   description: 'true only when this exact record must be made again (a second identical part, note or payment). Without it, a call identical to one written in the last 10 minutes is refused and nothing is sent.',
@@ -37,7 +40,7 @@ function routeOf(tool: string, input: Record<string, unknown>): RouteSpec | unde
 
 /** Whether this call is one the guard checks: a create tool (for execute_api_write, a POST), not a dry run. */
 export function guarded(tool: string, input: Record<string, unknown>): boolean {
-  if (!CREATE_TOOLS.has(tool) || input.dryRun === true || input.repeat === true) return false;
+  if (!CREATE_TOOLS.has(tool) || input.dryRun === true || (input.repeat === true && takesRepeat(tool))) return false;
   if (tool !== 'execute_api_write') return true;
   const route = routeOf(tool, input);
   return route?.method === 'POST' && !REPEATABLE_POST.test(route.path);
@@ -101,7 +104,8 @@ export function claimCall(tool: string, input: Record<string, unknown>, now = Da
     const what = earlier.tool === tool ? `the same ${tool} with the same arguments` : `the same request, sent through ${earlier.tool},`;
     return {
       refusal: `${what} ${how} at ${when} CT${earlier.client ? ` by ${earlier.client}` : ''}; nothing was sent. `
-        + 'Read the record (get_write_journal shows the call). If a second copy is really wanted, repeat the call with repeat: true.',
+        + 'Read the record (get_write_journal shows the call).'
+        + (takesRepeat(tool) ? ' If a second copy is really wanted, repeat the call with repeat: true.' : ''),
     };
   }
   running.add(id);

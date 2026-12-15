@@ -26,7 +26,8 @@ because the previous route returned 404 and no working call could break.
   2026-12-15: he closes recon cars by voice, where a form cannot be shown, and each try ended as "did not approve".
   The shop's own customer record is pinned in the new variable `SHOPMONKEY_HOUSE_CUSTOMER_ID` (unset = the tool refuses
   everything); the rest is read from Shopmonkey and a missing fact refuses: this location, status Invoice, nothing paid
-  and no payment on file, total and balance equal to `expectedAmountCents`. The repeat guard covers it. Reads the order
+  and no payment on file, total and balance equal to `expectedAmountCents`. The repeat guard covers it, and `repeat` is not
+  offered for it: an order is closed once. Reads the order
   back (`verified`). `create_payment`, refunds, deletions and the payment routes behind `execute_api_write` keep their
   gate.
 - **`get_order_file`**: the order PDF as an MCP blob resource, so a client can save it and attach it to a mail.

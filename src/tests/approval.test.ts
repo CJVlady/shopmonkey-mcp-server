@@ -149,10 +149,14 @@ test("the shop's own invoice is closed without a form; a customer's payment stil
     assert.equal(asked.length, 1, 'only create_payment asked');
     assert.equal(charged(), false);
     serve('house');
-    const both = await Promise.all([1, 2].map(() => client.callTool({ name: 'record_internal_payment', arguments: args })));
-    const own = both.find(r => !r.isError)!;
+    const all = await Promise.all([args, args, { ...args, repeat: true }, { ...args, orderId: [args.orderId] }, { ...args, orderId: [[args.orderId]] }]
+      .map(a => client.callTool({ name: 'record_internal_payment', arguments: a })));
+    const own = all.find(r => !r.isError)!;
     assert.equal(JSON.parse(text(own)).verified, true);
-    assert.equal(calls.filter(c => c.path.endsWith('/manual/charge')).length, 1, 'two calls at once record one payment');
+    assert.equal(calls.filter(c => c.path.endsWith('/manual/charge')).length, 1, 'calls at once record one payment, however they are written');
+    const again = await client.callTool({ name: 'record_internal_payment', arguments: args });
+    assert.match(text(again), /nothing was sent/);
+    assert.doesNotMatch(text(again), /repeat: true/);
     assert.equal(asked.length, 1, 'no form for the own invoice');
   } finally {
     delete process.env.SHOPMONKEY_LOCATION_ID;

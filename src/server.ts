@@ -31,7 +31,7 @@ import * as journalTools from './tools/journal.js';
 import { journalToolCall, noteApproval } from './journal.js';
 import { approvalCodec, approvalForm, approvalRequired, checkApproval, formsAvailable, isApprovalRefusal, type ApprovalState } from './approval.js';
 import { OUTPUT_SCHEMAS, structuredAnswer } from './output-schemas.js';
-import { CREATE_TOOLS, REPEAT_ARGUMENT, callIdentity, claimCall } from './repeat-guard.js';
+import { REPEAT_ARGUMENT, callIdentity, claimCall, takesRepeat } from './repeat-guard.js';
 import { markNote } from './agent-mark.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -77,7 +77,7 @@ const withConfirm = (tool: Tool): Tool => {
 };
 
 // Create tools take repeat (src/repeat-guard.ts): the one way past the double-write check.
-const withRepeat = (tool: Tool): Tool => CREATE_TOOLS.has(tool.name)
+const withRepeat = (tool: Tool): Tool => takesRepeat(tool.name)
   ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...(tool.inputSchema.properties ?? {}), repeat: REPEAT_ARGUMENT } } }
   : tool;
 

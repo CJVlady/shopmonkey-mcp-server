@@ -159,8 +159,9 @@ export const handlers: ToolHandlerMap = {
 
   async record_internal_payment(args) {
     const refuse = (why: string) => ({ content: [{ type: 'text', text: `Error: ${why}; nothing was recorded.` }], isError: true });
-    const orderId = String(args.orderId ?? '');
-    if (!RECORD_ID.test(orderId)) return refuse('orderId must be the ID of one order');
+    // Only a string: ["id"] would read as the same order but pass the repeat guard as a different call.
+    const orderId = args.orderId;
+    if (typeof orderId !== 'string' || !RECORD_ID.test(orderId)) return refuse('orderId must be the ID of one order');
     const amountCents = args.expectedAmountCents;
     if (typeof amountCents !== 'number' || !Number.isInteger(amountCents) || amountCents <= 0) return refuse('expectedAmountCents must be a positive integer (cents, not dollars)');
     const order = await shopmonkeyRequest<InvoiceRead>('GET', `/order/${orderId}`);
