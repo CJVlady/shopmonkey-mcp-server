@@ -4,7 +4,7 @@ import type { RouteSpec } from './types.js';
 
 export const WEBAPP_CENSUS_BUILD = "8fd85031";
 
-/** App-only routes an agent may use: 349 reads, 330 writes (every write needs confirm: true). */
+/** App-only routes an agent may use: 347 reads, 330 writes (every write needs confirm: true). */
 export const WEBAPP_CENSUS: RouteSpec[] = [
   {"id":"PUT /ai_assistant_config","method":"PUT","path":"/ai_assistant_config","resource":"ai_assistant_config","title":"Update ai assistant config","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"AI assistant","certainty":"high"},
   {"id":"GET /ai_assistant_config/location/:id","method":"GET","path":"/ai_assistant_config/location/:id","resource":"ai_assistant_config","title":"Get call routing","pathParams":[{"name":"id","type":"string","required":true}],"query":[],"source":"webapp-census","access":"read","area":"AI assistant","certainty":"high","live":{"at":"2026-12-15","note":"Resource not found for the id tried","verdict":"reached"}},
@@ -365,8 +365,6 @@ export const WEBAPP_CENSUS: RouteSpec[] = [
   {"id":"GET /internal/app/config/:locationId","method":"GET","path":"/internal/app/config/:locationId","resource":"internal","title":"Get app config","pathParams":[{"name":"locationId","type":"string","required":true}],"query":[],"source":"webapp-census","access":"read","area":"settings","certainty":"high","live":{"at":"2026-12-15","note":"Resource not found for the id tried","verdict":"reached"}},
   {"id":"GET /internal/app/user_store","method":"GET","path":"/internal/app/user_store","resource":"internal","title":"Get (internal app user store)","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"settings","certainty":"high","live":{"at":"2026-12-15","note":"403 API-472811: served to a user signed in to the app, not to the API key (or a feature or permission the account lacks)","verdict":"refused-to-key"}},
   {"id":"PUT /internal/app/user_store","method":"PUT","path":"/internal/app/user_store","resource":"internal","title":"Update (internal app user store)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"settings","certainty":"high"},
-  {"id":"GET /internal/github/pull_request","method":"GET","path":"/internal/github/pull_request","resource":"internal","title":"Read internal github pull request","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"other","certainty":"high"},
-  {"id":"GET /internal/hitch/import/template","method":"GET","path":"/internal/hitch/import/template","resource":"internal","title":"Get import template url","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"integrations","certainty":"high","live":{"at":"2026-12-15","note":"querystring must have required property 'entity'","verdict":"reached"}},
   {"id":"POST /inventory_adjustment","method":"POST","path":"/inventory_adjustment","resource":"inventory_adjustment","title":"Create inventory adjustment","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"inventory","certainty":"medium","bodySeen":["binLocation","brandIds","status","totalCount","type","userId","vendorIds"]},
   {"id":"PUT /inventory_adjustment/:id","method":"PUT","path":"/inventory_adjustment/:id","resource":"inventory_adjustment","title":"Update inventory adjustment","pathParams":[{"name":"id","type":"string","required":true}],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"inventory","certainty":"high"},
   {"id":"POST /inventory_adjustment/:id/cancel","method":"POST","path":"/inventory_adjustment/:id/cancel","resource":"inventory_adjustment","title":"Create/run inventory adjustment cancel","pathParams":[{"name":"id","type":"string","required":true}],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"inventory","certainty":"high"},
@@ -687,7 +685,7 @@ export const WEBAPP_CENSUS: RouteSpec[] = [
   {"id":"PUT /workflow_status/position","method":"PUT","path":"/workflow_status/position","resource":"workflow_status","title":"Update positions (workflow status position)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"settings","certainty":"high"},
 ];
 
-/** Routes the app calls that an agent must never call, with the reason (146). */
+/** Routes the app calls that an agent must never call, with the reason (148). */
 export const WEBAPP_NEVER: Record<string, string> = {
  "DELETE /auth/api_key/:id": "API keys: never automate",
  "DELETE /auth/mfa/factor/:id": "auth/session/token/SSO/MFA/password: never automate",
@@ -716,6 +714,8 @@ export const WEBAPP_NEVER: Record<string, string> = {
  "GET /integration/quickbooks_online/connect": "GET that changes state (connect/activate/token): never automate",
  "GET /integration/quickbooks_online/disconnect": "GET that changes state (connect/activate/token): never automate",
  "GET /integration/repairlink/authorize": "GET that changes state (connect/activate/token): never automate",
+ "GET /internal/github/pull_request": "Shopmonkey staff or internal tool",
+ "GET /internal/hitch/import/template": "Shopmonkey staff or internal tool",
  "GET /internal/mfa/:id/settings": "a user's MFA factors and sign-in lockout (Shopmonkey staff tool): never automate",
  "GET /location/:id/shared": "customer portal: the customer's side of an estimate, invoice, payment or appointment",
  "GET /location/:id/shared/image": "customer portal: the customer's side of an estimate, invoice, payment or appointment",

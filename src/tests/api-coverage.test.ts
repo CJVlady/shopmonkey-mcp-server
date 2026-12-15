@@ -654,6 +654,13 @@ test('census rules: staff MFA and data-load tools are never, a vendor order wait
   for (const id of ['POST /hq_statement/search', 'GET /reputation/:locationId/review']) {
     assert.equal(routeAccess(findRoute({ routeId: id })!), 'read', id);
   }
+  // /internal/ is Shopmonkey's own staff and import tooling; only the app's config and per-user store stay usable.
+  for (const id of ['GET /internal/github/pull_request', 'GET /internal/hitch/import/template']) {
+    assert.ok(neverReason({ routeId: id }), id);
+  }
+  for (const r of WEBAPP_CENSUS.filter(x => x.path.startsWith('/internal/'))) {
+    assert.match(r.path, /^\/internal\/app\//, `${r.id} should be refused`);
+  }
   // A report route the app also exports is classed by its export label, whatever the hash seed of the census run.
   for (const id of ['POST /report/sales', 'POST /report/technicians/summary', 'POST /report/technicians/services']) {
     assert.equal(routeAccess(findRoute({ routeId: id })!), 'write', id);

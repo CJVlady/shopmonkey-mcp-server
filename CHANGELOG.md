@@ -28,8 +28,9 @@ because the previous route returned 404 and no working call could break.
   parts vendor), and six Shopmonkey staff tools that are refused before anything is sent: a user's MFA settings,
   factor reset, sign-in lock and unlock (`/internal/mfa/:id/*`, five routes) and `POST /internal/vcdb/load` (loads
   the shared vehicle database). Removed: `GET /entity_change` (the app now searches with `POST /entity_change/search`),
-  `GET /eds/server` and `GET /coupon/:id/code/export`. Totals: 679 usable census routes (349 reads, 330 writes) and
-  146 refused (was 678: 351 and 327, and 140). Live results from run 8 stay on the routes the new build still calls.
+  `GET /eds/server` and `GET /coupon/:id/code/export`. Every `/internal/` route except the app's own config and per-user store is now
+  refused as a Shopmonkey staff or internal tool (`GET /internal/github/pull_request`, `GET /internal/hitch/import/template`).
+  Totals: 677 usable census routes (347 reads, 330 writes) and 148 refused (was 678: 351 and 327, and 140). Live results from run 8 stay on the routes the new build still calls.
   `src/catalog/webapp-paths.baseline.txt` is at build 8fd85031 (351 paths).
 - `POST /report/sales` and `POST /report/technicians/summary` are writes behind `confirm: true`, like the other report
   routes the app also exports to a file. Both answered 403 to the API key in run 8, so no working read is lost.

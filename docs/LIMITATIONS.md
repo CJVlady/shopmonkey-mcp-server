@@ -120,7 +120,7 @@ table and fails on any other undocumented route; a path assembled some other way
 
 ### The web app's own routes (census)
 
-The 679 app-only routes in `src/catalog/webapp-census.generated.ts` come from reading the web app's code, not from a
+The 677 app-only routes in `src/catalog/webapp-census.generated.ts` come from reading the web app's code, not from a
 published contract, so the server cannot check their query keys or body fields: it passes them through as given and
 gates every write behind `confirm: true`. A route answering `Route ... not found` with the API key means Shopmonkey
 serves it only to a signed-in web session; the live probe records which ones (`live` in `get_api_route`). The census
