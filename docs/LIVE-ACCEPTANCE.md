@@ -11,6 +11,7 @@ Through the deployed server, Google sign-in, from the cloud workspace driver (ca
 |---|---|
 | `GET /vehicle/license_plate/US/TEST123`, `lookup_vehicle_by_plate` | Shopmonkey answered success with no data (it is a validator, like the VIN route) and 3.3.1 reported a failed read. 3.3.2 answers "accepted" |
 | `GET /order` with `orderby` | `createdDate desc` refused (API-2aff8c "Unable to parse orderby"); `{"createdDate":"desc"}` gives order 5797 (newest), `{"createdDate":"asc"}` gives order 1017 (oldest). `GET /workflow/part` takes the same JSON form |
+| Checked on the deployed 3.3.2, 7:03 PM CT | Plate: catalog read and `lookup_vehicle_by_plate` answer "accepted" (`US-IL` is sent as `US`; the catalog refuses `US-IL` before calling Shopmonkey). `orderby` as an object gives the newest order, 5797. 159 tools |
 | `GET /workflow/core_charge` | Every filter refused with ORM-c8f935 "Unsupported filter key": `ids`, `id`, `status`, `orderId`, `partId`, `vendorId`, `referenceId`, `createdDate`, `amountCents`, `workflowStatusId`, `locationId`, `companyId`. With no filter (limit 1, JSON orderby) it times out. The route cannot be used on this account; a Shopmonkey defect |
 
 ## Run 4: the help center and the remaining read routes (v3.3.0), 6:49 PM CT
