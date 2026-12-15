@@ -50,6 +50,8 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `JOURNAL_PATH` | Optional; the write journal's SQLite file. Default: `write-journal.sqlite` beside `OAUTH_STATE_PATH` (on the volume); in memory when neither is set |
 | `SENTRY_DSN` | Optional; turns on error reporting to Sentry (project `shopmonkey-mcp` in the `dexdmscom` organization). A DSN is not a secret but stays in Railway Variables |
 | `SENTRY_ENVIRONMENT` | Optional; defaults to `production` |
+| `MCP_ALLOWED_HOSTS` | Optional; extra host names the MCP endpoint answers, comma-separated. `EXTERNAL_URL`'s host and loopback are always allowed |
+| `MCP_ALLOWED_ORIGINS` | Optional; extra browser origins, comma-separated. `EXTERNAL_URL`, `https://claude.ai`, `https://chatgpt.com` and `https://chat.openai.com` are always allowed |
 
 Do not print secret values while verifying configuration.
 
@@ -151,6 +153,27 @@ further away than its caller can wait (30 s reads, 10 s writes) is refused rathe
 in trouble (no answer or a 5xx, on any route), requests are refused for 30 seconds, then one request probes. Every
 refusal says "the request was not run": nothing was sent, the same call can be made later. `server_status.shopmonkey`
 shows `rateLimit`, `pace` and `circuit`.
+
+## Host and Origin check
+
+The MCP endpoint answers only requests addressed to its own host (`EXTERNAL_URL`'s, plus loopback names, which Railway's
+edge never routes) and refuses any request whose `Origin` header names another site: 403 `host not allowed` or
+`origin not allowed`, before the token is checked. This stops DNS rebinding (MCP transport spec: servers must validate
+`Origin`). A request with no `Origin` passes; Claude's and ChatGPT's connectors call from their servers, and their web
+origins are allowed in case they ever call from a browser. `/health`, `/ready` and the OAuth pages are not checked.
+`server_status.originGuard` counts refusals with the reason and time; the server log names the refused host and origin
+(only well-formed names; anything else is logged as `(invalid)`). A legitimate caller that lands there goes into
+`MCP_ALLOWED_HOSTS` or `MCP_ALLOWED_ORIGINS`; unusable entries in those lists are named in the log at start.
+
+After a deploy, check that the MCP endpoint does not answer 403: `curl -s -o /dev/null -w '%{http_code}' -X POST
+"$EXTERNAL_URL/"` must print 401 (no token), not 403. `/ready` cannot catch a proxy that changes the `Host` header.
+
+## MCP conformance
+
+`npm run build && npm run conformance` runs the official suite (`@modelcontextprotocol/conformance` 0.1.16, protocol
+2025-06-18 and 2025-11-25) against the built server behind the same Host and Origin check; CI runs it on every PR.
+`conformance-baseline.yml` lists the scenarios that fail by design, each with its reason. The suite has no 2026-07-28
+scenarios yet; `src/tests/approval.test.ts` and `src/tests/mcp-protocol.test.ts` cover that era.
 
 ## Logs
 

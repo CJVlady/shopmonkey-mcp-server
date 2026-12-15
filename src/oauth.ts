@@ -352,6 +352,8 @@ function grantCode(res: ServerResponse, p: URLSearchParams, subject: string): vo
   to.searchParams.set('code', code);
   const state = p.get('state');
   if (state) to.searchParams.set('state', state);
+  // RFC 9207: the client can check the answer came from this server, not a mix-up with another one it uses.
+  to.searchParams.set('iss', EXTERNAL_URL);
   res.writeHead(302, { Location: to.toString(), 'Cache-Control': 'no-store' });
   res.end();
 }
@@ -487,6 +489,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
       grant_types_supported: ['authorization_code', 'refresh_token'],
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
+      authorization_response_iss_parameter_supported: true,
     });
     return true;
   }
@@ -545,6 +548,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse): Pr
       to.searchParams.set('error', code);
       to.searchParams.set('error_description', desc);
       if (state) to.searchParams.set('state', state);
+      to.searchParams.set('iss', EXTERNAL_URL);
       res.writeHead(302, { Location: to.toString(), 'Cache-Control': 'no-store' });
       res.end();
     };
