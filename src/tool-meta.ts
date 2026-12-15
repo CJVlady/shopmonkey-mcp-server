@@ -24,15 +24,22 @@ export const isRead = (name: string): boolean => /^(get_|list_|search_|report_)/
 // These answer from this process alone (the route catalog, the server's own memory): no outside system is touched.
 const LOCAL_TOOLS = new Set(['server_status', 'search_api_routes', 'get_api_route']);
 
+/**
+ * Writes that save a whole record back (receive_purchase_order saves the full PO form and raises stock): destructive
+ * although no confirm gate applies (receiving with evidence is the shop's free work), and idempotent because they send
+ * absolute values (the same totals again change nothing and are refused as "nothing to change").
+ */
+export const WHOLE_RECORD_SAVES = new Set(['receive_purchase_order']);
+
 const namedRoutes = new Map<string, RouteSpec | undefined>(NAMED_ROUTES.map(([name, routeId]) => [name, findRoute({ routeId })]));
 
 /**
- * True when a call can delete, move money, message a customer or change access: exactly the tools behind a confirm
- * gate. execute_api_write can reach any write, so it counts as one.
+ * True when a call can delete, move money, message a customer or change access: the tools behind a confirm gate, plus
+ * the whole-record saves above. execute_api_write can reach any write, so it counts as one.
  */
 export function isDestructiveTool(tool: Pick<Tool, 'name' | 'inputSchema'>): boolean {
   if (isRead(tool.name)) return false;
-  if (tool.name === 'execute_api_write' || LEGACY_CONFIRM.has(tool.name)) return true;
+  if (tool.name === 'execute_api_write' || LEGACY_CONFIRM.has(tool.name) || WHOLE_RECORD_SAVES.has(tool.name)) return true;
   const route = namedRoutes.get(tool.name);
   // The same test route-tools.ts uses to give a named tool its confirm argument.
   if (route) return needsConfirmation(route, { action: 'delete' });
@@ -42,7 +49,7 @@ export function isDestructiveTool(tool: Pick<Tool, 'name' | 'inputSchema'>): boo
 
 /** True when the same call made twice leaves the shop as one call does: reads, PUT updates and deletions. */
 export function isIdempotentTool(name: string): boolean {
-  if (isRead(name)) return true;
+  if (isRead(name) || WHOLE_RECORD_SAVES.has(name)) return true;
   const route = namedRoutes.get(name);
   if (route) return route.method === 'PUT' || route.method === 'DELETE';
   if (name === 'execute_api_write') return false;

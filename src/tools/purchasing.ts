@@ -80,11 +80,19 @@ export function planReceive(po: Rec, lines: Array<{ lineId: string; receivedQuan
     : line);
   const parts = relined(po.parts as unknown[]);
   const tires = relined(po.tires as unknown[]);
-  const all = [...parts, ...tires].filter(isRec);
+  // The app's rule (eP): everything received is Fulfilled, more received than before is Received. A cancelled line
+  // is a line of quantity 0 there, so it counts for nothing; a line stored as Cancelled is left out the same way.
+  const live = (arr: unknown[]) => arr.filter(isRec).filter(l => l.status !== 'Cancelled' && num(l.quantity) > 0);
+  const all = live([...parts, ...tires]);
   const ordered = all.reduce((s, l) => s + num(l.quantity), 0);
-  const receivedBefore = [...(po.parts as unknown[]), ...(po.tires as unknown[])].filter(isRec).reduce((s, l) => s + num(l.receivedQuantity), 0);
+  const receivedBefore = live([...(po.parts as unknown[]), ...(po.tires as unknown[])]).reduce((s, l) => s + num(l.receivedQuantity), 0);
   const receivedAfter = all.reduce((s, l) => s + num(l.receivedQuantity), 0);
   const statusAfter = receivedAfter > 0 && same(ordered, receivedAfter) ? 'Fulfilled' : receivedAfter > receivedBefore + 1e-9 ? 'Received' : status;
+  // The app receives a draft only in full (its status menu takes a draft straight to Fulfilled); a partial receive
+  // leaves a draft a draft there, so it is refused here rather than producing a state the app cannot.
+  if (status === 'Draft' && changes.length && statusAfter !== 'Fulfilled') {
+    return `PO ${po.number ?? po.id} is a draft: the app receives a draft only in full. Receive every line in full, or mark it Ordered in the Shopmonkey app first; nothing was sent`;
+  }
 
   const body: Rec = {};
   for (const key of PO_FORM_KEYS) {
@@ -98,27 +106,46 @@ export function planReceive(po: Rec, lines: Array<{ lineId: string; receivedQuan
   return { body, changes, statusBefore: status, statusAfter };
 }
 
-/** Compares the PO Shopmonkey answered with what was sent: Shopmonkey ignores what it does not take, without an error. */
-function verifyReceive(answer: unknown, plan: ReceivePlan): { verified: boolean; differences: string[] } {
+/**
+ * Compares the PO Shopmonkey answered with what was sent and with the PO as read: Shopmonkey ignores what it does not
+ * take, without an error, and a whole-form save could touch more than the named lines. A field the answer leaves out
+ * is not judged.
+ */
+export function verifyReceive(answer: unknown, plan: ReceivePlan, before: Rec): { verified: boolean; differences: string[] } {
   if (!isRec(answer) || !Array.isArray(answer.parts) || !Array.isArray(answer.tires)) {
     return { verified: false, differences: ['the answer has no line list: read the PO with get_purchase_order'] };
   }
   const differences: string[] = [];
-  const back = new Map([...answer.parts, ...answer.tires].filter(isRec).map(l => [l.id, l]));
-  for (const sent of [...(plan.body.parts as unknown[]), ...(plan.body.tires as unknown[])].filter(isRec)) {
-    const got = back.get(sent.id);
-    if (!got) { differences.push(`line ${String(sent.id)} is missing from the answer`); continue; }
-    if (!same(num(got.receivedQuantity), num(sent.receivedQuantity))) differences.push(`line ${String(sent.id)}: received ${num(got.receivedQuantity)}, sent ${num(sent.receivedQuantity)}`);
-    if (!same(num(got.quantity), num(sent.quantity))) differences.push(`line ${String(sent.id)}: ordered ${num(got.quantity)}, was ${num(sent.quantity)}`);
+  const show = (v: unknown) => JSON.stringify(v ?? null);
+  const expect = { number: before.number, note: before.note, invoiceNumber: plan.body.invoiceNumber ?? before.invoiceNumber, vendorId: before.vendorId };
+  for (const [key, want] of Object.entries(expect)) {
+    if (key in answer && show(answer[key]) !== show(want)) differences.push(`${key} is ${show(answer[key])}, was ${show(want)}`);
   }
   if (answer.status !== plan.statusAfter) differences.push(`status is ${String(answer.status)}, sent ${plan.statusAfter}`);
+  const named = new Set(plan.changes.map(c => c.lineId));
+  const back = new Map([...answer.parts, ...answer.tires].filter(isRec).map(l => [l.id, l]));
+  const sentLines = [...(plan.body.parts as unknown[]), ...(plan.body.tires as unknown[])].filter(isRec);
+  for (const sent of sentLines) {
+    const id = String(sent.id);
+    const got = back.get(sent.id);
+    if (!got) { differences.push(`line ${id} is missing from the answer`); continue; }
+    if (!same(num(got.receivedQuantity), num(sent.receivedQuantity))) differences.push(`line ${id}: received ${num(got.receivedQuantity)}, sent ${num(sent.receivedQuantity)}`);
+    if (!same(num(got.quantity), num(sent.quantity))) differences.push(`line ${id}: ordered ${num(got.quantity)}, was ${num(sent.quantity)}`);
+    if (named.has(id)) continue;
+    // A line that was not named must come back as it was read.
+    for (const key of ['costCents', 'name', 'number', 'returnedQuantity']) {
+      if (key in got && show(got[key]) !== show(sent[key])) differences.push(`line ${id} (not named): ${key} is ${show(got[key])}, was ${show(sent[key])}`);
+    }
+  }
+  const sentIds = new Set(sentLines.map(l => l.id));
+  for (const id of back.keys()) if (!sentIds.has(id)) differences.push(`line ${String(id)} is new in the answer`);
   return { verified: differences.length === 0, differences };
 }
 
 const PO_GET = () => route('GET /purchase_order/:id');
 
 async function receivePurchaseOrder(args: Rec): Promise<ToolResponse> {
-  const { id, lines, invoiceNumber, dryRun } = args;
+  const { id, lines, invoiceNumber, dryRun, expectedUpdatedDate } = args;
   if (!text(id, 128)) return fail('id must be the purchase order id');
   if (!Array.isArray(lines) || lines.length === 0 || lines.length > 200) return fail('lines must list 1 to 200 lines: [{ lineId, receivedQuantity }]');
   const parsed: Array<{ lineId: string; receivedQuantity: number }> = [];
@@ -132,20 +159,25 @@ async function receivePurchaseOrder(args: Rec): Promise<ToolResponse> {
   }
   if (invoiceNumber !== undefined && (typeof invoiceNumber !== 'string' || !invoiceNumber.trim() || invoiceNumber.length > 21)) return fail("invoiceNumber must be text of 1 to 21 characters (the app's limit)");
   if (dryRun !== undefined && typeof dryRun !== 'boolean') return fail('dryRun must be true or false');
+  if (expectedUpdatedDate !== undefined && !text(expectedUpdatedDate, 64)) return fail('expectedUpdatedDate must be the updatedDate a dry run or a read returned');
 
   const read = await call(PO_GET(), { pathParams: { id } });
   if ('error' in read) return read.error;
   if (!isRec(read.data)) return fail('Shopmonkey answered the PO read without a record; nothing was sent');
+  // The PUT cannot be made conditional at Shopmonkey: the closest check is the PO read right before the write.
+  if (expectedUpdatedDate !== undefined && read.data.updatedDate !== expectedUpdatedDate) {
+    return fail(`PO ${String(read.data.number ?? id)} changed since ${String(expectedUpdatedDate)} (now ${String(read.data.updatedDate)}): read it again before receiving; nothing was sent`);
+  }
   const plan = planReceive(read.data, parsed, invoiceNumber as string | undefined);
   if (typeof plan === 'string') return fail(plan);
   const request = { method: 'PUT', path: `/v3/purchase_order/${encodeURIComponent(String(id))}` };
-  const summary = { po: read.data.number ?? id, statusBefore: plan.statusBefore, statusAfter: plan.statusAfter, received: plan.changes };
+  const summary = { po: read.data.number ?? id, updatedDate: read.data.updatedDate ?? null, statusBefore: plan.statusBefore, statusAfter: plan.statusAfter, received: plan.changes };
   if (dryRun === true) return ok({ dryRun: true, sent: false, ...summary, request, body: plan.body });
 
   const write = await call(PO_RECEIVE_ROUTE, { pathParams: { id }, body: plan.body });
   if ('error' in write) return write.error;
   return ok({
-    executed: true, ...summary, ...verifyReceive(write.data, plan),
+    executed: true, ...summary, ...verifyReceive(write.data, plan, read.data),
     route: write.raw.route, request: write.raw.request,
     ...(write.raw.scopeWarning ? { scopeWarning: write.raw.scopeWarning } : {}),
     data: write.data ?? null,
@@ -217,8 +249,10 @@ export const definitions: Tool[] = [
       'Receive parts and tires on a purchase order, as the Shopmonkey app does when the parts person saves received quantities. ' +
       'Reads the PO, sets receivedQuantity (the total now received, not the change) on the named lines only, and saves the PO form back ' +
       'with every other value as read; the status follows the app: everything received is Fulfilled, otherwise Received. Refuses unknown ' +
-      'or cancelled lines, more than ordered, lowering a received quantity, cancelled POs and unplaced provider drafts. Lines linked to ' +
-      'inventory raise stock. Receive only with evidence (delivery mail, receipt, photo). dryRun: true returns the exact body and sends nothing. ' +
+      'or cancelled lines, more than ordered, lowering a received quantity, cancelled POs, unplaced provider drafts and a partial receive on a ' +
+      'draft (the app receives a draft only in full). Lines linked to inventory raise stock. Receive only with evidence (delivery mail, receipt, photo). ' +
+      'dryRun: true returns the exact body and the PO updatedDate and sends nothing. The save writes the whole PO, so a change made in the app ' +
+      'between the read and the write would be overwritten: pass expectedUpdatedDate (from the dry run or a read) to refuse when the PO changed. ' +
       'Changes live data: Shopmonkey GET then PUT /v3/purchase_order/:id (web-app route).',
     inputSchema: {
       type: 'object',
@@ -236,6 +270,7 @@ export const definitions: Tool[] = [
         },
         invoiceNumber: { type: 'string', maxLength: 21, description: "Vendor's invoice number, recorded with the receive" },
         dryRun: { type: 'boolean', description: 'true: return the request it would send, send nothing' },
+        expectedUpdatedDate: { type: 'string', description: 'The PO updatedDate from a dry run or read: the receive is refused if the PO changed since' },
       },
       required: ['id', 'lines'],
       additionalProperties: false,

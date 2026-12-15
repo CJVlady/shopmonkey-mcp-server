@@ -29,9 +29,13 @@ because the previous route returned 404 and no working call could break.
   changes only the received quantities of the named lines, sends every other value back as read, never sends
   `externalNumber` (the app fills it from the shown number; any other value renames the PO) and leaves out what reads
   null (the PUT keeps it). It refuses unknown or cancelled lines, more than ordered, a lower received quantity than
-  before, cancelled POs and provider drafts not yet placed, before anything is written. `dryRun: true` returns the
-  exact body and sends nothing. After the write it compares Shopmonkey's answer with what it sent (`verified`,
-  `differences`). No `confirm`: receiving with evidence is free under the shop's rules. The generic
+  before, cancelled POs, provider drafts not yet placed and a partial receive on a draft (the app receives a draft
+  only in full, straight to Fulfilled), before anything is written. Cancelled lines count as zero in the Fulfilled
+  check, as in the app. `dryRun: true` returns the exact body and the PO's `updatedDate` and sends nothing;
+  `expectedUpdatedDate` refuses the write when the PO changed since (the whole-form save would otherwise overwrite a
+  change made in the app in between). After the write it compares Shopmonkey's answer with what it sent and with the
+  PO as read: received and ordered quantities, status, number, note, invoice number, vendor, and the unnamed lines
+  (`verified`, `differences`). No `confirm`: receiving with evidence is free under the shop's rules. The generic
   `PUT /purchase_order/:id` (`update_purchase_order`, `execute_api_write`) still takes only the invoice number and note.
 - `create_part_return`: a part or core return from a work-order part line, as the order screen's Part Return and Core
   Return buttons send it (`POST /part_return` with `partId`, `partReturnPartType: PartReturn` and `returnType`
@@ -54,8 +58,11 @@ because the previous route returned 404 and no working call could break.
 - The server instructions name `receive_purchase_order` and `create_part_return` among the tools to start with (still
   under 2,500 characters).
 - Tool count 167 (72 workflow tools). Read-only mode still lists 63 tools (80 with both scope IDs): the three new
-  tools are writes. Their titles and hints come from `tool-meta.ts`: `delete_part_return` is destructive (confirm gate),
-  `receive_purchase_order` and `create_part_return` are additive.
+  tools are writes. Their titles and hints come from `tool-meta.ts`: `delete_part_return` is destructive (confirm gate);
+  `receive_purchase_order` is destructive and idempotent although it has no confirm gate (it saves a whole PO and
+  raises stock; the same totals again change nothing), listed in `WHOLE_RECORD_SAVES`; `create_part_return` is
+  additive.
+
 ## [4.1.0] — 2026-12-15
 
 ### Added

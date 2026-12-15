@@ -85,8 +85,8 @@ Every tool carries a `title` ("Add labor to a service") and all four MCP hints, 
 | Hint | True for |
 |---|---|
 | `readOnlyHint` | Reads: `get_`, `list_`, `search_`, `report_` tools and `server_status` (the tools listed while writes are off) |
-| `destructiveHint` | Exactly the tools behind a confirm gate: deletions, money, customer messages, appointments, webhooks, user and role changes, the legacy tools in `LEGACY_CONFIRM`, every named tool whose route `needsConfirmation`, and `execute_api_write` (it can reach any write). Additive writes (create, add, update) are false |
-| `idempotentHint` | Reads, PUT updates and deletions (repeating one leaves the same state); false for creates, adds and other POST writes, and for `execute_api_write` |
+| `destructiveHint` | Exactly the tools behind a confirm gate: deletions, money, customer messages, appointments, webhooks, user and role changes, the legacy tools in `LEGACY_CONFIRM`, every named tool whose route `needsConfirmation`, and `execute_api_write` (it can reach any write); also `receive_purchase_order`, which saves a whole PO and raises stock (`WHOLE_RECORD_SAVES`). Additive writes (create, add, update) are false |
+| `idempotentHint` | Reads, PUT updates and deletions (repeating one leaves the same state), and `receive_purchase_order` (absolute totals); false for creates, adds and other POST writes, and for `execute_api_write` |
 | `openWorldHint` | Every tool that reaches Shopmonkey or its help center; false for `search_api_routes`, `get_api_route` and `server_status`, which answer from this process |
 
 `lookup_vehicle_by_vin` and `lookup_vehicle_by_plate` call GET validators but keep the write class their names give them

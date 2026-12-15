@@ -29,7 +29,9 @@ tab with that tab's own session token, which never leaves the page.
    `receive_purchase_order` for the full quantity with a test invoice number, a read-back of the PO, then a part return
    and a core return one after the other (`create_part_return`, `update_part_return` to Returned and to Refunded with
    credit memo `MCP-ACC-CM-1`, a read-back, `delete_part_return`), and `DELETE /purchase_order/:id`, before the line and
-   order cleanup. Every step that needs `confirm` is sent once without it and
+   order cleanup. The test PO takes the next number in the shop's PO sequence and is filed under a real vendor: if
+   Shopmonkey refuses its delete, it stays in that vendor's history (note "MCP acceptance", status Fulfilled) until it
+   is deleted in the app, and the cleanup check reports it as still present. Every step that needs `confirm` is sent once without it and
    must be refused (`gate: GATED`) before it is sent with it. The access token stays in the page; results land
    in `window.__e2e` (in Node: `drive-node.mjs` runs the same runner and writes `result.json`; `orphanRisk` lists any create step that timed out, so its record may exist without an ID:
    search Shopmonkey for "MCP acceptance"). This is live acceptance, not the read-only deployment acceptance in

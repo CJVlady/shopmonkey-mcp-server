@@ -178,7 +178,7 @@ The error flow is intentionally simple:
 - Mock API tests use `globalThis.fetch` monkey-patching — no HTTP server needed
 - Protocol test (`mcp-protocol.test.ts`) spawns the actual built binary and drives it with an SDK client over stdio, once with the 2025 handshake and once pinned to 2026-07-28
 - HTTP transport test (`http-transport.test.ts`) spawns `dist/http.js` on an OS-assigned port: a pinned 2026-07-28 SDK client, raw 2025-11-25 / 2025-06-18 / 2025-03-26 initialize plus `tools/call`, identical `tools/list` and `tools/call` answers in both eras, the same instructions (`initialize` and `server/discover`), prompts and resources in both eras, and malformed 2026-07-28 requests
-- `mcp-ux.test.ts` drives an in-memory SDK client: the instructions name only real tools, every tool has a title and all four hints, `destructiveHint` equals the confirm gate for every write tool, prompts list and build (with and without arguments, refusals), resources list, read and refuse unknown URIs without calling Shopmonkey
+- `mcp-ux.test.ts` drives an in-memory SDK client: the instructions name only real tools, every tool has a title and all four hints, `destructiveHint` equals the confirm gate for every write tool (plus `WHOLE_RECORD_SAVES`), prompts list and build (with and without arguments, refusals), resources list, read and refuse unknown URIs without calling Shopmonkey
 
 ## Directory Structure
 

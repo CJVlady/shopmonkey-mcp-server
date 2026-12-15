@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Client, InMemoryTransport, ProtocolErrorCode } from '@modelcontextprotocol/client';
 import { createServer } from '../server.js';
 import { INSTRUCTIONS } from '../instructions.js';
-import { toolTitle } from '../tool-meta.js';
+import { WHOLE_RECORD_SAVES, toolTitle } from '../tool-meta.js';
 import { NAMED_ROUTES } from '../tools/route-tools.js';
 import { handlers as catalogTools } from '../tools/api.js';
 import { ROUTES, WEBAPP_CENSUS, WEBAPP_NEVER, findRoute, needsConfirmation, neverRoutes } from '../catalog/index.js';
@@ -122,14 +122,15 @@ test('hints by class: reads, gated writes, additive writes, idempotent writes, l
   for (const name of ['update_order', 'update_service_labor', 'move_order', 'update_part_return', 'update_purchase_order', 'assign_label', 'clock_out']) expect(name, false, false, true);
 });
 
-test('destructiveHint is exactly the confirm gate, and named tools follow their route', async () => {
+test('destructiveHint is the confirm gate plus whole-record saves, and named tools follow their route', async () => {
   const { tools } = await client.listTools();
   for (const t of tools) {
     if (t.annotations?.readOnlyHint) {
       assert.equal(t.annotations.destructiveHint, false, t.name);
       continue;
     }
-    assert.equal(t.annotations?.destructiveHint, 'confirm' in (t.inputSchema.properties ?? {}), t.name);
+    // A whole-record save (receive_purchase_order) is destructive without a confirm gate.
+    assert.equal(t.annotations?.destructiveHint, 'confirm' in (t.inputSchema.properties ?? {}) || WHOLE_RECORD_SAVES.has(t.name), t.name);
   }
   for (const [name, routeId] of NAMED_ROUTES) {
     const route = findRoute({ routeId })!;

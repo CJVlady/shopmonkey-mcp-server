@@ -152,9 +152,11 @@ its code; the findings are summarised in the CHANGELOG):
   rule: everything received is Fulfilled, otherwise Received. A partial receive is a line with less received than
   ordered. Refused before anything is written: unknown or cancelled lines, more than ordered, a lower received
   quantity than before (stock may already be used), cancelled POs and provider drafts not yet placed (PartsTech,
-  Nexpart...). A manual draft can be received, as the app's status menu allows. `dryRun: true` returns the exact body
-  and sends nothing. The tool compares Shopmonkey's answer with what it sent and reports `verified` and any
-  `differences`, because Shopmonkey ignores what it does not take without an error.
+  Nexpart...). A manual draft can be received only in full, straight to Fulfilled, as the app's status menu does; a
+  partial receive on a draft is refused. Cancelled lines count as zero in the Fulfilled check. `dryRun: true` returns
+  the exact body and the PO's `updatedDate` and sends nothing. The tool compares Shopmonkey's answer with what it sent
+  and with the PO as read (quantities, status, number, note, invoice number, vendor, unnamed lines) and reports
+  `verified` and any `differences`, because Shopmonkey ignores what it does not take without an error.
 - **Returns.** `create_part_return` starts a part or core return from an order line (`POST /part_return` with
   `partId`, `partReturnPartType: PartReturn`, `returnType` PartReturn or CoreReturn), after reading the line: the
   quantity cannot exceed it and the line needs a vendor or a PO link, because Shopmonkey takes the return's vendor
@@ -170,8 +172,9 @@ behind `confirm: true` as census writes and are not exercised), cancelling or re
 received quantity, changing a PO's status other than by receiving, and relinking PO lines (`PUT
 /purchase_order/:id/link`, a census write). Receiving a line linked to inventory raises stock and its cost, as in the
 app; the accounting sync the app may start after a save (QuickBooks, BackOffice) is not started by the tool. Two saves
-at once lose one: the tool reads right before it writes, but Shopmonkey offers no conditional PUT, so a change made in
-the app between the read and the write is overwritten for the fields the tool sends. None of these routes has run
+at once lose one: Shopmonkey offers no conditional PUT, so a change made in the app between the tool's read and its
+write is overwritten for the fields the tool sends. Pass `expectedUpdatedDate` (from a dry run or a read) to have the
+tool refuse when the PO changed since; the window that remains is the moment between its own read and write. None of these routes has run
 against a live account yet; the live plan in `scripts/live-acceptance` runs them on test records.
 
 ### Confirmation and scope on the catalog tools
