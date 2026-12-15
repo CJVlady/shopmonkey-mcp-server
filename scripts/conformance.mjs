@@ -14,8 +14,10 @@ const server = spawn(process.execPath, [join(root, 'scripts/conformance-server.m
   env: { ...env, PORT: port },
   stdio: ['ignore', 'pipe', 'inherit'],
 });
+let suite;
 const stop = (code, message) => {
   if (message) process.stderr.write(`${message}\n`);
+  suite?.kill();
   server.kill();
   process.exit(code);
 };
@@ -27,7 +29,7 @@ await new Promise((resolve, reject) => {
   server.once('exit', code => reject(new Error(`conformance server exited (${code})`)));
 }).catch(error => stop(1, `conformance: ${error.message}`));
 
-const suite = spawn('npx', ['-y', SUITE, 'server', '--url', `http://127.0.0.1:${port}/mcp`, '--suite', 'all',
+suite = spawn('npx', ['-y', SUITE, 'server', '--url', `http://127.0.0.1:${port}/mcp`, '--suite', 'all',
   '--expected-failures', join(root, 'conformance-baseline.yml')], { env, stdio: 'inherit' });
 suite.once('error', error => stop(1, `conformance: ${error.message}`));
 suite.once('exit', code => stop(code ?? 1));

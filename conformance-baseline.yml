@@ -1,9 +1,8 @@
 # MCP conformance suite (@modelcontextprotocol/conformance): scenarios this server is expected to fail, and why.
 # npm run conformance fails on any other failure, and on an entry here that starts passing (remove it then).
-# Passing today: server-initialize, ping, tools-list, tools-call-error, resources-list, prompts-list,
-# dns-rebinding-protection. tools-call-simple-text passes only because the suite's fixture tool is unknown here and the
-# server answers "Unknown tool" as text, which is all that scenario checks; it cannot be listed here (a listed scenario
-# that passes fails the run).
+# Passing today: server-initialize, ping, tools-list, resources-list, prompts-list, dns-rebinding-protection.
+# tools-call-simple-text and tools-call-error pass only because the suite's fixture tools are unknown here and the server
+# answers "Unknown tool" as error text; they cannot be listed here (a listed scenario that passes fails the run).
 server:
   # Capabilities this server does not offer, so the method answers "Method not found" or nothing is sent.
   - logging-set-level            # no logging capability
