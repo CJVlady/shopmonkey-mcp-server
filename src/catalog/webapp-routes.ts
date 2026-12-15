@@ -35,6 +35,18 @@ export const WEBAPP_ROUTES: RouteSpec[] = [
     body: { fields: RETURN_FIELDS },
   },
   {
+    id: 'POST /message/internal', method: 'POST', path: '/message/internal', resource: 'message', source: 'webapp',
+    title: 'Add an internal note to an order',
+    description: 'A staff-only note on the order (data.internal is true); the customer never sees it. Not POST /message, which writes to the customer thread.',
+    pathParams: [], query: [],
+    body: { fields: [
+      { name: 'orderId', type: 'string', required: true },
+      { name: 'text', type: 'string', required: true },
+      { name: 'customerId', type: 'string', required: false },
+      { name: 'vehicleId', type: 'string', required: false },
+    ] },
+  },
+  {
     id: 'PUT /purchase_order/:id', method: 'PUT', path: '/purchase_order/:id', resource: 'purchase_order', source: 'webapp',
     title: 'Update purchase order details',
     description: "Records the vendor's invoice number, its own order number or a note on a purchase order. Lines, quantities and status are not changed through this route.",

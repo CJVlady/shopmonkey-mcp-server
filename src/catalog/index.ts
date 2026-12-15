@@ -39,6 +39,8 @@ export function needsConfirmation(route: RouteSpec, pathParams: Record<string, u
   if (isDestructive(route, pathParams)) return true;
   // Appointment writes can text or email the customer, and whether Shopmonkey notifies by default when the
   // flags are left out is not documented, so every appointment create and change is confirmed.
+  // A staff-only internal note (POST /message/internal) never reaches the customer.
+  if (route.path === '/message/internal') return false;
   return /^\/(integration\/payment|payment_type_config|payment_term|message|statement|webhook|appointment)(\/|$)/.test(route.path);
 }
 
@@ -154,6 +156,25 @@ export type BuiltRequest =
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/** {services: {labors: true}} under "include" -> {"include[services][labors]": "true"}; {} -> {include: "null"}. */
+function bracketQuery(prefix: string, value: Record<string, unknown>): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  const walk = (path: string, v: Record<string, unknown>, depth: number): boolean => {
+    if (depth > 6) return false;
+    const entries = Object.entries(v);
+    if (!entries.length) { out[path] = 'null'; return true; }
+    for (const [k, inner] of entries) {
+      if (!/^[A-Za-z0-9_]+$/.test(k)) return false;
+      const key = `${path}[${k}]`;
+      if (isPlainObject(inner)) { if (!walk(key, inner, depth + 1)) return false; }
+      else if (typeof inner === 'boolean' || typeof inner === 'number' || typeof inner === 'string') out[key] = String(inner);
+      else return false;
+    }
+    return true;
+  };
+  return walk(prefix, value, 0) ? out : undefined;
+}
+
 function typeError(field: FieldSpec, value: unknown, where: string): string | undefined {
   const label = `${where} "${field.name}"`;
   switch (field.type) {
@@ -260,6 +281,15 @@ export function buildRequest(route: RouteSpec, input: RouteInput): BuiltRequest 
         continue;
       }
       if (value === undefined || value === null) continue;
+      // `include` and `columns` go out in bracket form, as the Shopmonkey web app sends them
+      // (include[services][labors]=true; an empty object is include=null): the API refuses them as JSON
+      // ("querystring/include must be object", live 2026-12-15).
+      if ((key === 'include' || key === 'columns') && isPlainObject(value)) {
+        const flat = bracketQuery(key, value);
+        if (!flat) { errors.push(`query parameter "${key}" has an unsupported value`); continue; }
+        Object.assign(query, flat);
+        continue;
+      }
       // A list goes out as repeated keys (verified live: provider=PartsTech&provider=Nexpart); objects such as
       // `where` go out as JSON.
       const texts = Array.isArray(value)
@@ -292,6 +322,12 @@ export function buildRequest(route: RouteSpec, input: RouteInput): BuiltRequest 
         const items = Array.isArray(input.body) ? input.body : [input.body];
         if (Array.isArray(input.body) && !union) errors.push('body must be a JSON object for this route');
         else items.forEach((item, i) => errors.push(...validateObject(item, fields, items.length > 1 ? `body[${i}]` : 'body', !union)));
+      }
+      // Web-app routes: no empty change and no nulls (their contract is read from the app, not published).
+      if (route.source === 'webapp' && isPlainObject(input.body)) {
+        const entries = Object.entries(input.body);
+        if (!entries.length) errors.push('body must name at least one field to change');
+        for (const [k, v] of entries) if (v === null) errors.push(`body field "${k}" cannot be null on this route`);
       }
       body = input.body as Record<string, unknown> | unknown[];
     }

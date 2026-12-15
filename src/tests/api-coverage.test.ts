@@ -94,6 +94,8 @@ function fixtureFor(route: RouteSpec) {
     const union = new Set(fields.map(f => f.name)).size !== fields.length;
     if (union) body = [{ [fields[0].name]: sample(fields[0]) }];
     else body = Object.fromEntries(fields.filter(f => f.required).map(f => [f.name, sample(f)]));
+    // Web-app routes refuse an empty change: send their first field.
+    if (route.source === 'webapp' && body && !Object.keys(body as object).length) body = { [fields[0].name]: sample(fields[0]) };
   }
   return { pathParams, query, body, expectedPath: `/v3${expectedPath}` };
 }
@@ -463,7 +465,7 @@ test('docs/CAPABILITIES.md documents every tool the server can list', async () =
   try {
     const capabilities = readFileSync(join(SRC, '..', 'docs', 'CAPABILITIES.md'), 'utf8');
     const tools = (await client.listTools()).tools.map(t => t.name);
-    assert.equal(tools.length, 162);
+    assert.equal(tools.length, 163);
     const missing = tools.filter(name => !capabilities.includes('`' + name + '`'));
     assert.deepEqual(missing, []);
   } finally {
@@ -554,4 +556,37 @@ test('web-app routes: returns and PO details reach Shopmonkey, other fields are 
   const hit = withApp.routes.find((x: { routeId: string }) => x.routeId === 'PUT /part_return/:id');
   assert.match(hit.source, /webapp/);
   assert.equal(withApp.catalog.routes, 390, 'the documented count is unchanged');
+});
+
+test('include goes out in bracket form, internal notes need no confirm, and web-app routes refuse nulls and empty changes', async () => {
+  replies = [{ body: { success: true, data: [], meta: { total: 0, hasMore: false } } }];
+  const r = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /order', query: { limit: 1, include: { services: { labors: true, parts: true }, vehicle: true } } } });
+  assert.notEqual(r.isError, true, text(r));
+  assert.equal(calls[0].query.get('include[services][labors]'), 'true');
+  assert.equal(calls[0].query.get('include[services][parts]'), 'true');
+  assert.equal(calls[0].query.get('include[vehicle]'), 'true');
+  assert.equal(calls[0].query.get('include'), null);
+
+  calls = [];
+  replies = [{ body: { success: true, data: [], meta: { total: 0, hasMore: false } } }];
+  await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /order', query: { limit: 1, include: {} } } });
+  assert.equal(calls[0].query.get('include'), 'null');
+
+  calls = [];
+  const odd = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /order', query: { include: { 'a]b': true } } } });
+  assert.equal(odd.isError, true);
+  assert.equal(calls.length, 0);
+
+  replies = [{ body: { success: true, data: { id: 'm1', internal: true } } }];
+  const note = await client.callTool({ name: 'add_internal_note', arguments: { body: { orderId: 'o1', text: '🤖 AI | test' } } });
+  assert.notEqual(note.isError, true, text(note));
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].path, '/v3/message/internal');
+
+  calls = [];
+  const nul = await client.callTool({ name: 'update_part_return', arguments: { id: 'r1', body: { status: null } } });
+  assert.equal(nul.isError, true);
+  const empty = await client.callTool({ name: 'update_purchase_order', arguments: { id: 'p1', body: {} } });
+  assert.equal(empty.isError, true);
+  assert.equal(calls.length, 0);
 });
