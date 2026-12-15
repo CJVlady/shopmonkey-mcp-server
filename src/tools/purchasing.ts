@@ -243,6 +243,55 @@ async function receivePurchaseOrder(args: Rec): Promise<ToolResponse> {
 
 // ── create_part_return ──────────────────────────────────────────────────────
 
+/**
+ * Who the return goes back to, for its note. Shopmonkey's return has no vendor field: the order screen shows the line's
+ * vendor, and a line with only a PO link leaves it empty, so vendor credits are tracked in the note (Shopmonkey's own
+ * advice). Lookups that fail leave a gap in the note; they never block the return.
+ */
+async function returnContext(vendorId: string | undefined, poPartId: string | undefined): Promise<{ vendor: string | null; po: string | null; vendorOrder: string | null; gaps: string[]; vendorMismatch: boolean }> {
+  const out = { vendor: null as string | null, po: null as string | null, vendorOrder: null as string | null, gaps: [] as string[], vendorMismatch: false };
+  // Any thrown error (a refusal, the outage circuit, a rate-limit hold) only leaves a gap here: the POST that follows
+  // meets the same condition on its own and reports it.
+  const softCall = (spec: RouteSpec, input: Parameters<typeof executeRoute>[1]) => call(spec, input).catch(() => ({ error: true as const }));
+  if (poPartId) {
+    const line = await softCall(route('GET /purchase_order_part/:id'), { pathParams: { id: poPartId } });
+    const poId = !('error' in line) && isRec(line.data) && typeof line.data.purchaseOrderId === 'string' ? line.data.purchaseOrderId : null;
+    if (!poId) out.gaps.push('the PO line could not be read');
+    else {
+      const po = await softCall(PO_GET(), { pathParams: { id: poId } });
+      if ('error' in po || !isRec(po.data)) out.gaps.push('the PO could not be read');
+      else {
+        out.po = po.data.number != null ? String(po.data.number) : null;
+        const vendor = isRec(po.data.vendor) && typeof po.data.vendor.name === 'string' ? po.data.vendor.name : null;
+        if (vendor) out.vendor = vendor;
+        // The return's vendor field comes from the line; the note names the PO's vendor, who was paid for the part.
+        if (vendor && vendorId && typeof po.data.vendorId === 'string' && po.data.vendorId !== vendorId) out.vendorMismatch = true;
+        const pd = isRec(po.data.providerData) && isRec(po.data.providerData.smPayload) && isRec(po.data.providerData.smPayload.order) ? po.data.providerData.smPayload.order : null;
+        if (pd && pd.poNumber != null) out.vendorOrder = String(pd.poNumber);
+      }
+    }
+  }
+  if (!out.vendor && vendorId) {
+    const v = await softCall(route('GET /vendor/:id'), { pathParams: { id: vendorId } });
+    if (!('error' in v) && isRec(v.data) && typeof v.data.name === 'string') out.vendor = v.data.name;
+    else out.gaps.push('the vendor could not be read');
+  }
+  return out;
+}
+
+/** The note's first line: vendor, PO and vendor order, the credit and the invoice; then the caller's own note. */
+export function returnNote(ctx: { vendor: string | null; po: string | null; vendorOrder: string | null }, amountCents: number, invoice: string | undefined, note: string | undefined): string {
+  const head = [
+    `Vendor ${ctx.vendor ?? 'unknown'}`,
+    ctx.po ? `PO ${ctx.po}${ctx.vendorOrder ? ` (vendor order ${ctx.vendorOrder})` : ''}` : null,
+    `credit USD ${(amountCents / 100).toFixed(2)}`,
+    invoice?.trim() ? `invoice ${invoice.trim()}` : null,
+  ].filter(Boolean).join('; ');
+  return note?.trim() ? `${head}\n${note.trim()}` : head;
+}
+
+const RETURN_NOTE_MAX = 2000;
+
 async function createPartReturn(args: Rec): Promise<ToolResponse> {
   const { orderId, partId, type, quantity, amountCents, reason, note, referenceId, vendorInvoiceNumber, status } = args;
   if (!text(orderId, 128) || !text(partId, 128)) return fail('orderId and partId must name the order and its part line');
@@ -269,7 +318,7 @@ async function createPartReturn(args: Rec): Promise<ToolResponse> {
   if (!vendorId && !purchaseOrderPartId) {
     return fail('the part line has no vendor and no purchase order: Shopmonkey takes the return\'s vendor from the line, so set its vendor first');
   }
-  const warning = vendorId ? undefined : 'the line has no vendor of its own, only a PO link: check vendorId in the answer';
+  const warnings: string[] = vendorId ? [] : ['the line has no vendor of its own, only a PO link: Shopmonkey leaves the return\'s vendor empty, so the note names it'];
   // The order screen holds one return per part line: with one open it shows that return, not the buttons. The same
   // check keeps a retried call from making a second return.
   const existing = await call(route('POST /part_return/search'), { body: { where: { partId: { in: [partId] } } } });
@@ -281,19 +330,26 @@ async function createPartReturn(args: Rec): Promise<ToolResponse> {
 
   // The app's defaults: a part return is worth the line's cost for the quantity; returns start Not Ready.
   const amount = amountCents !== undefined ? amountCents as number : Math.round(num(line.wholesaleCostCents) * quantity);
+  const context = await returnContext(vendorId, purchaseOrderPartId);
+  if (context.gaps.length) warnings.push(`${context.gaps.join('; ')}: the note may lack the vendor or PO`);
+  if (context.vendorMismatch) warnings.push(`the line's vendor is not the PO's vendor: the note names the PO's vendor (${context.vendor}), the return's vendor field shows the line's`);
+  const fullNote = returnNote(context, amount, vendorInvoiceNumber as string | undefined, note as string | undefined);
+  if (fullNote.length > RETURN_NOTE_MAX) warnings.push(`the note was cut to ${RETURN_NOTE_MAX} characters: ${fullNote.length - RETURN_NOTE_MAX} characters at the end of your note were dropped`);
   const body: Rec = {
     partId, partReturnPartType: 'PartReturn', returnType: type === 'Core' ? 'CoreReturn' : 'PartReturn',
     quantity, amountCents: amount, status: status ?? 'NotReady',
+    note: fullNote.slice(0, RETURN_NOTE_MAX).replace(/[\uD800-\uDBFF]$/, ''),
   };
-  for (const [k, v] of Object.entries({ reason, note, referenceId, vendorInvoiceNumber })) if (typeof v === 'string' && v.trim()) body[k] = v;
+  for (const [k, v] of Object.entries({ reason, referenceId, vendorInvoiceNumber })) if (typeof v === 'string' && v.trim()) body[k] = v;
 
   const write = await call(route('POST /part_return'), { body });
   if ('error' in write) return write.error;
   return ok({
     executed: true,
     from: { orderId, partId, name: line.name, partNumber: line.partNumber, vendorId: vendorId ?? null, purchaseOrderPartId: purchaseOrderPartId ?? null },
+    vendor: context.vendor, purchaseOrder: context.po, vendorOrder: context.vendorOrder,
     route: write.raw.route, request: write.raw.request, body,
-    ...(warning ? { warning } : {}),
+    ...(warnings.length ? { warning: warnings.join('. ') } : {}),
     ...(write.raw.scopeWarning ? { scopeWarning: write.raw.scopeWarning } : {}),
     data: write.data ?? null,
   });
@@ -342,8 +398,9 @@ export const definitions: Tool[] = [
       'Start a part or core return from a part line on a work order, as the order screen\'s Part Return and Core Return buttons do. ' +
       'Reads the line first: the quantity cannot exceed it, the line must have a vendor or a PO (Shopmonkey takes the return\'s vendor ' +
       'from the line), and a line holds one return at a time, as on the order screen. A part return is worth the line cost times the quantity unless amountCents is given; a core return needs amountCents. ' +
+      'The return\'s note starts with the vendor, the PO and vendor order number, the credit in USD and the invoice (Shopmonkey\'s return has no vendor field, and a line with only a PO link leaves it empty); your note follows. ' +
       'Starts NotReady (or Ready); move it to Returned and Refunded with update_part_return, remove it with delete_part_return. ' +
-      'Changes live data: Shopmonkey GET /v3/order/:orderId/part, POST /v3/part_return/search, then POST /v3/part_return (web-app route).',
+      'Changes live data: Shopmonkey GET /v3/order/:orderId/part, POST /v3/part_return/search, GET /v3/purchase_order_part/:id and GET /v3/purchase_order/:id (or GET /v3/vendor/:id), then POST /v3/part_return (web-app route).',
     inputSchema: {
       type: 'object',
       properties: {
