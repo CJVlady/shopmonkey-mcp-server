@@ -1,4 +1,4 @@
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequest, sanitizePathParam, getDefaultLocationId, toDateRangeBoundary } from '../client.js';
 import type { Appointment } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';

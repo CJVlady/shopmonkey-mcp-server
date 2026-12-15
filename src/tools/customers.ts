@@ -1,6 +1,6 @@
 // Email and phone are sub-resources in Shopmonkey. After creating a customer, use POST /v3/customer/:id/email
 // and POST /v3/customer/:id/phone_number to attach contact info. Those sub-resource tools are tracked in Spec 2.
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequest, fetchAllRecordsPost, sanitizePathParam, getDefaultLocationId } from '../client.js';
 import type { Customer } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';

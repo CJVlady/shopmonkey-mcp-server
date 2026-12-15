@@ -1,4 +1,4 @@
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import { findRoute, LIVE_NOTES, needsConfirmation, routeAccess, type FieldSpec, type RouteSpec } from '../catalog/index.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { executeRoute } from './api.js';

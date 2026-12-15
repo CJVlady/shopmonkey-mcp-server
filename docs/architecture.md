@@ -6,7 +6,7 @@ The Shopmonkey MCP server is a TypeScript application that exposes the [Shopmonk
 
 - **TypeScript 7** with strict mode (`types: ["node"]` in tsconfig, since TypeScript 6+ no longer loads `@types/*` on its own)
 - **Node.js 24** (ESM with Node16 module resolution and built-in SQLite)
-- **[@modelcontextprotocol/sdk](https://www.npmjs.com/package/@modelcontextprotocol/sdk)** — MCP server framework
+- **MCP TypeScript SDK v2** — [`@modelcontextprotocol/server`](https://www.npmjs.com/package/@modelcontextprotocol/server) (the `Server` class, `createMcpHandler`, `serveStdio`) and [`@modelcontextprotocol/node`](https://www.npmjs.com/package/@modelcontextprotocol/node) (`toNodeHandler`); MCP protocol 2026-07-28 plus the 2025-era revisions (2025-11-25, 2025-06-18, 2025-03-26). `@modelcontextprotocol/client` is used by the tests only
 - **dotenv** — environment variable loading
 - **node:test** — built-in test runner (no external test framework)
 
@@ -22,8 +22,8 @@ flowchart TB
     end
 
     subgraph Entry Points
-        STDIO["index.ts<br/>StdioServerTransport"]
-        HTTP["http.ts<br/>StreamableHTTPServerTransport<br/>+ Bearer auth + health check"]
+        STDIO["index.ts<br/>serveStdio(createServer)"]
+        HTTP["http.ts<br/>createMcpHandler(createServer) + toNodeHandler<br/>+ Bearer auth + health check"]
     end
 
     subgraph Core
@@ -71,18 +71,20 @@ The server supports two transports from a single codebase, sharing one tool regi
 
 ### stdio (local use)
 
-`src/index.ts` — A minimal 16-line bootstrap that imports `createServer()` and connects it to `StdioServerTransport`. Used by Claude Desktop, Cursor, Claude Code, and other local MCP clients. The MCP client spawns this process directly.
+`src/index.ts` — A minimal bootstrap that passes `createServer` to `serveStdio` (`@modelcontextprotocol/server/stdio`). The first message picks the connection's protocol era (an `initialize` for 2025-era clients, `server/discover` or an enveloped request for 2026-07-28) and one server from the factory serves the whole connection. Used by Claude Desktop, Cursor, Claude Code, and other local MCP clients. The MCP client spawns this process directly.
 
 ### Streamable HTTP (cloud deployment)
 
-`src/http.ts` — A Node.js HTTP server that delegates MCP requests to `StreamableHTTPServerTransport`. Designed for Railway, Render, or any cloud host. Includes:
+`src/http.ts` — A Node.js HTTP server that hands every authenticated MCP request to one handler, `createMcpHandler(createServer, { legacy: 'stateless' })` wrapped with `toNodeHandler`. The handler builds a fresh server per request and closes it when the exchange ends (a v2 `Server` serves one connection at a time, so none is shared). Designed for Railway, Render, or any cloud host. Includes:
+
+- **Both protocol eras on one endpoint** — a POST whose `params._meta` carries the 2026-07-28 envelope (`io.modelcontextprotocol/protocolVersion`, `io.modelcontextprotocol/clientCapabilities`) with the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers is served as 2026-07-28 (no `initialize`; `server/discover` answers what the server offers). Anything else is served as 2025-era stateless Streamable HTTP, as before: `initialize` negotiates 2025-11-25, 2025-06-18 or 2025-03-26 and each later POST is answered on its own. GET and DELETE answer 405 (there is no session). A malformed 2026-07-28 request gets the SDK's HTTP 400 JSON-RPC error
 
 - **Mandatory OAuth authentication** with PKCE, exact redirect matching and audience binding
 - **Durable SQLite replay state** at `OAUTH_STATE_PATH`; only SHA-256 token hashes are stored
 - **Optional diagnostic bearer token** via `MCP_AUTH_TOKEN`
 - **Liveness** at `GET /health` and **readiness** at `GET /ready`
 - **Redacted structured request logs**, security headers and bounded OAuth endpoint rate limits
-- **Graceful shutdown** on SIGTERM/SIGINT with a 5-second force-kill timeout
+- **Graceful shutdown** on SIGTERM/SIGINT with a 5-second force-kill timeout; open 2026-07-28 exchanges and streams are closed first
 
 ### Shared Server (`createServer()`)
 
@@ -91,8 +93,8 @@ The server supports two transports from a single codebase, sharing one tool regi
 1. Imports all 17 tool modules
 2. Flattens their `definitions` arrays into a master tool list
 3. Merges their `handlers` maps with collision detection (logs a warning and overwrites on duplicates)
-4. Creates an MCP `Server` instance with `ListTools` and `CallTool` request handlers; `CallTool` checks the arguments against the tool's `inputSchema` (missing required argument, or an unlisted one where `additionalProperties` is false) before the handler runs
-5. Returns the server for the caller to connect to any transport
+4. Creates an MCP `Server` instance with `tools/list` and `tools/call` request handlers; `CallTool` checks the arguments against the tool's `inputSchema` (missing required argument, or an unlisted one where `additionalProperties` is false) before the handler runs
+5. Returns the server; `createServer` is the factory both entry points call (per HTTP request, per stdio connection), and the same handlers answer both protocol eras
 
 This design means tool registration code exists in exactly one place. Adding a new tool module requires only adding an import and pushing it into the `toolModules` array.
 
@@ -161,8 +163,8 @@ The error flow is intentionally simple:
 - **9 test files** covering mock-API, protocol, error paths, and transport
 - Tests run against compiled JavaScript: `npm run build && npm test` (`node --test dist/tests/*.test.js`)
 - Mock API tests use `globalThis.fetch` monkey-patching — no HTTP server needed
-- Protocol test (`mcp-protocol.test.ts`) spawns the actual built binary for integration-level verification
-- HTTP transport test (`http-transport.test.ts`) spawns `dist/http.js` on an OS-assigned port
+- Protocol test (`mcp-protocol.test.ts`) spawns the actual built binary and drives it with an SDK client over stdio, once with the 2025 handshake and once pinned to 2026-07-28
+- HTTP transport test (`http-transport.test.ts`) spawns `dist/http.js` on an OS-assigned port: a pinned 2026-07-28 SDK client, raw 2025-11-25 / 2025-06-18 / 2025-03-26 initialize plus `tools/call`, identical `tools/list` and `tools/call` answers in both eras, and malformed 2026-07-28 requests
 
 ## Directory Structure
 

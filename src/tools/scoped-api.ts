@@ -1,4 +1,4 @@
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { shopmonkeyRequestWithMeta, getDefaultLocationId, sanitizePathParam } from '../client.js';
 import { requireEvidence, positiveInteger, pageTotal } from './read-page.js';

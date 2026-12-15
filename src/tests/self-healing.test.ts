@@ -5,9 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport, LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS, type JSONRPCMessage } from '@modelcontextprotocol/client';
 import { createServer } from '../server.js';
 import { resetRateLimitCoolDown, authFailureMessage } from '../client.js';
 import { resetCallStatus } from '../status.js';
@@ -203,14 +201,18 @@ async function initializeWith(protocolVersion: string): Promise<string> {
   return message.result?.protocolVersion ?? '';
 }
 
-test('initialize negotiates the newest protocol version the SDK supports', async () => {
+test('initialize (the 2025 handshake) negotiates the newest 2025-era revision', async () => {
+  // 2026-07-28 has no initialize: it is served per request from the same server factory (http-transport and
+  // mcp-protocol tests). Here only the 2025-era handshake is checked.
+  assert.equal(LATEST_PROTOCOL_VERSION, '2025-11-25');
   assert.equal(SUPPORTED_PROTOCOL_VERSIONS[0], LATEST_PROTOCOL_VERSION);
-  assert.ok(LATEST_PROTOCOL_VERSION >= '2025-11-25', LATEST_PROTOCOL_VERSION);
-  assert.equal(await initializeWith(LATEST_PROTOCOL_VERSION), LATEST_PROTOCOL_VERSION);
-  // A client asking for a revision the server does not know gets the newest one it does.
+  for (const version of ['2025-11-25', '2025-06-18', '2025-03-26']) {
+    assert.ok(SUPPORTED_PROTOCOL_VERSIONS.includes(version), version);
+    assert.equal(await initializeWith(version), version);
+  }
+  // A client asking for a revision the handshake does not know, 2026-07-28 included, gets the newest 2025-era one.
+  assert.equal(await initializeWith('2026-07-28'), LATEST_PROTOCOL_VERSION);
   assert.equal(await initializeWith('2099-01-01'), LATEST_PROTOCOL_VERSION);
-  // Older clients keep their own revision.
-  assert.equal(await initializeWith('2025-03-26'), '2025-03-26');
 });
 
 // ── Railway ─────────────────────────────────────────────────────────────────
