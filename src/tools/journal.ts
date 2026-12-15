@@ -3,7 +3,7 @@ import { readJournal, journalStatus, type Outcome } from '../journal.js';
 
 // get_write_journal answers from the server's own journal: it never calls Shopmonkey.
 
-const OUTCOMES: Outcome[] = ['written', 'no_write', 'refused', 'upstream_error', 'uncertain', 'partial', 'exception'];
+const OUTCOMES: Outcome[] = ['written', 'no_write', 'refused', 'upstream_error', 'uncertain', 'partial', 'exception', 'approval_requested'];
 const fail = (text: string): ToolResponse => ({ content: [{ type: 'text', text: `Error: ${text}` }], isError: true });
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const CT = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium', timeStyle: 'short' });
@@ -33,7 +33,9 @@ export const definitions: Tool[] = [
       + 'refusals included), newest first, with the time (UTC and CT), the tool, the signed-in account and client, dryRun and confirm, '
       + 'the outcome (written, no_write, refused, upstream_error, partial, exception, and uncertain: a write with no answer or a 5xx may have '
       + 'been applied, read the record before retrying), verified when the tool reports it, the record IDs among its arguments, each '
-      + 'Shopmonkey write it made and any failed call (method, route, path with IDs only, status, code). No argument values, bodies or '
+      + 'Shopmonkey write it made and any failed call (method, route, path with IDs only, status, code), and how a gated action was allowed '
+      + '(approval: form when the owner approved it in the server\'s form, declined, or confirm_flag when the caller set confirm: true; '
+      + 'approval_requested is the round that showed the owner the form). No argument values, bodies or '
       + 'results are kept. Kept 400 days on the server volume. Answers from the server alone, without calling Shopmonkey.',
     inputSchema: {
       type: 'object',

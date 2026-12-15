@@ -1,0 +1,223 @@
+// Owner approval: on a client that can show a form, a gated action (delete, money, customer message...) runs only
+// after the owner approves the exact action in a form, once; the model's own confirm flag does not count there.
+// Clients that cannot show a form keep the confirm flag.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
+import { Client, InMemoryTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { createMcpHandler } from '@modelcontextprotocol/server';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createServer } from '../server.js';
+import { resetJournal, readJournal, consumeApprovalNonce } from '../journal.js';
+import { resetCallStatus } from '../status.js';
+import { approvalMessage, argsHash } from '../approval.js';
+
+const MODERN = '2026-07-28';
+const originalFetch = globalThis.fetch;
+let calls: Array<{ method: string; path: string }> = [];
+let asked: string[] = [];
+let answer: { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, string> } = { action: 'accept', content: { decision: 'approve' } };
+const SET = ['SHOPMONKEY_API_KEY', 'MCP_ENABLE_WRITES', 'SHOPMONKEY_COMPANY_ID', 'SHOPMONKEY_LOCATION_ID', 'SHOPMONKEY_TOOL_PROFILE'];
+const saved = Object.fromEntries(SET.map(k => [k, process.env[k]]));
+
+// 2026-07-28 is served by the HTTP handler (as in production); the in-memory pair speaks the 2025 era.
+let http: HttpServer;
+let port = 0;
+
+async function connect(modern: boolean, forms: boolean): Promise<{ client: Client; close: () => Promise<void> }> {
+  const client = new Client(
+    { name: modern ? 'modern-owner' : 'legacy-agent', version: '1' },
+    { capabilities: forms ? { elicitation: { form: {} } } : {}, ...(modern ? { versionNegotiation: { mode: { pin: MODERN } } } : {}) },
+  );
+  if (forms) {
+    client.setRequestHandler('elicitation/create', async (request) => {
+      asked.push((request.params as { message: string }).message);
+      return answer;
+    });
+  }
+  if (modern) {
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/`)));
+    return { client, close: async () => { await client.close(); } };
+  }
+  const server = createServer();
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  return { client, close: async () => { await client.close(); await server.close(); } };
+}
+
+before(async () => {
+  const serve = toNodeHandler(createMcpHandler(() => createServer(), { legacy: 'stateless' }));
+  http = createHttpServer((req, res) => { void serve(req, res); });
+  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', () => resolve()));
+  port = (http.address() as { port: number }).port;
+  process.env.SHOPMONKEY_API_KEY = 'fixture-only';
+  process.env.MCP_ENABLE_WRITES = 'true';
+  delete process.env.SHOPMONKEY_COMPANY_ID;
+  delete process.env.SHOPMONKEY_LOCATION_ID;
+  delete process.env.SHOPMONKEY_TOOL_PROFILE;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    // The test's own MCP client talks to the local HTTP server for real; only Shopmonkey is faked.
+    if (url.hostname === '127.0.0.1') return originalFetch(input, init);
+    calls.push({ method: init?.method ?? (input instanceof Request ? input.method : 'GET'), path: url.pathname });
+    return new Response(JSON.stringify({ success: true, data: { id: 'pay1' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+});
+
+after(async () => {
+  await new Promise<void>(resolve => http.close(() => resolve()));
+  globalThis.fetch = originalFetch;
+  for (const k of SET) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+});
+
+beforeEach(() => {
+  calls = [];
+  asked = [];
+  answer = { action: 'accept', content: { decision: 'approve' } };
+  resetJournal();
+  resetCallStatus();
+});
+
+const text = (r: Awaited<ReturnType<Client['callTool']>>) => (r.content as Array<{ text: string }>)[0]?.text ?? '';
+
+test('a form-capable client: the owner sees the exact action, approves, and it runs once', async () => {
+  const { client, close } = await connect(true, true);
+  try {
+    assert.equal(client.getProtocolEra(), 'modern');
+    const r = await client.callTool({ name: 'delete_payment', arguments: { id: 'pay1', confirm: true } });
+    assert.notEqual(r.isError, true, text(r));
+    assert.equal(asked.length, 1, 'the owner was asked once');
+    assert.match(asked[0], /^Approve this Shopmonkey action\? /);
+    assert.match(asked[0], /id: pay1/);
+    assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), ['DELETE /v3/integration/payment/manual/pay1']);
+    const rows = readJournal().rows.reverse();
+    assert.deepEqual(rows.map(x => [x.outcome, x.approval]), [['approval_requested', null], ['written', 'form']]);
+  } finally {
+    await close();
+  }
+});
+
+test('a form-capable client: the owner rejects (or closes the form) and nothing is sent', async () => {
+  const { client, close } = await connect(true, true);
+  try {
+    for (const a of [{ action: 'accept' as const, content: { decision: 'reject' } }, { action: 'decline' as const }, { action: 'cancel' as const }]) {
+      answer = a;
+      const r = await client.callTool({ name: 'delete_payment', arguments: { id: 'pay1', confirm: true } });
+      assert.equal(r.isError, true);
+      assert.match(text(r), /did not approve/);
+    }
+    assert.equal(calls.length, 0, 'nothing reached Shopmonkey');
+    const declined = readJournal({ outcome: 'refused' }).rows;
+    assert.equal(declined.length, 3);
+    assert.ok(declined.every(x => x.approval === 'declined'));
+  } finally {
+    await close();
+  }
+});
+
+test('a form-capable client: the confirm flag alone no longer unlocks a gated action', async () => {
+  const { client, close } = await connect(true, true);
+  try {
+    answer = { action: 'decline' };
+    await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'DELETE /webhook/:id', pathParams: { id: 'wh9' }, confirm: true } });
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /DELETE \/v3\/webhook\/wh9/);
+    assert.equal(calls.length, 0);
+  } finally {
+    await close();
+  }
+});
+
+test('a form-capable client: writes that need no approval run without a form', async () => {
+  const { client, close } = await connect(true, true);
+  try {
+    await client.callTool({ name: 'create_customer', arguments: { firstName: 'Fixture', lastName: 'Only' } });
+    assert.equal(asked.length, 0);
+    assert.equal(calls.filter(c => c.method === 'POST').length, 1);
+  } finally {
+    await close();
+  }
+});
+
+test('a client without forms keeps the confirm flag: refused without it, run with it, journaled as confirm_flag', async () => {
+  const { client, close } = await connect(false, false);
+  try {
+    const refused = await client.callTool({ name: 'delete_payment', arguments: { id: 'pay1' } });
+    assert.equal(refused.isError, true);
+    assert.match(text(refused), /confirm: true/);
+    assert.equal(calls.length, 0);
+    const r = await client.callTool({ name: 'delete_payment', arguments: { id: 'pay1', confirm: true } });
+    assert.notEqual(r.isError, true, text(r));
+    assert.deepEqual(calls.map(c => c.method), ['DELETE']);
+    assert.equal(readJournal({ outcome: 'written' }).rows[0].approval, 'confirm_flag');
+  } finally {
+    await close();
+  }
+});
+
+test('an approval covers one exact call, once', () => {
+  assert.equal(argsHash('delete_payment', { id: 'pay1', confirm: true }), argsHash('delete_payment', { id: 'pay1' }), 'confirm is not part of the call');
+  assert.notEqual(argsHash('delete_payment', { id: 'pay1' }), argsHash('delete_payment', { id: 'pay2' }));
+  assert.equal(argsHash('x', { b: 1, a: { d: 2, c: 3 } }), argsHash('x', { a: { c: 3, d: 2 }, b: 1 }), 'key order does not matter');
+  assert.equal(consumeApprovalNonce('n-1'), true);
+  assert.equal(consumeApprovalNonce('n-1'), false, 'a used approval cannot run the action again');
+});
+
+test('the form shows money in dollars and keeps long arguments short', () => {
+  const m = approvalMessage('Record a payment', { orderId: 'o1', amountCents: 27192, confirm: true }, 'Error: recording a payment moves money. Confirm with the owner, then repeat the call with confirm: true.');
+  assert.match(m, /amountCents: 27192 \(USD 271\.92\)/);
+  assert.match(m, /recording a payment moves money\./);
+  assert.doesNotMatch(m, /confirm/);
+  assert.ok(approvalMessage('x', { note: 'y'.repeat(5000) }, '').length <= 1500);
+});
+
+// Raw 2026-07-28 requests, as an attacker (or a confused client) could send them.
+async function raw(params: Record<string, unknown>, forms = true): Promise<{ result?: Record<string, unknown>; error?: { code: number; message: string } }> {
+  const response = await originalFetch(`http://127.0.0.1:${port}/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': MODERN, 'Mcp-Method': 'tools/call', 'Mcp-Name': String(params.name) },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { ...params, _meta: {
+      'io.modelcontextprotocol/protocolVersion': MODERN,
+      'io.modelcontextprotocol/clientCapabilities': forms ? { elicitation: { form: {} } } : {},
+      'io.modelcontextprotocol/clientInfo': { name: 'raw', version: '1' },
+    } } }),
+  });
+  const body = await response.text();
+  const json = response.headers.get('content-type')?.includes('text/event-stream')
+    ? JSON.parse(body.split('\n').filter(l => l.startsWith('data: ')).map(l => l.slice(6)).find(l => l.includes('"id":1'))!)
+    : JSON.parse(body);
+  return json as { result?: Record<string, unknown>; error?: { code: number; message: string } };
+}
+const approve = { approval: { action: 'accept', content: { decision: 'approve' } } };
+
+test('a forged approval is refused before the tool runs', async () => {
+  const r = await raw({ name: 'delete_payment', arguments: { id: 'pay1' }, inputResponses: approve, requestState: 'v1.e30.AAAA' });
+  assert.equal(r.error?.code, -32602);
+  assert.equal(calls.length, 0);
+});
+
+test('an approval cannot be replayed, nor moved to another record', async () => {
+  const first = await raw({ name: 'delete_payment', arguments: { id: 'pay1' } });
+  assert.equal(first.result?.resultType, 'input_required');
+  const state = first.result?.requestState as string;
+  const moved = await raw({ name: 'delete_payment', arguments: { id: 'pay2' }, inputResponses: approve, requestState: state });
+  assert.match(JSON.stringify(moved.result), /different action/);
+  assert.equal(calls.length, 0);
+  const once = await raw({ name: 'delete_payment', arguments: { id: 'pay1' }, inputResponses: approve, requestState: state });
+  assert.notEqual(once.result?.isError, true, JSON.stringify(once));
+  const again = await raw({ name: 'delete_payment', arguments: { id: 'pay1' }, inputResponses: approve, requestState: state });
+  assert.match(JSON.stringify(again.result), /already used/);
+  assert.equal(calls.length, 1, 'the payment was deleted once');
+});
+
+test('a modern client that declares no forms keeps the confirm flag', async () => {
+  const refused = await raw({ name: 'delete_payment', arguments: { id: 'pay1' } }, false);
+  assert.match(JSON.stringify(refused.result), /confirm: true/);
+  const ok = await raw({ name: 'delete_payment', arguments: { id: 'pay1', confirm: true } }, false);
+  assert.notEqual(ok.result?.isError, true);
+  assert.equal(calls.length, 1);
+});

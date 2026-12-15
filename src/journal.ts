@@ -24,7 +24,9 @@ export interface UpstreamWrite {
   /** read for a failed read inside a write call (only failed reads are kept); write otherwise. */
   access: 'read' | 'write';
 }
-export type Outcome = 'written' | 'no_write' | 'refused' | 'upstream_error' | 'uncertain' | 'partial' | 'exception';
+export type Outcome = 'written' | 'no_write' | 'refused' | 'upstream_error' | 'uncertain' | 'partial' | 'exception' | 'approval_requested';
+/** How a gated action was allowed: the owner's answer to the server's form, or the confirm flag the model set. */
+export type Approval = 'form' | 'declined' | 'confirm_flag';
 
 export interface JournalRow {
   id: string;
@@ -38,12 +40,13 @@ export interface JournalRow {
   verified: boolean | null;
   recordIds: Record<string, string>;
   upstream: UpstreamWrite[];
+  approval: Approval | null;
   durationMs: number;
 }
 
 const RETENTION_DAYS = 400;
 const callerStore = new AsyncLocalStorage<Caller>();
-const callStore = new AsyncLocalStorage<{ upstream: UpstreamWrite[] }>();
+const callStore = new AsyncLocalStorage<{ upstream: UpstreamWrite[]; approval: Approval | null }>();
 
 let db: DatabaseSync | null = null;
 let durable = false;
@@ -87,18 +90,44 @@ function open(path: string): DatabaseSync {
       duration_ms INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS write_journal_at ON write_journal(at);
+    CREATE TABLE IF NOT EXISTS approval_nonce (nonce TEXT PRIMARY KEY, at TEXT NOT NULL);
   `);
+  // Added in 4.5.0: a journal file from 4.4.0 gets the column in place.
+  const columns = (d.prepare('PRAGMA table_info(write_journal)').all() as Array<{ name: string }>).map(c => c.name);
+  if (!columns.includes('approval')) d.exec('ALTER TABLE write_journal ADD COLUMN approval TEXT');
   prune(d);
   return d;
 }
 
 function prune(d: DatabaseSync, now = Date.now()): void {
   d.prepare('DELETE FROM write_journal WHERE at < ?').run(new Date(now - RETENTION_DAYS * 86_400_000).toISOString());
+  d.prepare('DELETE FROM approval_nonce WHERE at < ?').run(new Date(now - 86_400_000).toISOString());
 }
 
 function database(): DatabaseSync {
   if (!db) initJournal();
   return db!;
+}
+
+/** The caller of the current request (null in stdio and tests). */
+export function currentCaller(): Caller | null {
+  return callerStore.getStore() ?? null;
+}
+
+/** Marks how the current journaled call was approved. */
+export function noteApproval(approval: Approval): void {
+  const ctx = callStore.getStore();
+  if (ctx) ctx.approval = approval;
+}
+
+/** An owner's approval runs its action once: false when the nonce was already used (kept on the volume for a day). */
+export function consumeApprovalNonce(nonce: string): boolean {
+  try {
+    const r = database().prepare('INSERT OR IGNORE INTO approval_nonce (nonce, at) VALUES (?, ?)').run(nonce, new Date().toISOString());
+    return Number(r.changes) === 1;
+  } catch {
+    return false;
+  }
 }
 
 /** The HTTP layer runs each authenticated request as its caller. */
@@ -166,35 +195,37 @@ export function outcomeOf(isError: boolean, upstream: UpstreamWrite[]): Outcome 
 }
 
 /** Runs one write-capable tool call and journals it, whatever happens. A journal failure never changes the result. */
-export async function journalToolCall<R extends { content?: unknown; isError?: unknown }>(
+export async function journalToolCall<R extends object>(
   tool: string, args: Record<string, unknown>, run: () => Promise<R>,
 ): Promise<R> {
   const started = Date.now();
-  const ctx = { upstream: [] as UpstreamWrite[] };
+  const ctx = { upstream: [] as UpstreamWrite[], approval: null as Approval | null };
   const caller = callerStore.getStore() ?? null;
   const base = { tool, caller, dryRun: args.dryRun === true, confirm: args.confirm === true, recordIds: recordIdsOf(args) };
   try {
     const result = await callStore.run(ctx, run);
-    write({ ...base, outcome: outcomeOf(result.isError === true, ctx.upstream), verified: verifiedOf(result), upstream: ctx.upstream, started });
+    const r = result as { content?: unknown; isError?: unknown; resultType?: unknown };
+    const outcome: Outcome = r.resultType === 'input_required' ? 'approval_requested' : outcomeOf(r.isError === true, ctx.upstream);
+    write({ ...base, outcome, verified: verifiedOf(r), upstream: ctx.upstream, approval: ctx.approval, started });
     return result;
   } catch (error) {
     // A Shopmonkey refusal can reach here as a thrown error: it is the upstream's answer, not this server's fault.
     const upstreamError = (error instanceof Error && error.name === 'ShopmonkeyRequestError') || ctx.upstream.some(u => !u.ok);
     const outcome: Outcome = upstreamError ? outcomeOf(true, ctx.upstream) : ctx.upstream.some(u => u.ok) ? 'partial' : 'exception';
     const final: Outcome = outcome === 'refused' ? 'upstream_error' : outcome;
-    write({ ...base, outcome: final, verified: null, upstream: ctx.upstream, started });
+    write({ ...base, outcome: final, verified: null, upstream: ctx.upstream, approval: ctx.approval, started });
     throw error;
   }
 }
 
-function write(e: { tool: string; caller: Caller | null; dryRun: boolean; confirm: boolean; recordIds: Record<string, string>; outcome: Outcome; verified: boolean | null; upstream: UpstreamWrite[]; started: number }): void {
+function write(e: { tool: string; caller: Caller | null; dryRun: boolean; confirm: boolean; recordIds: Record<string, string>; outcome: Outcome; verified: boolean | null; upstream: UpstreamWrite[]; approval: Approval | null; started: number }): void {
   try {
     const d = database();
-    d.prepare(`INSERT INTO write_journal (id, at, tool, subject, client, dry_run, confirm, outcome, verified, record_ids, upstream, duration_ms)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    d.prepare(`INSERT INTO write_journal (id, at, tool, subject, client, dry_run, confirm, outcome, verified, record_ids, upstream, duration_ms, approval)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       randomUUID(), new Date(e.started).toISOString(), e.tool, e.caller?.subject ?? null, e.caller?.client ?? null,
       e.dryRun ? 1 : 0, e.confirm ? 1 : 0, e.outcome, e.verified === null ? null : e.verified ? 1 : 0,
-      JSON.stringify(e.recordIds), JSON.stringify(e.upstream), Date.now() - e.started,
+      JSON.stringify(e.recordIds), JSON.stringify(e.upstream), Date.now() - e.started, e.approval,
     );
     if (++inserts % 1000 === 0) prune(d);
   } catch (error) {
@@ -231,6 +262,7 @@ export function readJournal(q: JournalQuery = {}): { rows: JournalRow[]; matched
       verified: r.verified === null ? null : r.verified === 1,
       recordIds: JSON.parse(String(r.record_ids)) as Record<string, string>,
       upstream: JSON.parse(String(r.upstream)) as UpstreamWrite[],
+      approval: (r.approval ?? null) as Approval | null,
       durationMs: Number(r.duration_ms),
     })),
   };

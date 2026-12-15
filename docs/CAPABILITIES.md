@@ -403,6 +403,15 @@ another company or location. List results report page coverage, not a full enume
 
 ---
 
+## Owner approval of risky writes
+
+Deletions, payments and refunds, customer messages, appointments, webhooks, user and role changes and every web-app
+write need the owner's yes. On a client that can show a form (2026-07-28 with elicitation: Claude in chat, Claude
+Code), the server asks the owner itself with an Approve / Reject form that lists the exact action, and runs it once on
+approve; the model's `confirm: true` does not count there. A rejected or closed form sends nothing. Elsewhere
+(2025-era clients, scheduled runs) `confirm: true` after the owner's yes in chat still unlocks the action. The write
+journal records which way each gated action was allowed.
+
 ## Server status and write journal (2 tools)
 
 Both answer from the server itself and never call Shopmonkey, so they are cheap and still work when the key is refused.

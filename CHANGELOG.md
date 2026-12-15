@@ -18,6 +18,21 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.5.0] — 2026-12-15
+
+### Added
+- Owner approval for risky writes. Deletions, payments and refunds, customer messages, appointments, webhooks, user
+  and role changes and every web-app write used to run on `confirm: true`, a flag the model sets. On a client that can
+  show the owner a form (a 2026-07-28 request that declares elicitation: Claude in chat, Claude Code) the flag no
+  longer counts: the server answers `input_required` with an Approve / Reject form that shows the exact action (every
+  argument, cents also in dollars) and runs it only on approve. The approval is signed (HMAC, key derived from
+  `OAUTH_SIGNING_SECRET`), bound to the signed-in account and client, valid 10 minutes, tied to the exact tool and
+  arguments, and used once (the nonce is kept on the volume). A forged or expired approval is refused before the tool
+  runs. Clients that cannot show a form (2025-era connections, scheduled runs, ChatGPT today) keep the confirm flag.
+- The write journal records how each gated action was allowed: `approval` is `form`, `declined` or `confirm_flag`,
+  and the round that showed the form is journaled as `approval_requested`. A 4.4.0 journal file gets the column in
+  place.
+
 ## [4.4.0] — 2026-12-15
 
 ### Added

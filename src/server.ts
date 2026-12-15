@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { Server, type CallToolResult, type Tool as McpTool } from '@modelcontextprotocol/server';
+import { Server, type CallToolResult, type InputRequiredResult, type Tool as McpTool } from '@modelcontextprotocol/server';
 import type { Tool, ToolHandlerMap } from './types/tools.js';
 import { LEGACY_CONFIRM, isRead, toolAnnotations, toolTitle } from './tool-meta.js';
 import { INSTRUCTIONS } from './instructions.js';
@@ -28,7 +28,8 @@ import * as routeTools from './tools/route-tools.js';
 import * as helpCenter from './tools/help-center.js';
 import * as status from './tools/status.js';
 import * as journalTools from './tools/journal.js';
-import { journalToolCall } from './journal.js';
+import { journalToolCall, noteApproval } from './journal.js';
+import { approvalCodec, approvalForm, approvalRequired, checkApproval, formsAvailable, isApprovalRefusal, type ApprovalState } from './approval.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -143,7 +144,8 @@ export function createServer(): Server {
   // instructions and capabilities, and the same handlers answer tools, prompts and resources.
   const server = new Server(
     { name: 'shopmonkey-mcp-server', title: 'Shopmonkey', version: pkg.version },
-    { capabilities: { tools: {}, prompts: {}, resources: {} }, instructions: INSTRUCTIONS }
+    // requestState carries an owner-approval round (src/approval.ts): signed, bound to the caller, ten minutes.
+    { capabilities: { tools: {}, prompts: {}, resources: {} }, instructions: INSTRUCTIONS, requestState: { verify: approvalCodec.verify } }
   );
 
   // The definitions are plain JSON Schema (see Tool in types/tools.ts); the cast on listedDefinitions only restates
@@ -159,7 +161,7 @@ export function createServer(): Server {
   server.setRequestHandler('resources/templates/list', async () => ({ resourceTemplates: RESOURCE_TEMPLATES }));
   server.setRequestHandler('resources/read', async (request) => readResource(request.params.uri, toolCounts()));
 
-  server.setRequestHandler('tools/call', async (request) => {
+  server.setRequestHandler('tools/call', async (request, ctx) => {
     const { name, arguments: args } = request.params;
     const handler = allHandlers[name];
 
@@ -171,18 +173,43 @@ export function createServer(): Server {
     }
 
     const input = (args ?? {}) as Record<string, unknown>;
-    const run = async (): Promise<CallToolResult> => {
+    const forms = formsAvailable(ctx);
+    const state = forms ? ctx.mcpReq.requestState<ApprovalState>() : undefined;
+    const gated = async (): Promise<CallToolResult> => {
       if (LEGACY_CONFIRM.has(name) && input.confirm !== true) {
-        return {
-          content: [{ type: 'text', text: `Error: ${name} deletes data, can notify a customer or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.` }],
-          isError: true,
-        };
+        return approvalRequired(`${name} deletes data, can notify a customer or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.`);
       }
       const invalid = argumentError(definitionsByName.get(name)!, input);
       if (invalid) return { content: [{ type: 'text', text: `Error: ${invalid}` }], isError: true };
       // A tolerated confirm: true on a tool that takes none goes no further than this check.
       if (LEGACY_CONFIRM.has(name) || !('confirm' in (definitionsByName.get(name)!.inputSchema.properties ?? {}))) delete input.confirm;
       return await handler(input) as CallToolResult;
+    };
+    // Owner approval (src/approval.ts). With a form-capable client the model's confirm flag does not count: a gated
+    // action is shown to the owner, and runs once, only on approve. Without one, confirm: true still unlocks it.
+    const run = async (): Promise<CallToolResult | InputRequiredResult> => {
+      if (forms && state) {
+        const answer = checkApproval(name, input, state, ctx);
+        if (!answer.ok) {
+          noteApproval('declined');
+          return { content: [{ type: 'text', text: answer.text }], isError: true };
+        }
+        noteApproval('form');
+        input.confirm = true;
+        return gated();
+      }
+      if (forms) {
+        delete input.confirm;
+        const first = await gated();
+        // A gate refused before anything was sent: ask the owner instead of the model.
+        if (isApprovalRefusal(first)) {
+          const text = (first.content as Array<{ text?: string }>)[0]?.text ?? '';
+          return approvalForm(name, toolTitle(name), input, text, ctx);
+        }
+        return first;
+      }
+      if (input.confirm === true) noteApproval('confirm_flag');
+      return gated();
     };
 
     try {
