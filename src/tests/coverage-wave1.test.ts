@@ -78,6 +78,12 @@ test("roles keep Shopmonkey's built-in roles (no company) but still refuse anoth
   reset([{id:'x',name:'Theirs',companyId:'foreign'}]);
   r=await client.callTool({name:'list_roles',arguments:{}});
   assert.equal(r.isError,true);
+  reset({id:'admin',name:'Admin',companyId:null});
+  r=await client.callTool({name:'get_role',arguments:{id:'admin'}});
+  assert.equal(r.isError===true,false,JSON.stringify(r));
+  reset({id:'x',name:'Theirs',companyId:'foreign'});
+  r=await client.callTool({name:'get_role',arguments:{id:'x'}});
+  assert.equal(r.isError,true);
   reset([{id:'i',companyId:null,locationId:L}]);
   r=await client.callTool({name:'list_inspections',arguments:{}});
   assert.equal(r.isError,true);

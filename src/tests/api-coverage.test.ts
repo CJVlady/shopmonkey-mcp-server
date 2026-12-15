@@ -266,7 +266,7 @@ test('a write turned away by the rate limiter (429) waits and goes again, becaus
   const refused = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'PUT /timesheet/:id/note', pathParams: { id: 't' }, body: {} } });
   assert.equal(refused.isError, true);
   assert.match(text(refused), /Rate limited.*was not run/);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2, 'a write gets one retry, not three');
 });
 
 test('a search sent with no arguments goes out with an empty filter, as Shopmonkey requires', async () => {
@@ -275,6 +275,12 @@ test('a search sent with no arguments goes out with an empty filter, as Shopmonk
   assert.notEqual(result.isError, true, text(result));
   assert.equal(calls[0].method, 'POST');
   assert.deepEqual(calls[0].body, {});
+
+  calls = [];
+  replies = [{ body: { success: true } }];
+  const write = await client.callTool({ name: 'execute_api_write', arguments: { routeId: 'DELETE /inspection/:id', pathParams: { id: 'i' }, confirm: true } });
+  assert.notEqual(write.isError, true, text(write));
+  assert.equal(calls[0].body, undefined, 'a write sent without a body still goes out without one');
 });
 
 test('a write answered without a payload still reports success', async () => {

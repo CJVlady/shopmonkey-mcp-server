@@ -35,7 +35,7 @@ export function htmlToText(html: string): string {
     .replace(/<\/(td|th)>/gi, ' | ')
     .replace(/<br\s*\/?>|<\/(p|div|tr|h[1-6]|ul|ol|table|blockquote)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, code: string) => {
+    .replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (m, code: string) => {
       if (code[0] === '#') {
         const n = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
         return Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
@@ -133,8 +133,8 @@ export const handlers: ToolHandlerMap = {
     const { article } = await helpGet<{ article: Article }>(`/${LOCALE}/articles/${id}.json`);
     let section: string | null = null;
     try {
-      const { section: s } = await helpGet<{ section: Section }>(`/${LOCALE}/sections/${article.section_id}.json`);
-      section = s.name;
+      const sectionId = articleId(article.section_id);
+      if (sectionId) section = (await helpGet<{ section: Section }>(`/${LOCALE}/sections/${sectionId}.json`)).section.name;
     } catch { /* the article still reads without its section name */ }
     const text = htmlToText(article.body ?? '');
     const truncated = text.length > MAX_ARTICLE_CHARS;

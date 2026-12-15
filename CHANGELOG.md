@@ -29,10 +29,10 @@ because the previous route returned 404 and no working call could break.
   QuickBooks sync, card readers and payouts, CRM campaigns, accounting).
 
 ### Fixed
-- A write turned away with HTTP 429 is retried after the wait Shopmonkey asks for: the rate limiter refuses the
+- A write turned away with HTTP 429 is retried once after the wait Shopmonkey asks for: the rate limiter refuses the
   request before it runs, so nothing is duplicated. Before, it was reported as "outcome uncertain" and the change
-  never happened. A 5xx or network failure after a write is still never resent. A wait longer than 30 seconds fails
-  fast with "the request was not run".
+  never happened. A 5xx or network failure after a write is still never resent. A write wait over 10 seconds (30 for
+  reads) fails fast with "the request was not run", so a long sleep cannot outlive the caller and meet a resend.
 - Search and lookup tools called with no arguments (`search_inventory_parts`, `search_purchase_orders`,
   `search_part_returns`, any `get_api_data` search) send an empty filter; Shopmonkey refused a missing body with
   "body must be object".
