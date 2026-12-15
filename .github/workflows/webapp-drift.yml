@@ -35,7 +35,14 @@ jobs:
           cat "$RUNNER_TEMP/drift.txt"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
+      - name: Write the report to the run summary
+        if: always() && steps.drift.outputs.code != ''
+        run: |
+          { echo '### Shopmonkey web app paths'; echo; echo '```text'; head -c 60000 "$RUNNER_TEMP/drift.txt"; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Open, update or close the webapp-drift issue
+        # Issues can be turned off for the repository (GitHub answers 410): then the failed run itself is the alert.
+        continue-on-error: true
         if: steps.drift.outputs.code == '0' || steps.drift.outputs.code == '1'
         uses: actions/github-script@v9
         env:

@@ -102,6 +102,9 @@ Complete the OAuth flow in each approved client. With writes enabled and both sc
   calling Shopmonkey.
 - `.github/workflows/webapp-drift.yml` compares the Shopmonkey web app's `/v3` paths with
   `src/catalog/webapp-paths.baseline.txt` every Monday and keeps one issue labeled `webapp-drift` open while they differ.
+- With Issues turned off for the repository (GitHub answers 410), both workflows still fail the run when something is
+  wrong, and GitHub's failed-run notice is the alert; the drift report is in the run summary. Turning Issues on adds the
+  one open issue per problem.
 
 ## Controlled restart test
 

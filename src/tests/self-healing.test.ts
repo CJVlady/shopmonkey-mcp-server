@@ -266,6 +266,15 @@ test('railway.json restarts after repeated crashes and keeps the /ready health c
 
 const workflow = (name: string): string => readFileSync(join(ROOT, '.github', 'workflows', name), 'utf8');
 
+test('the issue steps never hide a result: with Issues turned off the failed run is the alert', () => {
+  for (const name of ['uptime.yml', 'webapp-drift.yml']) {
+    const y = workflow(name);
+    assert.match(y, /- name: Open, update or close the [a-z-]+ issue\n(?:.*\n){0,2}\s+continue-on-error: true/, name);
+    assert.match(y, /run: exit 1/, `${name} still fails the run`);
+  }
+  assert.match(workflow('webapp-drift.yml'), /GITHUB_STEP_SUMMARY/);
+});
+
 test('uptime.yml probes /ready and /health every 30 minutes and keeps one uptime issue, using only issues: write', () => {
   const y = workflow('uptime.yml');
   assert.match(y, /cron: '(\d{1,2}),(\d{1,2}) \* \* \* \*'/);

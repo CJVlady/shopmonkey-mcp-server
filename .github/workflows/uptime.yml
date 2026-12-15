@@ -53,6 +53,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Open, update or close the uptime issue
+        # Issues can be turned off for the repository (GitHub answers 410): then the failed run itself is the alert.
+        continue-on-error: true
         uses: actions/github-script@v9
         env:
           OK: ${{ steps.probe.outputs.ok }}
