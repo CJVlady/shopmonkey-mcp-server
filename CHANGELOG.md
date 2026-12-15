@@ -18,6 +18,18 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.3.0] — 2026-12-14
+
+### Added
+- `language` on `search_help_center`, `get_help_article` and `list_help_center`: `en` (default), `es` or `fr`. 258
+  of the 356 articles are published in Spanish and French; an article with no translation says so.
+
+### Changed
+- After a 429 with Retry-After, every request from the server holds until that time instead of each one hitting
+  Shopmonkey's limit again (which only keeps the account locked out). A hold longer than the request's limit (10 s for
+  writes, 30 s for reads) fails fast with "the request was not run". The hold happens before a request takes one of
+  the five connection slots, and a Retry-After over two minutes is capped, so the server cannot lock itself out.
+
 ## [3.2.1] — 2026-12-14
 
 ### Fixed

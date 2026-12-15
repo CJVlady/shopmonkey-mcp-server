@@ -7,7 +7,9 @@ and the live API reference (shopmonkey.dev: 390 routes, matched by `npm run cata
 Two different things are covered:
 
 - **The knowledge.** `search_help_center`, `get_help_article` and `list_help_center` read every one of the 356 articles
-  live, so a connected Claude or ChatGPT answers from Shopmonkey's current text, not from memory.
+  live, so a connected Claude or ChatGPT answers from Shopmonkey's current text, not from memory. The 356 article ids
+  are exactly the ones in the help center's public sitemap. 258 of them are also published in Spanish and in French
+  (`language: "es"` or `"fr"`).
 - **The actions.** Every route of the published API is reachable (see [CAPABILITIES.md](./CAPABILITIES.md)). Some
   features the help center describes have no route in that API at all; they are listed below as "web app only". The
   MCP can explain those, but someone has to do them in the Shopmonkey web app or mobile app.

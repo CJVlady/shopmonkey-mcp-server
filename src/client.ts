@@ -10,6 +10,27 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
 const MAX_RETRY_WAIT_MS = 30_000;
 const MAX_WRITE_RETRY_WAIT_MS = 10_000;
+// A Retry-After longer than this is not believed: the server would otherwise refuse everything until a restart.
+const MAX_COOL_DOWN_MS = 120_000;
+
+// Shopmonkey does not publish its rate limit. When it answers 429 with Retry-After, every request from this process
+// holds until then instead of hitting the limit again (which only keeps the account locked out longer).
+let coolDownUntil = 0;
+
+/** Holds a request until a cool-down ends, before it takes a concurrency slot; fails fast when the hold is too long. */
+async function waitOutCoolDown(maxWait: number): Promise<void> {
+  const hold = coolDownUntil - Date.now();
+  if (hold <= 0) return;
+  if (hold > maxWait) {
+    throw new Error(`Rate limited by Shopmonkey API: it asked to pause for ${Math.ceil(hold / 1000)} more seconds; the request was not run.`);
+  }
+  await sleep(hold);
+}
+
+/** Test hook: forget a cool-down left by an earlier test. */
+export function resetRateLimitCoolDown(): void {
+  coolDownUntil = 0;
+}
 
 let activeRequests = 0;
 const requestQueue: Array<{ resolve: () => void }> = [];
@@ -242,6 +263,8 @@ export async function shopmonkeyRequestWithMeta<T>(
   options: RequestOptions = {}
 ): Promise<RequestResult<T>> {
   const apiKey = getApiKey();
+  // Wait out a cool-down before taking a slot, so held requests do not block the others.
+  await waitOutCoolDown(isSafeReadRequest(method, path) ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS);
   await acquireSlot();
 
   try {
@@ -287,8 +310,12 @@ async function shopmonkeyRequestInner<T>(
   // Only reads (GET and the documented search/lookup POSTs) are retried: an uncertain mutation never is.
   const safeRetry = isSafeReadRequest(method, path);
 
+  const maxWait = safeRetry ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS;
+
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     let response: Response;
+
+    await waitOutCoolDown(maxWait);
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -322,9 +349,9 @@ async function shopmonkeyRequestInner<T>(
       if (!safeRetry && response.status !== 429) throw new Error('Mutation outcome uncertain after HTTP '+response.status+'; reconcile the native record before retrying.');
       const retryAfter = response.headers.get('Retry-After');
       const waitMs = parseRetryAfter(retryAfter, attempt);
+      if (response.status === 429 && retryAfter !== null) coolDownUntil = Math.max(coolDownUntil, Date.now() + Math.min(Math.max(waitMs, 0), MAX_COOL_DOWN_MS));
       // A write gets one short retry: a long sleep could outlive the caller, who may then send the change again.
       const lastAttempt = safeRetry ? MAX_RETRIES - 1 : 1;
-      const maxWait = safeRetry ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS;
 
       if (attempt < lastAttempt && waitMs <= maxWait) {
         await sleep(waitMs);

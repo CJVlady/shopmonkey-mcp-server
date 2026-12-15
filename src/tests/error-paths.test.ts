@@ -1,9 +1,10 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { shopmonkeyRequest, sanitizePathParam } from '../client.js';
+import { shopmonkeyRequest, sanitizePathParam, resetRateLimitCoolDown } from '../client.js';
 import type { ToolResponse } from '../types/tools.js';
 
 const originalFetch = globalThis.fetch;
+beforeEach(() => resetRateLimitCoolDown());
 
 function mockFetch(handler: (url: string, init?: RequestInit) => Promise<Response>) {
   globalThis.fetch = handler as typeof fetch;
@@ -98,6 +99,38 @@ describe('Error Paths — Rate Limiting (429)', () => {
     mockFetch(async () => { attempts++; return new Response(null, { status: 429, headers: { 'Retry-After': '11' } }); });
     await assert.rejects(() => shopmonkeyRequest('POST', '/order', { name: 'x' }), /was not run\. Retry after 11 seconds\./);
     assert.equal(attempts, 1);
+  });
+
+  it('after a long Retry-After, later requests hold back instead of hitting the limit again', async () => {
+    let attempts = 0;
+    mockFetch(async () => { attempts++; return new Response(null, { status: 429, headers: { 'Retry-After': '40' } }); });
+    await assert.rejects(() => shopmonkeyRequest('GET', '/order'), /not run/);
+    assert.equal(attempts, 1);
+    await assert.rejects(() => shopmonkeyRequest('POST', '/order', { name: 'x' }), /pause for \d+ more seconds; the request was not run/);
+    await assert.rejects(() => shopmonkeyRequest('GET', '/customer'), /pause for \d+ more seconds/);
+    assert.equal(attempts, 1, 'nothing reached Shopmonkey during the cool-down');
+  });
+
+  it('an absurd Retry-After is capped at two minutes, so the server never locks itself out for long', async () => {
+    let attempts = 0;
+    mockFetch(async () => { attempts++; return new Response(null, { status: 429, headers: { 'Retry-After': '999999999' } }); });
+    await assert.rejects(() => shopmonkeyRequest('GET', '/order'), /not run/);
+    await assert.rejects(() => shopmonkeyRequest('GET', '/order'), /pause for (11\d|120) more seconds/);
+    assert.equal(attempts, 1);
+  });
+
+  it('a short cool-down is waited out, then the request goes', async () => {
+    let attempts = 0;
+    mockFetch(async () => {
+      attempts++;
+      return attempts === 1
+        ? new Response(null, { status: 429, headers: { 'Retry-After': '1' } })
+        : new Response(JSON.stringify({ success: true, data: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    const started = Date.now();
+    await shopmonkeyRequest('GET', '/order');
+    assert.equal(attempts, 2);
+    assert.ok(Date.now() - started >= 900, 'waited about a second');
   });
 
   it('a Retry-After date is quoted as a date, not as seconds', async () => {
