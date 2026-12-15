@@ -57,6 +57,11 @@ const DOCUMENTED_NEVER: Record<string, string> = {
   'POST /user/password': "sets a user's password: credentials stay with that person",
 };
 
+/** Every route an agent must never call, with the reason: the published ones first, then the web app's. */
+export function neverRoutes(): Record<string, string> {
+  return { ...DOCUMENTED_NEVER, ...WEBAPP_NEVER };
+}
+
 /**
  * The reason an agent must never call this route (API keys, sign-in, MFA, billing, payout and card-reader setup,
  * third-party credentials, the customer portal...), or undefined. Such calls are refused before anything is sent.

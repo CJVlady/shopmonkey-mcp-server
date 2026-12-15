@@ -18,6 +18,40 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.1.0] — 2026-12-15
+
+### Added
+- Server instructions: `initialize` (2025 era) and `server/discover` (2026-07-28) return a short operating guide for
+  any client model (`src/instructions.ts`, under 2,500 characters): named tools first, then `search_api_routes` →
+  `get_api_route` → `get_api_data` / `execute_api_write`; `confirm: true` only after the owner's yes; `orderby` as a JSON
+  object; the one-call board pull with `include`; `columns` on web-app routes; web-app routes refused to the key (403)
+  belong in the Shopmonkey app; never-routes are refused; after a 429 calls hold and "the request was not run" means
+  nothing happened; `server_status` and the help center tools.
+- Every tool has a `title` ("Add labor to a service") and precise hints, computed in one place (`src/tool-meta.ts`):
+  `destructiveHint` is true exactly for the tools behind a confirm gate (deletions, money, customer messages,
+  appointments, webhooks, user and role changes, and `execute_api_write`) and false for additive writes, which 4.0
+  marked destructive; `idempotentHint` is true for reads, PUT updates and deletions; `openWorldHint` is false for the
+  three tools that answer from memory (`search_api_routes`, `get_api_route`, `server_status`). The server info carries
+  the title "Shopmonkey".
+- MCP prompts (`src/prompts.ts`), read-only shop routines from the shop's playbooks: `shop_health`, `board_review`
+  (column SLAs, untyped orders, labor with no technician, parts not received, completed not invoiced),
+  `parts_and_returns` (purchase orders not received, parts on no repair order, open returns and cores by age),
+  `order_summary` (argument `orderId`, an id or order number) and `daily_brief` (optional `since`). Arguments are
+  checked; an unknown prompt or argument is a JSON-RPC `-32602` error.
+- MCP resources (`src/resources.ts`), built from the catalog without calling Shopmonkey: `shopmonkey://catalog/summary`,
+  the template `shopmonkey://route/{routeId}` (the `get_api_route` answer, URL-encoded id) and `shopmonkey://never`
+  (the refused routes and why). An unknown URI is "Resource not found" (`-32602`).
+- Both protocol eras expose the same instructions, prompts and resources (HTTP tests over a 2025-11-25 initialize and
+  2026-07-28 requests).
+
+### Fixed
+- The web-app census missed customer-portal routes whose path segment starts with `shared_`. Five were usable and are
+  now refused before anything is sent: `GET /shared_appointment/:id`, `POST /shared_appointment/:id/availability`,
+  `GET /shared_canned_service/bookable`, `GET /integration/shared_payment/:id/pdf` and
+  `POST /integration/shared_payment/:id/email`. The portal rule in `scripts/generate-webapp-census.mjs` now matches a
+  segment that is `shared`, ends in `_shared` or starts with `shared_`, and a test reads every census path segment by
+  segment. Totals: 672 usable census routes (344 reads, 328 writes) and 153 refused (was 677: 347 and 330, and 148).
+
 ## [4.0.2] — 2026-12-15
 
 ### Changed

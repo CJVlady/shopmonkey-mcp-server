@@ -624,7 +624,7 @@ test('census: every app-only route is either usable or refused, none shadows a d
     assert.equal(r.source, 'webapp-census');
     assert.equal(r.id, `${r.method} ${r.path}`);
     assert.equal(WEBAPP_NEVER[r.id], undefined, `${r.id} is both usable and never`);
-    assert.doesNotMatch(r.path, /(^|\/)[a-z_]*_shared(\/|$)|(^|\/)shared(\/|$)|^\/auth(\/|$)|^\/onboard(\/|$)/, `${r.id} should be refused`);
+    assert.doesNotMatch(r.path, /^\/auth(\/|$)|^\/onboard(\/|$)/, `${r.id} should be refused`);
     assert.equal(findRoute({ routeId: r.id }), r, `${r.id} resolves to itself`);
     // A write needs confirm whatever its path; a read never does.
     assert.equal(needsConfirmation(r, Object.fromEntries(r.pathParams.map(p => [p.name, 'x']))), routeAccess(r) === 'write', r.id);
@@ -638,6 +638,25 @@ test('census: every app-only route is either usable or refused, none shadows a d
   // Exports, PDFs, validations, audiences and previews are writes behind confirm, not reads.
   for (const r of WEBAPP_CENSUS.filter(x => x.method === 'POST' && routeAccess(x) === 'read')) {
     assert.doesNotMatch(`${r.path} ${r.title}`, /\/(export|pdf|validation|audience|preview)$|^export\b|file download|validat|audience|preview|print|\/async/i, r.id);
+  }
+});
+
+test('census: no usable route has a customer-portal segment (shared, *_shared or shared_*)', () => {
+  // Read segment by segment, not with the generator's own pattern, so a gap in that pattern cannot hide here.
+  const portal = (segment: string) => segment === 'shared' || segment.endsWith('_shared') || segment.startsWith('shared_') || segment.includes('_shared_');
+  for (const r of WEBAPP_CENSUS) {
+    assert.ok(!r.path.split('/').some(portal), `${r.id} is the customer's side and must be refused`);
+  }
+  // The routes that start with shared_ were usable until 4.1.0.
+  for (const id of [
+    'GET /shared_appointment/:id', 'POST /shared_appointment/:id/availability', 'GET /shared_canned_service/bookable',
+    'GET /integration/shared_payment/:id/pdf', 'POST /integration/shared_payment/:id/email',
+  ]) {
+    assert.match(neverReason({ routeId: id }) ?? '', /customer portal/, id);
+    assert.equal(WEBAPP_CENSUS.find(r => r.id === id), undefined, id);
+  }
+  for (const id of ['GET /order_shared/:publicId', 'GET /shared/customer/:id', 'GET /location/:id/shared']) {
+    assert.ok(neverReason({ routeId: id }), id);
   }
 });
 

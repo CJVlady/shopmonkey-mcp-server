@@ -22,7 +22,9 @@ const live = livePath ? JSON.parse(readFileSync(livePath, 'utf8')) : {};
 const curated = new Set([...readFileSync(new URL('../src/catalog/webapp-routes.ts', import.meta.url), 'utf8')
   .matchAll(/id: '([A-Z]+ [^']+)'/g)].map((m) => m[1]));
 
-const PORTAL = /(^|\/)[a-z_]*_shared(\/|$)|(^|\/)shared(\/|$)/;
+// A path segment that is `shared`, ends in `_shared` (/order_shared/...) or starts with `shared_` (/shared_appointment/...,
+// /integration/shared_payment/...): the customer's side, served to whoever holds the link.
+const PORTAL = /(^|\/)([a-z0-9_]*_)?shared(_[a-z0-9_]*)?(\/|$)/;
 const PORTAL_REASON = "customer portal: the customer's side of an estimate, invoice, payment or appointment";
 // /internal/ holds Shopmonkey's own staff and import tools; only the app's own config and per-user store stay usable.
 const STAFF = /^\/internal\/(?!app\/)/;

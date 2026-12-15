@@ -3,6 +3,10 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { Server, type CallToolResult, type Tool as McpTool } from '@modelcontextprotocol/server';
 import type { Tool, ToolHandlerMap } from './types/tools.js';
+import { LEGACY_CONFIRM, isRead, toolAnnotations, toolTitle } from './tool-meta.js';
+import { INSTRUCTIONS } from './instructions.js';
+import { getPrompt, listPrompts } from './prompts.js';
+import { RESOURCES, RESOURCE_TEMPLATES, readResource } from './resources.js';
 
 import * as orders from './tools/orders.js';
 import * as customers from './tools/customers.js';
@@ -46,14 +50,7 @@ const toolModules = [
   status,
 ];
 
-// Legacy tools that delete data, can notify a customer or send shop events to an outside URL need confirm: true, like the
-// catalog tools do (see needsConfirmation in src/catalog/index.ts).
-const LEGACY_CONFIRM = new Set([
-  'create_webhook', 'update_webhook', 'delete_webhook', 'delete_canned_service',
-  'create_appointment', 'update_appointment',
-  'remove_canned_service_fee', 'remove_canned_service_labor', 'remove_canned_service_part',
-  'remove_canned_service_subcontract', 'remove_canned_service_tire',
-]);
+// Legacy tools in LEGACY_CONFIRM (src/tool-meta.ts) get a required confirm argument, like the catalog tools' gates.
 const withConfirm = (tool: Tool): Tool => {
   if (!LEGACY_CONFIRM.has(tool.name)) return tool;
   const schema = tool.inputSchema;
@@ -72,6 +69,8 @@ const withConfirm = (tool: Tool): Tool => {
 
 const allDefinitions = toolModules.flatMap(m => m.definitions).map(withConfirm);
 const definitionsByName = new Map(allDefinitions.map(t => [t.name, t]));
+// What tools/list shows: each definition with its title and behaviour hints (src/tool-meta.ts), computed once.
+const listedDefinitions = allDefinitions.map(t => ({ ...t, title: t.title ?? toolTitle(t.name), annotations: toolAnnotations(t) }) as McpTool);
 
 /**
  * Checks a call's top-level arguments against the tool's inputSchema before the handler runs: a missing required
@@ -95,9 +94,6 @@ export function argumentError(tool: Tool, input: Record<string, unknown>): strin
   return undefined;
 }
 
-// server_status reads only this process's memory, so it is a read tool despite its name.
-const READ_TOOLS = new Set(['server_status']);
-const isRead = (name: string): boolean => /^(get_|list_|search_|report_)/.test(name) || READ_TOOLS.has(name);
 const writesEnabled = (): boolean => process.env.MCP_ENABLE_WRITES === 'true';
 const scopedNames = new Set(scopedApi.definitions.map(t => t.name));
 const scopeConfigured = (): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(process.env.SHOPMONKEY_COMPANY_ID ?? '') && /^[A-Za-z0-9_-]{1,128}$/.test(process.env.SHOPMONKEY_LOCATION_ID ?? '');
@@ -110,12 +106,14 @@ const toolAvailable = (name: string): boolean =>
   && (!routeToolNames.has(name) || !compactProfile())
   && (writesEnabled() || isRead(name));
 
+const toolCounts = (): status.ToolCounts => ({ registered: allDefinitions.length, listed: allDefinitions.filter(t => toolAvailable(t.name)).length });
+
 status.setServerSettings(() => ({
   version: pkg.version,
   writesEnabled: writesEnabled(),
   scopeConfigured: scopeConfigured(),
   toolProfile: compactProfile() ? 'compact' : 'full',
-  tools: { registered: allDefinitions.length, listed: allDefinitions.filter(t => toolAvailable(t.name)).length },
+  tools: toolCounts(),
 }));
 
 const allHandlers: ToolHandlerMap = {};
@@ -129,18 +127,25 @@ for (const mod of toolModules) {
 }
 
 export function createServer(): Server {
+  // Both protocol eras get the same server: initialize (2025) and server/discover (2026-07-28) carry the same
+  // instructions and capabilities, and the same handlers answer tools, prompts and resources.
   const server = new Server(
-    { name: 'shopmonkey-mcp-server', version: pkg.version },
-    { capabilities: { tools: {} } }
+    { name: 'shopmonkey-mcp-server', title: 'Shopmonkey', version: pkg.version },
+    { capabilities: { tools: {}, prompts: {}, resources: {} }, instructions: INSTRUCTIONS }
   );
 
-  // The definitions are plain JSON Schema (see Tool in types/tools.ts); the casts here and below only restate them
-  // in the SDK's stricter JSON types.
+  // The definitions are plain JSON Schema (see Tool in types/tools.ts); the cast on listedDefinitions only restates
+  // them in the SDK's stricter JSON types.
   server.setRequestHandler('tools/list', async () => ({
-    tools: allDefinitions.filter(t => toolAvailable(t.name)).map(t => ({
-      ...t, annotations: { readOnlyHint: isRead(t.name), destructiveHint: !isRead(t.name), openWorldHint: true },
-    }) as McpTool),
+    tools: listedDefinitions.filter(t => toolAvailable(t.name)),
   }));
+
+  server.setRequestHandler('prompts/list', async () => ({ prompts: listPrompts() }));
+  server.setRequestHandler('prompts/get', async (request) => getPrompt(request.params.name, request.params.arguments));
+
+  server.setRequestHandler('resources/list', async () => ({ resources: RESOURCES }));
+  server.setRequestHandler('resources/templates/list', async () => ({ resourceTemplates: RESOURCE_TEMPLATES }));
+  server.setRequestHandler('resources/read', async (request) => readResource(request.params.uri, toolCounts()));
 
   server.setRequestHandler('tools/call', async (request) => {
     const { name, arguments: args } = request.params;
