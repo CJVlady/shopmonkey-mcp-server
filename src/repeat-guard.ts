@@ -14,7 +14,7 @@ const REPEATABLE_POST = /\/timesheet\/clock_(in|out)$/;
 
 /** Tools that create a record, move money or send something: running them twice makes a second copy. */
 export const CREATE_TOOLS: ReadonlySet<string> = new Set([
-  'create_order', 'create_payment', 'record_refund', 'create_part_return', 'create_customer', 'create_vehicle',
+  'create_order', 'create_payment', 'record_internal_payment', 'record_refund', 'create_part_return', 'create_customer', 'create_vehicle',
   'create_appointment', 'create_inspection', 'create_inventory_part', 'create_canned_service', 'create_webhook',
   'create_order_authorization', 'add_service_to_order', 'add_part_to_service', 'add_labor_to_service',
   'add_fee_to_service', 'add_tire_to_service', 'add_subcontract_to_service', 'add_internal_note', 'send_message',

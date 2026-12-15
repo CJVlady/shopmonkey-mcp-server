@@ -46,6 +46,7 @@ The database contains only SHA-256 hashes of consumed authorization codes and re
 | `MCP_ENABLE_WRITES` | Required; production value `true` by CJ's decision of 2026-12-14 (see STANDALONE-BRIDGE.md, Required configuration) |
 | `SHOPMONKEY_COMPANY_ID` | Required for production; with the location ID, scopes every catalog read |
 | `SHOPMONKEY_LOCATION_ID` | Required for production; default location for legacy tools and scope check for catalog tools |
+| `SHOPMONKEY_HOUSE_CUSTOMER_ID` | Optional; the ID of the shop's own customer record. Turns on `record_internal_payment` for that customer's invoices; unset, the tool refuses every order |
 | `MCP_AUTH_TOKEN` | Optional independent CLI/diagnostic credential |
 | `JOURNAL_PATH` | Optional; the write journal's SQLite file. Default: `write-journal.sqlite` beside `OAUTH_STATE_PATH` (on the volume); in memory when neither is set |
 | `SENTRY_DSN` | Optional; turns on error reporting to Sentry (project `shopmonkey-mcp` in the `dexdmscom` organization). A DSN is not a secret but stays in Railway Variables |
@@ -92,7 +93,7 @@ Expected results are `{"status":"ok"}`, `{"status":"ready"}`, and HTTP 401 with 
 
 The MCP endpoint `/` serves MCP 2026-07-28 and 2025-era clients (2025-11-25, 2025-06-18, 2025-03-26) on the same path; claude.ai and ChatGPT connectors negotiate 2025-11-25 today. An authenticated GET or DELETE there answers 405 (the server is stateless and opens no session or stream).
 
-Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 169 tools. With writes disabled, `tools/list` exposes 64 read-only tools (81 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
+Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 171 tools. With writes disabled, `tools/list` exposes 65 read-only tools (82 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
 
 ## How a merge reaches production
 

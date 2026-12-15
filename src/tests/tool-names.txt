@@ -52,6 +52,7 @@ get_label
 get_labor_rate
 get_message
 get_order
+get_order_file
 get_order_parts_summary
 get_order_pdf
 get_part_availability
@@ -106,6 +107,7 @@ lookup_vehicle_by_plate
 lookup_vehicle_by_vin
 move_order
 receive_purchase_order
+record_internal_payment
 record_refund
 record_vehicle_mileage
 remove_ai_label
