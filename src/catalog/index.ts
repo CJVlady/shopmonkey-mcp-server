@@ -147,6 +147,8 @@ export const LIVE_NOTES: Record<string, string> = {
   'GET /purchase_order/cart/order': 'provider is a list; give it as an array, sent as repeated keys.',
   'GET /role/:id': 'Built-in roles from GET /role answer 404 here; company roles read normally.',
   'GET /message_template/:id': 'Answered 404 "Resource not found" for every template id from GET /message_template in the NWM account; read templates from the list.',
+  'POST /part_return/search':
+    'where values take operators (checked live 2026-12-15): {"status":{"in":["Ready","Returned"]}} and {"partId":{"in":[...]}} work; a bare value such as {"status":"Returned"} answers 500. meta carries total and the cents totals totalNotReturned, totalReturned, totalRefunded.',
   'GET /workflow/core_charge':
     'Fails at Shopmonkey on the NWM account (checked 2026-12-15): unfiltered it times out (504), and every filter is refused with ORM-c8f935 "Unsupported filter key" (ids, id, status, orderId, partId, vendorId, referenceId, createdDate, amountCents, workflowStatusId, locationId, companyId). Use GET /workflow/part for parts on the board and POST /part_return/search for core returns.',
 };
