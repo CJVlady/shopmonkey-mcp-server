@@ -143,7 +143,7 @@ export const definitions: Tool[] = [
     name: 'get_api_data',
     description:
       'Call any read-only documented Shopmonkey API route (every GET, plus the POST search and lookup routes) and return the ' +
-      'provider response unchanged with its paging meta. Use search_api_routes to find the route.',
+      'provider response with credential fields removed, retaining its paging meta. Use search_api_routes to find the route.',
     inputSchema: { type: 'object' as const, properties: { ...routeRefProperties, ...requestProperties }, additionalProperties: false },
   },
   {
