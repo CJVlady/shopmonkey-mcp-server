@@ -96,16 +96,17 @@ Complete the OAuth flow in each approved client. With writes enabled and both sc
 
 ## How a merge reaches production
 
-The Railway service follows `master`: a merge starts a build (about 45 seconds with the tests) and goes live after
-`/ready` answers. Until 2026-12-15 the service source was pinned to one commit (`08f00f7`), so no merge deployed by
-itself and v4.8.0 waited 22 minutes until someone looked. If a merge does not show up:
+**A merge does not deploy by itself.** Railway's GitHub App is not installed on this repository (Railway's check on
+2026-12-15: autodeploy disabled, `NO_INSTALLATION`), so Railway never hears about a push. Whoever merges also deploys:
+Railway MCP `redeploy` with the full merge `commitSha` (project `shopmonkey-mcp-bridge`, service `shopmonkey-mcp`), or
+Deploy Latest Commit in the dashboard. The build takes about 45 seconds with the tests; then check that `/health`
+answers the merged `commit`. v4.8.0 waited 22 minutes because nobody did this.
 
-1. `/health` still answers the old `commit`, and Railway lists no deployment for the new one: the source is pinned
-   again. Connect it to the repository and `master` without a commit SHA.
-2. Railway lists the deployment as failed: read its build log. The previous version keeps serving.
+To make merges deploy: the owner installs the Railway GitHub App for this repository (GitHub, Settings, Applications),
+then enables autodeploy on the service (Settings, Source, branch `master`) with Wait for CI on. The service source was
+also pinned to commit `08f00f7` until 2026-12-15; that pin is gone.
 
-A one-off deploy of a chosen commit (a rollback, for example) does not pin the service. After a release that adds a
-tool, start a new client session: an open one keeps the tool list it started with.
+After a release that adds a tool, start a new client session: an open one keeps the tool list it started with.
 
 ## Monitoring and restarts
 
