@@ -30,6 +30,7 @@ import * as status from './tools/status.js';
 import * as journalTools from './tools/journal.js';
 import { journalToolCall, noteApproval } from './journal.js';
 import { approvalCodec, approvalForm, approvalRequired, checkApproval, formsAvailable, isApprovalRefusal, type ApprovalState } from './approval.js';
+import { OUTPUT_SCHEMAS, structuredAnswer } from './output-schemas.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -76,7 +77,26 @@ const withConfirm = (tool: Tool): Tool => {
 const allDefinitions = toolModules.flatMap(m => m.definitions).map(withConfirm);
 const definitionsByName = new Map(allDefinitions.map(t => [t.name, t]));
 // What tools/list shows: each definition with its title and behaviour hints (src/tool-meta.ts), computed once.
-const listedDefinitions = allDefinitions.map(t => ({ ...t, title: t.title ?? toolTitle(t.name), annotations: toolAnnotations(t) }) as McpTool);
+// Read tools whose answer is an object this server builds also declare its shape (src/output-schemas.ts).
+const listedDefinitions = allDefinitions.map(t => ({
+  ...t, title: t.title ?? toolTitle(t.name), annotations: toolAnnotations(t),
+  ...(OUTPUT_SCHEMAS.has(t.name) ? { outputSchema: OUTPUT_SCHEMAS.get(t.name) } : {}),
+}) as McpTool);
+
+/**
+ * Adds structuredContent to a successful answer of a tool with an outputSchema. An answer that does not fit the
+ * declared shape becomes an error that still carries the whole text, and is reported: a client that checks the schema
+ * would otherwise reject the call, and the model would lose the data.
+ */
+function withStructure(name: string, result: CallToolResult): CallToolResult {
+  if (result.isError) return result;
+  const text = (result.content as Array<{ type: string; text?: string }>)[0]?.text ?? '';
+  const answer = structuredAnswer(name, text);
+  if (!answer) return result;
+  if ('structured' in answer) return { ...result, structuredContent: answer.structured };
+  reportException(new Error(`${name} answer does not match its outputSchema: ${answer.problem}`), { tool: name, layer: 'outputSchema' });
+  return { content: [{ type: 'text', text: `Error: the answer did not match this tool's declared output (${answer.problem}). The answer follows:\n${text}` }], isError: true };
+}
 
 /**
  * Checks a call's top-level arguments against the tool's inputSchema before the handler runs: a missing required
@@ -217,7 +237,9 @@ export function createServer(): Server {
 
     try {
       // Every call of a tool that can write is journaled, refusals and dry runs included (src/journal.ts).
-      return isRead(name) ? await run() : await journalToolCall(name, input, run);
+      if (!isRead(name)) return await journalToolCall(name, input, run);
+      const result = await run();
+      return 'content' in result ? withStructure(name, result as CallToolResult) : result;
     } catch (error) {
       // A Shopmonkey refusal is the upstream's answer (serious ones are reported by the client); anything else that
       // throws here is a fault in this server.

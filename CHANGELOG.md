@@ -18,6 +18,20 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.7.0] — 2026-12-15
+
+### Added
+- **Typed outputs.** 46 read tools now list an `outputSchema` and answer with `structuredContent` equal to their JSON
+  text: `get_api_data` and every named read route, the scoped `get_`/`list_` tools, `get_order`, `get_customer`,
+  `get_vehicle`, `server_status`, `get_write_journal`, `search_api_routes`, `get_api_route` and `search_customers`
+  (`src/output-schemas.ts`). Schemas state only what the server always sets. Every answer is checked against its schema
+  before it is sent; one that does not fit comes back as an error carrying the whole text, and is reported. Tools that
+  answer with a bare list keep text only (structuredContent must be an object; changing their text would break
+  callers). The text answers are unchanged.
+- **Tool-choice eval.** `evals/tool-choice.json` (42 shop tasks and the tool to call first) and `npm run eval:tools`
+  (a model with the live tool list and instructions; `--prompt` / `--score` for any other model). Baseline 2026-12-15:
+  42/42 with a Haiku-class agent. A test keeps the eval's tool names in step with the tool list.
+
 ## [4.6.0] — 2026-12-15
 
 ### Added
