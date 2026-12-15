@@ -287,3 +287,10 @@ These are not limitations but important conventions to be aware of:
 - **Updates use PUT, not PATCH** — The server sends only the fields you provide. The API merges the update; fields not included in the request retain their current values.
 - **Order status values are PascalCase** — Valid values: `Estimate`, `RepairOrder`, `Invoice` (not snake_case).
 - **Search replaces list for some resources** — Customers and vehicles use `POST .../search` endpoints instead of `GET` list endpoints.
+
+### Part returns and the vendor
+
+`create_part_return` sends what the web app sends: the order line, the type and the quantity. Shopmonkey fills the
+return's vendor from the line's own vendor. A line that is linked to a purchase order but has no vendor of its own
+(a part added by hand, then put on a manual PO) gets a return with no vendor (run 10, 2026-12-15); the tool warns when
+that will happen. Set the vendor on the line first when the return should be grouped by vendor.

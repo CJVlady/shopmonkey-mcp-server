@@ -280,6 +280,21 @@
     const mcText = mc.msg && mc.msg.result && (mc.msg.result.content || []).map((c) => c.text).join('');
     let mcVersion = null; try { mcVersion = JSON.parse(mcText).version; } catch { /* not JSON */ }
     rows.push({ key: 'protocol 2026-07-28: tools/call', verdict: mcVersion ? 'PASS' : 'FAIL', check: { http: mc.http, version: mcVersion, error: mc.msg && mc.msg.error && String(mc.msg.error.message).slice(0, 200) } });
+
+    // Prompts and resources (4.1.0+): listed, readable, and no Shopmonkey call behind them.
+    const pl = await rpc('prompts/list', {});
+    const prompts = pl.msg && pl.msg.result && pl.msg.result.prompts;
+    rows.push({ key: 'prompts/list', verdict: Array.isArray(prompts) && prompts.length >= 5 ? 'PASS' : 'FAIL', check: { names: Array.isArray(prompts) ? prompts.map((p) => p.name) : null } });
+    const pg = await rpc('prompts/get', { name: 'board_review', arguments: {} });
+    const pgMsgs = pg.msg && pg.msg.result && pg.msg.result.messages;
+    rows.push({ key: 'prompts/get board_review', verdict: Array.isArray(pgMsgs) && pgMsgs.length ? 'PASS' : 'FAIL', check: { messages: Array.isArray(pgMsgs) ? pgMsgs.length : null } });
+    const rl = await rpc('resources/list', {});
+    const resources = rl.msg && rl.msg.result && rl.msg.result.resources;
+    rows.push({ key: 'resources/list', verdict: Array.isArray(resources) && resources.length ? 'PASS' : 'FAIL', check: { uris: Array.isArray(resources) ? resources.map((r) => r.uri) : null } });
+    const rr = await rpc('resources/read', { uri: 'shopmonkey://catalog/summary' });
+    const rrText = rr.msg && rr.msg.result && (rr.msg.result.contents || []).map((c) => c.text || '').join('');
+    let summary = null; try { summary = JSON.parse(rrText); } catch { /* not JSON */ }
+    rows.push({ key: 'resources/read catalog summary', verdict: summary ? 'PASS' : 'FAIL', check: { keys: summary ? Object.keys(summary) : null } });
   }
 
   async function run() {
@@ -287,7 +302,11 @@
     // initialize is the 2025-era opening, as Claude and ChatGPT connect today; 2026-07-28 is checked in the extras.
     const init = await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'nwm-e2e-browser', version: '1' } });
     const initResult = init.msg && init.msg.result;
-    E.initialize = { http: init.http, server: initResult && initResult.serverInfo, protocolVersion: initResult && initResult.protocolVersion };
+    E.initialize = {
+      http: init.http, server: initResult && initResult.serverInfo, protocolVersion: initResult && initResult.protocolVersion,
+      instructionsChars: initResult && typeof initResult.instructions === 'string' ? initResult.instructions.length : 0,
+      capabilities: initResult && initResult.capabilities ? Object.keys(initResult.capabilities).sort() : [],
+    };
 
     E.phase = 'tools/list';
     const tools = [];
