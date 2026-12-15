@@ -3,6 +3,29 @@
 Account: Northwest Motors (Shopmonkey, plan Clever). Run from CJ's signed-in Chrome on the MacBook on 2026-12-14,
 finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v3.0.1.
 
+## Run 4: the help center and the remaining read routes (v3.3.0), 6:49 PM CT
+
+Through the deployed server, Google sign-in, from a small driver in the cloud workspace (Shopmonkey calls 1.2 s
+apart).
+
+| Check | Result |
+|---|---|
+| Server | 3.3.0, 159 tools |
+| `list_help_center` | 14 categories, 51 sections; listing every section gave 356 article ids, exactly the ids in the help center's public sitemap (none missing, none extra) |
+| `get_help_article` | All 356 articles read through the MCP, 1.23 million characters. 351 came back with text; 5 are a video and nothing else (Quote to Cash, four payment webinars) and came back empty, so 3.3.1 keeps the video address |
+| `search_help_center` | English ("labor matrix" → Add a Labor Matrix, "core return" → Track Core Returns), Spanish ("matriz de precios" → Agregar una matriz de precios, read in full) and French ("inspection" → Effectuer des inspections) |
+| Vehicle lookups | years (132) → makes for 2018 (47) → models (6) → submodels → full vehicle: all pass with vehicle group `LightDuty` |
+| `GET /vehicle/vin/:vin`, `lookup_vehicle_by_vin` | Pass (3.2.1 fix): "Shopmonkey accepted the VIN" |
+| `GET /purchase_order/cart/order` | Pass with `provider: ["PartsTech"]` |
+| `POST /inventory_part/sku_exists`, `POST /inventory_tire/sku_exists` | Pass (3.2.1 fix): no part or tire with that SKU |
+| `GET /workflow/core_charge` | Timed out at Shopmonkey again (30 s, three tries), as in every run: a provider problem with this route on this account |
+
+`GET /vehicle/license_plate/:region/:plate` was not repeated: none of the 15 newest orders' vehicles has a plate
+on file. It passed in run 1.
+
+With runs 1 to 4, every documented read route has answered; the ones that do not pass are features switched off in
+this account, records the account does not have, or the core-charge route that Shopmonkey itself does not answer.
+
 ## Run 3: the deployed server after the fixes (v3.2.0), 6:12 PM CT
 
 Same runner and route plan as run 2, through the deployed Railway server with Google sign-in as cj@nw-motors.com.

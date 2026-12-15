@@ -31,6 +31,8 @@ export function htmlToText(html: string): string {
   return html
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
     .replace(/<img[^>]*alt="([^"]*)"[^>]*>/gi, (_, alt: string) => (alt ? `[image: ${alt}]` : ''))
+    // Some articles are a video and nothing else: keep its address so the article is not empty.
+    .replace(/<iframe[^>]*src="([^"]+)"[^>]*>(?:<\/iframe>)?/gi, (_, src: string) => `\n[video: ${src.startsWith('//') ? 'https:' + src : src}]\n`)
     .replace(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, text: string) => `${text} (${href})`)
     .replace(/<h([1-6])[^>]*>/gi, (_, level: string) => `\n\n${'#'.repeat(Number(level))} `)
     .replace(/<li[^>]*>/gi, '\n- ')
