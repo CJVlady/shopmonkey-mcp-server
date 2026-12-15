@@ -128,8 +128,9 @@ Before restart, obtain a client token and consume one authorization code. Restar
 
 Every call of a tool that can write is journaled in `write-journal.sqlite` on the volume (beside the OAuth state), dry
 runs and refusals included: time, tool, the signed-in account and client name, `dryRun`, `confirm`, the outcome,
-`verified` when the tool reports it, the record IDs among its arguments and each Shopmonkey write it made (method, route
-template, path with IDs, status). No argument values, bodies, results or error text. Rows older than 400 days are pruned.
+`verified` when the tool reports it, the record IDs among its arguments, and each Shopmonkey write it made plus any
+failed call (method, route template, path with IDs only, status, code); `uncertain` marks a write that may have been
+applied. No argument values, bodies, results or error text. Rows older than 400 days are pruned.
 Read it with the `get_write_journal` tool; `server_status` shows `journal.durable` (false means in memory only: a
 restart loses it, and Sentry gets one event at startup).
 

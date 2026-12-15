@@ -12,8 +12,19 @@ import { dirname, join } from 'node:path';
 // template, path with IDs only, status). Never kept: argument values other than IDs, bodies, results, error text.
 
 export interface Caller { subject: string; client: string | null }
-export interface UpstreamWrite { method: string; route: string; path: string; status: number | null; ok: boolean }
-export type Outcome = 'written' | 'no_write' | 'refused' | 'upstream_error' | 'partial' | 'exception';
+export interface UpstreamWrite {
+  method: string;
+  route: string;
+  /** The path with record IDs only: a parameter that is not an ID (a plate, a VIN, an email) is masked. */
+  path: string;
+  status: number | null;
+  ok: boolean;
+  /** Shopmonkey's or this server's error code on a failure (uncertain, timeout, network, rate_limited, API-...). */
+  code: string | null;
+  /** read for a failed read inside a write call (only failed reads are kept); write otherwise. */
+  access: 'read' | 'write';
+}
+export type Outcome = 'written' | 'no_write' | 'refused' | 'upstream_error' | 'uncertain' | 'partial' | 'exception';
 
 export interface JournalRow {
   id: string;
@@ -95,13 +106,27 @@ export function runAsCaller<T>(caller: Caller, fn: () => T): T {
   return callerStore.run(caller, fn);
 }
 
-/** Called for every Shopmonkey request whose route is a write; ignored outside a journaled tool call. */
-export function recordUpstreamWrite(write: UpstreamWrite): void {
-  const ctx = callStore.getStore();
-  if (ctx && ctx.upstream.length < 50) ctx.upstream.push({ ...write, path: write.path.split('?')[0].slice(0, 300) });
+const ID_VALUE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * Keeps a path's literal segments and its ID parameters (:id, :orderId...), masks every other parameter (:plate,
+ * :vin, :email...), and keeps only the template for a path the catalog does not know.
+ */
+export function safePath(route: string, path: string): string {
+  const template = route.replace(/^[A-Z]+ /, '');
+  const concrete = path.split('?')[0];
+  if (template.endsWith('(undocumented path)')) return template;
+  const t = template.split('/');
+  const c = concrete.replace(/^\/v3(?=\/)/, '').split('/');
+  if (t.length !== c.length) return template;
+  return t.map((seg, i) => !seg.startsWith(':') ? seg : (/(^:id$|Id$)/.test(seg) && ID_VALUE.test(c[i]) ? c[i] : seg)).join('/').slice(0, 300);
 }
 
-const ID_VALUE = /^[A-Za-z0-9_-]{1,128}$/;
+/** Called for every Shopmonkey write, and every failed call, made inside a journaled tool call; ignored outside one. */
+export function recordUpstreamWrite(write: UpstreamWrite): void {
+  const ctx = callStore.getStore();
+  if (ctx && ctx.upstream.length < 50) ctx.upstream.push({ ...write, path: safePath(write.route, write.path) });
+}
 
 /** The record IDs among a tool's arguments: `id`, `*Id`, and the path parameters of a generic write. */
 export function recordIdsOf(args: Record<string, unknown>): Record<string, string> {
@@ -129,9 +154,13 @@ function verifiedOf(result: { content?: unknown; isError?: unknown }): boolean |
   }
 }
 
-function outcomeOf(isError: boolean, upstream: UpstreamWrite[]): Outcome {
+/** A write with no answer, or a 5xx after it, may have been applied: the record must be read before anyone retries. */
+const isUncertain = (u: UpstreamWrite) => u.access === 'write' && !u.ok && (u.code === 'uncertain' || u.code === 'timeout' || u.code === 'network' || u.status === null);
+
+export function outcomeOf(isError: boolean, upstream: UpstreamWrite[]): Outcome {
   const done = upstream.filter(u => u.ok).length;
-  if (!isError) return done ? 'written' : 'no_write';
+  if (upstream.some(isUncertain)) return 'uncertain';
+  if (!isError) return done ? 'written' : upstream.length ? 'upstream_error' : 'no_write';
   if (done) return 'partial';
   return upstream.length ? 'upstream_error' : 'refused';
 }
@@ -151,8 +180,9 @@ export async function journalToolCall<R extends { content?: unknown; isError?: u
   } catch (error) {
     // A Shopmonkey refusal can reach here as a thrown error: it is the upstream's answer, not this server's fault.
     const upstreamError = (error instanceof Error && error.name === 'ShopmonkeyRequestError') || ctx.upstream.some(u => !u.ok);
-    const outcome: Outcome = ctx.upstream.some(u => u.ok) ? 'partial' : upstreamError ? 'upstream_error' : 'exception';
-    write({ ...base, outcome, verified: null, upstream: ctx.upstream, started });
+    const outcome: Outcome = upstreamError ? outcomeOf(true, ctx.upstream) : ctx.upstream.some(u => u.ok) ? 'partial' : 'exception';
+    const final: Outcome = outcome === 'refused' ? 'upstream_error' : outcome;
+    write({ ...base, outcome: final, verified: null, upstream: ctx.upstream, started });
     throw error;
   }
 }
@@ -181,7 +211,12 @@ export function readJournal(q: JournalQuery = {}): { rows: JournalRow[]; matched
   if (q.until) { where.push('at <= ?'); params.push(q.until); }
   if (q.tool) { where.push('tool = ?'); params.push(q.tool); }
   if (q.outcome) { where.push('outcome = ?'); params.push(q.outcome); }
-  if (q.recordId) { where.push('(record_ids LIKE ? OR upstream LIKE ?)'); params.push(`%"${q.recordId}"%`, `%/${q.recordId}%`); }
+  if (q.recordId) {
+    // _ is a LIKE wildcard and may appear in an ID: escape it so the match is exact.
+    const id = q.recordId.replace(/[\\%_]/g, c => `\\${c}`);
+    where.push("(record_ids LIKE ? ESCAPE '\\' OR upstream LIKE ? ESCAPE '\\' OR upstream LIKE ? ESCAPE '\\')");
+    params.push(`%"${id}"%`, `%/${id}"%`, `%/${id}/%`);
+  }
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const d = database();
   const matched = Number((d.prepare(`SELECT COUNT(*) AS n FROM write_journal ${clause}`).get(...params) as { n: number }).n);

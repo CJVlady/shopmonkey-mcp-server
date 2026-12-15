@@ -24,8 +24,9 @@ because the previous route returned 404 and no working call could break.
 - Write journal: every call of a tool that can write (dry runs and refusals included) gets one row in
   `write-journal.sqlite` on the server volume: time, tool, the signed-in account and client name (from the access
   token), `dryRun`, `confirm`, the outcome (`written`, `no_write`, `refused`, `upstream_error`, `partial`,
-  `exception`), `verified` when the tool reports it, the record IDs among its arguments and each Shopmonkey write the
-  call made (method, route template, path with IDs, status). No argument values, bodies, results or error text are
+  `exception`, and `uncertain`: a write with no answer or a 5xx may have been applied, so the record is read before any
+  retry), `verified` when the tool reports it, the record IDs among its arguments, and each Shopmonkey write the call
+  made plus any failed call (method, route template, path with IDs only, status, code). No argument values, bodies, results or error text are
   kept; rows are pruned after 400 days. Shopmonkey's June 2026 terms make the shop answer for what an agent does.
 - `get_write_journal` (read, answers without calling Shopmonkey): filter by `since`, `until` (a bare date is a whole
   day in CT), `tool`, `recordId`, `outcome`; newest first, with CT times. 168 tools; 64 read-only with writes off (81

@@ -4,7 +4,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createServer } from '../server.js';
-import { resetJournal, readJournal, runAsCaller, journalStatus, recordIdsOf } from '../journal.js';
+import { resetJournal, readJournal, runAsCaller, journalStatus, recordIdsOf, safePath } from '../journal.js';
 import { resetCallStatus } from '../status.js';
 
 const originalFetch = globalThis.fetch;
@@ -71,7 +71,7 @@ test('a receive is journaled as written and verified, with the IDs and the Shopm
   assert.equal(row.verified, true);
   assert.equal(row.dryRun, false);
   assert.deepEqual(row.recordIds, { id: 'po1' }, 'only IDs: not the invoice number, not the lines');
-  assert.deepEqual(row.upstream.map(u => [u.method, u.route, u.path, u.ok]), [['PUT', 'PUT /purchase_order/:id', '/purchase_order/po1', true]]);
+  assert.deepEqual(row.upstream.map(u => [u.method, u.route, u.path, u.status, u.ok]), [['PUT', 'PUT /purchase_order/:id', '/purchase_order/po1', 200, true]]);
   assert.equal(row.subject, 'cj@nw-motors.com');
   assert.equal(row.client, 'Claude');
   assert.ok(!JSON.stringify(row).includes('63371484'), 'argument values are not kept');
@@ -121,4 +121,38 @@ test('get_write_journal filters by tool, record, outcome and CT day, and checks 
 test('record IDs: id, *Id and path parameters only, and only ID-shaped values', () => {
   assert.deepEqual(recordIdsOf({ id: 'po1', orderId: 'o1', note: 'call Jane', phone: '555-0100', customerId: 'Jane Doe', pathParams: { id: 'x9' }, body: { id: 'b1' } }),
     { id: 'po1', orderId: 'o1', 'path.id': 'x9' });
+});
+
+test('a write tool whose first read fails is journaled as upstream_error with the failed read, not as refused', async () => {
+  replies = [{ status: 404, body: { success: false, message: 'not found' } }];
+  const r = await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'po1', lines: [{ lineId: 't1', receivedQuantity: 4 }] } });
+  assert.equal(r.isError, true);
+  const row = readJournal().rows[0];
+  assert.equal(row.outcome, 'upstream_error');
+  assert.deepEqual(row.upstream.map(u => [u.access, u.route, u.status, u.ok]), [['read', 'GET /purchase_order/:id', 404, false]]);
+});
+
+test('a write answered with a 5xx is journaled as uncertain: it may have been applied', async () => {
+  replies = [read(po()), { status: 503, body: { success: false } }];
+  const r = await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'po1', lines: [{ lineId: 't1', receivedQuantity: 4 }] } });
+  assert.equal(r.isError, true);
+  const row = readJournal().rows[0];
+  assert.equal(row.outcome, 'uncertain');
+  assert.deepEqual(row.upstream.map(u => [u.route, u.status, u.code]), [['PUT /purchase_order/:id', 503, 'uncertain']]);
+});
+
+test('journaled paths keep IDs and literal segments only', () => {
+  assert.equal(safePath('PUT /purchase_order/:id', '/purchase_order/po1?x=1'), '/purchase_order/po1');
+  assert.equal(safePath('POST /order/:orderId/service', '/v3/order/o-9/service'), '/order/o-9/service');
+  assert.equal(safePath('GET /vehicle/vin/:vin', '/vehicle/vin/1HGCM82633A004352'), '/vehicle/vin/:vin', 'a VIN is not kept');
+  assert.equal(safePath('POST (undocumented path)', '/customer/jane@example.com'), '(undocumented path)');
+});
+
+test('a record ID with an underscore matches exactly (LIKE wildcards are escaped)', async () => {
+  replies = [read(po())];
+  await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'a_b', dryRun: true, lines: [{ lineId: 't1', receivedQuantity: 4 }] } });
+  replies = [read(po())];
+  await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'axb', dryRun: true, lines: [{ lineId: 't1', receivedQuantity: 4 }] } });
+  const out = JSON.parse(text(await client.callTool({ name: 'get_write_journal', arguments: { recordId: 'a_b' } })));
+  assert.equal(out.matched, 1);
 });
