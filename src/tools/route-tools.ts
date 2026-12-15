@@ -73,6 +73,7 @@ export const NAMED_ROUTES: ReadonlyArray<readonly [name: string, routeId: string
   ['get_part_return', 'GET /part_return/:id'],
   ['update_part_return', 'PUT /part_return/:id'],
   ['update_purchase_order', 'PUT /purchase_order/:id'],
+  ['add_internal_note', 'POST /message/internal'],
   // Customer contacts and vehicle logs
   ['add_customer_email', 'POST /customer/:id/email'],
   ['update_customer_email', 'PUT /customer/:id/email/:emailId'],

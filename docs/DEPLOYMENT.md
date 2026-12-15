@@ -85,7 +85,7 @@ curl --silent --show-error --dump-header - --output /dev/null \
 
 Expected results are `{"status":"ok"}`, `{"status":"ready"}`, and HTTP 401 with a `WWW-Authenticate` protected-resource pointer.
 
-Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 162 tools. With writes disabled, `tools/list` exposes 60 read-only tools (77 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
+Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 163 tools. With writes disabled, `tools/list` exposes 60 read-only tools (77 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
 
 ## Controlled restart test
 

@@ -28,13 +28,13 @@ flowchart TB
 
     subgraph Core
         SRV["server.ts<br/>createServer()"]
-        REG["Tool Registry<br/>162 tools (70 legacy + 17 scoped + 4 catalog + 68 workflow + 3 help center), collision-detected"]
+        REG["Tool Registry<br/>163 tools (70 legacy + 17 scoped + 4 catalog + 69 workflow + 3 help center), collision-detected"]
         CLIENT["client.ts<br/>HTTP client + resilience"]
     end
 
     subgraph Tool Modules ["15 Tool Modules (src/tools/)"]
         APIX["api — catalog tools (every route)"]
-        RTE["route-tools — 68 workflow tools"]
+        RTE["route-tools — 69 workflow tools"]
         SCP[scoped-api]
         LBL[labels]
         ORD[orders]
@@ -179,7 +179,7 @@ shopmonkey-mcp-server/
 │   │   ├── labels.ts         # 3 tools
 │   │   ├── scoped-api.ts     # 17 scoped read tools
 │   │   ├── api.ts            # 4 catalog tools: every documented route
-│   │   └── route-tools.ts    # 68 workflow tools built from the catalog
+│   │   └── route-tools.ts    # 69 workflow tools built from the catalog
 │   └── tests/
 │       ├── api-coverage.test.ts  # every catalog route through MCP
 │       ├── mock-api.test.ts

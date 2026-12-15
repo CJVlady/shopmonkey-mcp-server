@@ -18,6 +18,19 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.5.0] — 2026-12-15
+
+### Added
+- `add_internal_note` (`POST /message/internal`, a web-app route): a staff-only note on an order, the way the AI marks
+  its work (`🤖 AI | what | src | time`). It never reaches the customer, so it needs no `confirm`; `POST /message`
+  (the customer thread) still does. 163 tools.
+
+### Fixed
+- `include` on list routes such as `GET /order` now goes out in the bracket form the Shopmonkey web app uses
+  (`include[services][labors]=true`; `{}` sends `include=null`). Sent as JSON it was refused ("querystring/include must
+  be object"), so a board pull with services and lines took about 140 calls instead of one per page.
+- Web-app routes refuse an empty change and null values (review advice on 3.4.0).
+
 ## [3.4.0] — 2026-12-15
 
 ### Added
