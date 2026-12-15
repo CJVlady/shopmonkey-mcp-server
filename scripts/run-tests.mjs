@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 
-const DEPLOYMENT_VAR = /^(SHOPMONKEY_|OAUTH_|MCP_|GOOGLE_)/;
+const DEPLOYMENT_VAR = /^(SHOPMONKEY_|OAUTH_|MCP_|GOOGLE_|SENTRY_|RAILWAY_)/;
 const EXTRA = ['EXTERNAL_URL', 'NODE_ENV', 'PORT', 'ACCESS_TOKEN_TTL', 'REFRESH_TOKEN_TTL', 'OWNER_EMAILS'];
 
 const env = { ...process.env };

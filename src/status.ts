@@ -1,4 +1,5 @@
 import { matchRoute, routeAccess } from './catalog/index.js';
+import { reportUpstreamFailure } from './telemetry.js';
 
 // What the server last saw from Shopmonkey, kept in memory for the server_status tool. Only the time, the
 // documented route template (never the concrete path, which carries record IDs), the HTTP status and
@@ -54,7 +55,9 @@ export function recordFailure(method: string, path: string, status: number | nul
   lastFailure = { at: at.toISOString(), ...routeClass(method, path), status, code: safeCode };
   const route = lastFailure.route;
   const coreOrSeen = workedBefore.has(route) || (CORE.test(route) && !isWebAppRoute(method, path));
-  if (status === 401 || (status === 403 && safeCode === ROLE_PERMISSION_CODE && coreOrSeen)) lastKeyRefusal = lastFailure;
+  const keyRefused = status === 401 || (status === 403 && safeCode === ROLE_PERMISSION_CODE && coreOrSeen);
+  if (keyRefused) lastKeyRefusal = lastFailure;
+  reportUpstreamFailure(route, status, safeCode, keyRefused, at.getTime());
 }
 
 export function callStatus(): { lastSuccess: CallRecord | null; lastFailure: FailureRecord | null; lastKeyRefusal: FailureRecord | null } {

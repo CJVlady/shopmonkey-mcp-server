@@ -174,7 +174,9 @@ Still not possible through the MCP: placing an order with a vendor (PartsTech, N
 behind `confirm: true` as census writes and are not exercised), cancelling or re-quantifying PO lines, lowering a
 received quantity, changing a PO's status other than by receiving, and relinking PO lines (`PUT
 /purchase_order/:id/link`, a census write). Receiving a line linked to inventory raises stock and its cost, as in the
-app; the accounting sync the app may start after a save (QuickBooks, BackOffice) is not started by the tool. Two saves
+app (Shopmonkey moves inventory cost with received quantities since September 2026); the tool reads each linked
+inventory record before and after the save and reports `verified: false` unless the quantity rose by exactly what was
+received. Not yet seen live on an inventory-linked line: the PO read back after the first real receive (9421, 2026-12-14) had a tire line with no inventory link; the accounting sync the app may start after a save (QuickBooks, BackOffice) is not started by the tool. Two saves
 at once lose one: Shopmonkey offers no conditional PUT, so a change made in the app between the tool's read and its
 write is overwritten for the fields the tool sends. Pass `expectedUpdatedDate` (from a dry run or a read) to have the
 tool refuse when the PO changed since; the window that remains is the moment between its own read and write. Run 10

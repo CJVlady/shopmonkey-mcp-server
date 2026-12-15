@@ -11,10 +11,14 @@ export interface ToolCounts {
   registered: number;
   /** The tools tools/list shows with the current configuration (writes switch, scope IDs, profile). */
   listed: number;
+  /** First 12 hex of the SHA-256 of the listed tool names, sorted: a client listing other names holds an older list. */
+  hash: string;
 }
 
 export interface ServerSettings {
   version: string;
+  /** Deployed commit (7 characters), when the host says. */
+  commit: string | null;
   writesEnabled: boolean;
   scopeConfigured: boolean;
   toolProfile: 'full' | 'compact';
@@ -22,7 +26,7 @@ export interface ServerSettings {
 }
 
 let settings: () => ServerSettings = () => ({
-  version: 'unknown', writesEnabled: false, scopeConfigured: false, toolProfile: 'full', tools: { registered: 0, listed: 0 },
+  version: 'unknown', commit: null, writesEnabled: false, scopeConfigured: false, toolProfile: 'full', tools: { registered: 0, listed: 0, hash: '' },
 });
 
 /** server.ts registers how to read its own settings, so this module does not import the registry. */
@@ -38,6 +42,7 @@ export function statusSnapshot(now = Date.now()) {
   return {
     server: 'shopmonkey-mcp-server',
     version: s.version,
+    commit: s.commit,
     startedAt: new Date(now - uptimeSeconds * 1000).toISOString(),
     uptimeSeconds,
     catalog: {
@@ -67,7 +72,8 @@ export function statusSnapshot(now = Date.now()) {
 export const definitions: Tool[] = [
   {
     name: 'server_status',
-    description: 'Health of this MCP server without calling Shopmonkey: version, uptime, catalog and tool counts, the time and route '
+    description: 'Health of this MCP server without calling Shopmonkey: version, deployed commit, uptime, catalog and tool counts with the hash of '
+      + 'the listed tool names (a client listing fewer tools holds an older list: start a new session), the time and route '
       + 'of the last successful Shopmonkey call and of the last failure (HTTP status and error code only), whether a 429 cool-down '
       + 'is holding requests and until when, whether writes are enabled, and keyRefused when the API key was refused since the last success.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },

@@ -18,6 +18,30 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.3.0] — 2026-12-15
+
+### Added
+- Error reporting to Sentry when `SENTRY_DSN` is set: crashes, unhandled rejections, unexpected tool faults (tagged
+  with the tool), MCP request errors, and Shopmonkey trouble the owner should hear about (no answer, 5xx per route,
+  a 429 cool-down, the key refused), at most one event per kind per 10 minutes. Sent: the error text (cut to 300
+  characters), the tool, the route template, the status and Shopmonkey's code. Never sent: tool arguments or results,
+  response bodies, headers, IP addresses, breadcrumbs. No tracing, no auto-instrumentation.
+- `receive_purchase_order` checks stock: for each received line linked to an inventory part or tire it reads the
+  inventory record before and after the save; `verified` is false unless the quantity rose by exactly what was
+  received, and the answer carries `stock` (before, after, expected and actual change, cost fields as reported). A dry
+  run lists the stock a receive will move. Shopmonkey moves inventory cost with received quantities since
+  September 2026; the cost is reported, not judged, since the shop's costing method sets it.
+- `server_status`, `/health` and the catalog summary name the build: `commit` (Railway's deployed commit) and
+  `tools.hash`, the first 12 hex of the SHA-256 of the listed tool names. A client listing fewer tools or a different
+  set holds an older list (Claude sessions keep the list they started with): start a new session.
+- `src/tests/tool-names.txt` pins the full tool list: a removed or renamed tool fails the build, so releases stay
+  additive.
+
+### Changed
+- `/ready`, Railway's deploy gate, also requires a non-empty tool list, so a build that registers no tools never takes
+  traffic.
+- `npm test` drops `SENTRY_*` and `RAILWAY_*` variables, so a Railway build never reports test errors to Sentry.
+
 ## [4.2.0] — 2026-12-15
 
 ### Added

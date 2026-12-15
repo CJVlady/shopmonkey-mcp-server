@@ -144,6 +144,55 @@ export function verifyReceive(answer: unknown, plan: ReceivePlan, before: Rec): 
 
 const PO_GET = () => route('GET /purchase_order/:id');
 
+// ── stock check ──────────────────────────────────────────────────────────────
+// Since September 2026 Shopmonkey moves inventory quantity and cost when a received quantity is saved on a line linked
+// to inventory. The PO answer does not show that, so the tool reads each linked inventory record before and after the
+// save and checks that its quantity rose by exactly what was received. Cost is reported, not judged: the shop's costing
+// method (manual, average, FIFO, LIFO) decides it.
+
+export interface StockLink { kind: 'part' | 'tire'; inventoryId: string; expectedChange: number; lineIds: string[] }
+
+export function stockLinks(po: Rec, plan: ReceivePlan): StockLink[] {
+  const byLine = new Map<string, Rec>();
+  for (const line of [...(po.parts as unknown[]), ...(po.tires as unknown[])]) if (isRec(line) && typeof line.id === 'string') byLine.set(line.id, line);
+  const links = new Map<string, StockLink>();
+  for (const c of plan.changes) {
+    const line = byLine.get(c.lineId);
+    const inventoryId = c.kind === 'part' ? line?.inventoryPartId : line?.inventoryTireId;
+    if (typeof inventoryId !== 'string' || !inventoryId) continue;
+    const key = `${c.kind}:${inventoryId}`;
+    const link = links.get(key) ?? { kind: c.kind, inventoryId, expectedChange: 0, lineIds: [] };
+    link.expectedChange += c.receivedAfter - c.receivedBefore;
+    link.lineIds.push(c.lineId);
+    links.set(key, link);
+  }
+  return [...links.values()];
+}
+
+const STOCK_FIELDS = ['quantity', 'availableQuantity', 'onPurchaseOrderQuantity', 'averageCostCents', 'wholesaleCostCents', 'costCents'] as const;
+type StockRead = Partial<Record<(typeof STOCK_FIELDS)[number], number>> | string;
+
+async function readStock(link: StockLink): Promise<StockRead> {
+  const res = await call(route(link.kind === 'part' ? 'GET /inventory_part/:id' : 'GET /inventory_tire/:id'), { pathParams: { id: link.inventoryId } })
+    .catch((e: unknown) => ({ error: fail(e instanceof Error ? e.message : String(e)) }));
+  if ('error' in res || !isRec(res.data)) return 'could not be read';
+  const out: Partial<Record<(typeof STOCK_FIELDS)[number], number>> = {};
+  for (const f of STOCK_FIELDS) if (typeof res.data[f] === 'number') out[f] = res.data[f] as number;
+  return out;
+}
+
+export function checkStock(link: StockLink, before: StockRead, after: StockRead): { row: Rec; difference: string | null } {
+  const label = `inventory ${link.kind} ${link.inventoryId}`;
+  const row: Rec = { kind: link.kind, inventoryId: link.inventoryId, lines: link.lineIds, expectedChange: link.expectedChange, before, after };
+  if (typeof before === 'string' || typeof after === 'string') {
+    return { row, difference: `${label}: stock ${typeof before === 'string' ? 'before' : 'after'} the save ${typeof before === 'string' ? before : after}; check it in the Shopmonkey app` };
+  }
+  if (typeof before.quantity !== 'number' || typeof after.quantity !== 'number') return { row, difference: `${label}: Shopmonkey answered without a quantity; check it in the Shopmonkey app` };
+  const moved = after.quantity - before.quantity;
+  row.actualChange = moved;
+  return { row, difference: same(moved, link.expectedChange) ? null : `${label}: quantity moved ${moved}, expected ${link.expectedChange}; check stock and cost in the Shopmonkey app` };
+}
+
 async function receivePurchaseOrder(args: Rec): Promise<ToolResponse> {
   const { id, lines, invoiceNumber, dryRun, expectedUpdatedDate } = args;
   if (!text(id, 128)) return fail('id must be the purchase order id');
@@ -172,12 +221,20 @@ async function receivePurchaseOrder(args: Rec): Promise<ToolResponse> {
   if (typeof plan === 'string') return fail(plan);
   const request = { method: 'PUT', path: `/v3/purchase_order/${encodeURIComponent(String(id))}` };
   const summary = { po: read.data.number ?? id, updatedDate: read.data.updatedDate ?? null, statusBefore: plan.statusBefore, statusAfter: plan.statusAfter, received: plan.changes };
-  if (dryRun === true) return ok({ dryRun: true, sent: false, ...summary, request, body: plan.body });
+  const links = stockLinks(read.data, plan);
+  const stockNote = links.length ? { stock: links.map(l => ({ kind: l.kind, inventoryId: l.inventoryId, lines: l.lineIds, expectedChange: l.expectedChange })) } : {};
+  if (dryRun === true) return ok({ dryRun: true, sent: false, ...summary, ...stockNote, request, body: plan.body });
 
+  const stockBefore = await Promise.all(links.map(readStock));
   const write = await call(PO_RECEIVE_ROUTE, { pathParams: { id }, body: plan.body });
   if ('error' in write) return write.error;
+  const po = verifyReceive(write.data, plan, read.data);
+  const stockAfter = await Promise.all(links.map(readStock));
+  const stock = links.map((l, i) => checkStock(l, stockBefore[i], stockAfter[i]));
+  const differences = [...po.differences, ...stock.map(c => c.difference).filter((d): d is string => d !== null)];
   return ok({
-    executed: true, ...summary, ...verifyReceive(write.data, plan, read.data),
+    executed: true, ...summary, verified: differences.length === 0, differences,
+    ...(links.length ? { stock: stock.map(c => c.row) } : {}),
     route: write.raw.route, request: write.raw.request,
     ...(write.raw.scopeWarning ? { scopeWarning: write.raw.scopeWarning } : {}),
     data: write.data ?? null,
@@ -250,7 +307,9 @@ export const definitions: Tool[] = [
       'Reads the PO, sets receivedQuantity (the total now received, not the change) on the named lines only, and saves the PO form back ' +
       'with every other value as read; the status follows the app: everything received is Fulfilled, otherwise Received. Refuses unknown ' +
       'or cancelled lines, more than ordered, lowering a received quantity, cancelled POs, unplaced provider drafts and a partial receive on a ' +
-      'draft (the app receives a draft only in full). Lines linked to inventory raise stock. Receive only with evidence (delivery mail, receipt, photo). ' +
+      'draft (the app receives a draft only in full). Lines linked to inventory raise stock and can move its cost (Shopmonkey since Sept 2026): ' +
+      'the tool reads each linked inventory record before and after and verified is false unless the quantity rose by exactly what was received. ' +
+      'Receive only with evidence (delivery mail, receipt, photo). ' +
       'dryRun: true returns the exact body and the PO updatedDate and sends nothing. The save writes the whole PO, so a change made in the app ' +
       'between the read and the write would be overwritten: pass expectedUpdatedDate (from the dry run or a read) to refuse when the PO changed. ' +
       'Changes live data: Shopmonkey GET then PUT /v3/purchase_order/:id (web-app route).',

@@ -77,14 +77,15 @@ test('a full receive saves the PO form whole: named lines change, everything els
   echoed.tires.forEach(t => { t.receivedQuantity = t.quantity; });
   echoed.status = 'Fulfilled';
   echoed.invoiceNumber = 'INV-55';
-  replies = [read(before), read(echoed)];
+  // pl2 is linked to inventory part inv9: its stock is read before and after the save.
+  replies = [read(before), read({ id: 'inv9', quantity: 3, averageCostCents: 1500 }), read(echoed), read({ id: 'inv9', quantity: 4, averageCostCents: 1500 })];
   const r = await client.callTool({ name: 'receive_purchase_order', arguments: {
     id: 'po1', invoiceNumber: 'INV-55',
     lines: [{ lineId: 'pl1', receivedQuantity: 2 }, { lineId: 'pl2', receivedQuantity: 1 }, { lineId: 'tl1', receivedQuantity: 4 }],
   } });
   assert.notEqual(r.isError, true, text(r));
-  assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), ['GET /v3/purchase_order/po1', 'PUT /v3/purchase_order/po1']);
-  const body = calls[1].body as Record<string, unknown>;
+  assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), ['GET /v3/purchase_order/po1', 'GET /v3/inventory_part/inv9', 'PUT /v3/purchase_order/po1', 'GET /v3/inventory_part/inv9']);
+  const body = calls.find(c => c.method === 'PUT')!.body as Record<string, unknown>;
   // The app's form keys, minus externalNumber (it renames the PO) and the nulls (a PUT keeps what it is not sent).
   assert.deepEqual(Object.keys(body).sort(), ['customGst', 'customHst', 'customPst', 'customTax', 'fees', 'invoiceNumber', 'note', 'orderId', 'parts', 'status', 'tires', 'vendorId']);
   assert.equal(body.status, 'Fulfilled');
@@ -105,6 +106,38 @@ test('a full receive saves the PO form whole: named lines change, everything els
   assert.equal(out.statusAfter, 'Fulfilled');
   assert.equal(out.verified, true, JSON.stringify(out.differences));
   assert.equal(out.received.length, 3);
+  assert.deepEqual(out.stock.map((x: Record<string, unknown>) => [x.inventoryId, x.expectedChange, x.actualChange]), [['inv9', 1, 1]]);
+});
+
+test('a linked line whose stock does not rise by what was received is not verified', async () => {
+  const before = po();
+  const echoed = clone(before);
+  echoed.parts[1].receivedQuantity = 1;
+  echoed.status = 'Received';
+  replies = [read(before), read({ id: 'inv9', quantity: 3 }), read(echoed), read({ id: 'inv9', quantity: 3 })];
+  const out = JSON.parse(text(await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'po1', lines: [{ lineId: 'pl2', receivedQuantity: 1 }] } })));
+  assert.equal(out.executed, true);
+  assert.equal(out.verified, false);
+  assert.match(out.differences.join(' '), /inventory part inv9: quantity moved 0, expected 1/);
+});
+
+test('stock that cannot be read after the save leaves the receive unverified', async () => {
+  const before = po();
+  const echoed = clone(before);
+  echoed.parts[1].receivedQuantity = 1;
+  echoed.status = 'Received';
+  replies = [read(before), read({ id: 'inv9', quantity: 3 }), read(echoed), { status: 404, body: { success: false, message: 'not found' } }];
+  const out = JSON.parse(text(await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'po1', lines: [{ lineId: 'pl2', receivedQuantity: 1 }] } })));
+  assert.equal(out.verified, false);
+  assert.match(out.differences.join(' '), /inventory part inv9: stock after the save could not be read/);
+});
+
+test('a dry run names the stock a receive will move and reads no inventory', async () => {
+  const linkedTire = po({ tires: [{ ...po().tires[0], inventoryTireId: 'invT' }] });
+  replies = [read(linkedTire)];
+  const out = JSON.parse(text(await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'po1', dryRun: true, lines: [{ lineId: 'tl1', receivedQuantity: 4 }, { lineId: 'pl2', receivedQuantity: 1 }] } })));
+  assert.deepEqual(calls.map(c => c.method), ['GET']);
+  assert.deepEqual(out.stock.map((x: Record<string, unknown>) => [x.kind, x.inventoryId, x.expectedChange]).sort(), [['part', 'inv9', 1], ['tire', 'invT', 3]]);
 });
 
 test('a partial receive moves the PO to Received and leaves the other lines byte-identical', async () => {
@@ -169,7 +202,7 @@ test('cancelled POs and unplaced provider drafts are refused; a manual draft can
   replies = [read(po({ status: 'Draft' })), read({ ...po(), status: 'Fulfilled' })];
   r = await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'po1', lines: [{ lineId: 'pl1', receivedQuantity: 2 }, { lineId: 'pl2', receivedQuantity: 1 }, { lineId: 'tl1', receivedQuantity: 4 }] } });
   assert.notEqual(r.isError, true, text(r));
-  assert.equal((calls[1].body as { status: string }).status, 'Fulfilled', 'a manual draft received in full goes to Fulfilled');
+  assert.equal((calls.find(c => c.method === 'PUT')!.body as { status: string }).status, 'Fulfilled', 'a manual draft received in full goes to Fulfilled');
 });
 
 test('cancelled lines do not keep a PO from Fulfilled (a cancelled line counts as zero, as in the app)', async () => {
