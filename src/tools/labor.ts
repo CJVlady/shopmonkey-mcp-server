@@ -1,4 +1,4 @@
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequest, sanitizePathParam, getDefaultLocationId } from '../client.js';
 import { listTimeWindow } from './time-window.js';
 import { readOrderServices } from './services.js';

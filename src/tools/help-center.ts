@@ -1,4 +1,4 @@
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import type { ToolHandlerMap, ToolResponse } from '../types/tools.js';
 
 // Shopmonkey's public help center (support.shopmonkey.io, the old help.shopmonkey.io redirects there). It is read live

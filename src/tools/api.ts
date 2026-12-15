@@ -1,4 +1,4 @@
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequestWithMeta } from '../client.js';
 import {
   buildRequest, coverageSummary, findRoute, LIVE_NOTES, needsConfirmation, neverReason, routeAccess, searchRoutes,

@@ -9,7 +9,7 @@ Source: `CJVlady/shopmonkey-mcp-server`. The bridge is independent of DexDMS and
 - Start: `npm run start:http`.
 - Liveness: `GET /health`.
 - Readiness: `GET /ready`; Railway uses this path.
-- MCP endpoint: the public HTTPS origin followed by `/`.
+- MCP endpoint: the public HTTPS origin followed by `/`. It serves MCP 2026-07-28 and 2025-era clients (2025-11-25, 2025-06-18, 2025-03-26) on the same path (v2 SDK, `createMcpHandler` with `legacy: 'stateless'`); claude.ai and ChatGPT connectors negotiate 2025-11-25 today.
 - Scale: exactly one replica.
 - Restarts: `ON_FAILURE`, up to 10 times (`railway.json`).
 - Monitoring: `uptime.yml` probes `/ready` and `/health` every 30 minutes and keeps one `uptime` issue open while either fails (repository variable `MCP_PUBLIC_URL`, defaulting to the current Railway URL); `server_status` reports the last Shopmonkey success and failure without calling it. A 401, or a 403 `API-472811`, means the key must be re-created by an admin signed in as an active admin (see DEPLOYMENT.md, Monitoring and restarts).
@@ -61,11 +61,11 @@ ChatGPT and Claude therefore require separate receipts. Do not mark Claude verif
 1. `/health` and `/ready` return HTTP 200.
 2. An unauthenticated MCP POST returns HTTP 401 with protected-resource metadata.
 3. OAuth discovery, registration, PKCE authorization and token exchange succeed.
-4. Authenticated `tools/list` matches the configuration: with `MCP_ENABLE_WRITES=true` and both scope IDs, all 164 tools (95 with `SHOPMONKEY_TOOL_PROFILE=compact`); with `false`, read tools only and no `create_order`.
+4. Authenticated `tools/list` matches the configuration, and a 2026-07-28 request (per-request `_meta` envelope, no `initialize`) lists the same tools as a 2025-11-25 one: with `MCP_ENABLE_WRITES=true` and both scope IDs, all 164 tools (95 with `SHOPMONKEY_TOOL_PROFILE=compact`); with `false`, read tools only and no `create_order`.
 5. A valid access token still works after a controlled restart and a consumed grant remains rejected.
 6. Bounded Shopmonkey reads match the intended live account. Acceptance itself performs no write.
 7. HAPI searches for the project return no public entry.
 
 ## Rollback
 
-Record the exact prior Railway deployment before release. Back up `/data/oauth-state.sqlite` before any future schema change. A rollback to v1 invalidates existing OAuth sessions after restart, so reconnect affected clients. Never delete the volume during an application rollback.
+Record the exact prior Railway deployment before release. Back up `/data/oauth-state.sqlite` before any future schema change. A rollback to v1 invalidates existing OAuth sessions after restart, so reconnect affected clients. A rollback from 4.x to 3.6.0 only stops 2026-07-28 serving: OAuth state, tokens and 2025-era clients are unaffected. Never delete the volume during an application rollback.

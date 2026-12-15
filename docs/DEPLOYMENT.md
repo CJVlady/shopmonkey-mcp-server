@@ -85,6 +85,8 @@ curl --silent --show-error --dump-header - --output /dev/null \
 
 Expected results are `{"status":"ok"}`, `{"status":"ready"}`, and HTTP 401 with a `WWW-Authenticate` protected-resource pointer.
 
+The MCP endpoint `/` serves MCP 2026-07-28 and 2025-era clients (2025-11-25, 2025-06-18, 2025-03-26) on the same path; claude.ai and ChatGPT connectors negotiate 2025-11-25 today. An authenticated GET or DELETE there answers 405 (the server is stateless and opens no session or stream).
+
 Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 164 tools. With writes disabled, `tools/list` exposes 61 read-only tools (78 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
 
 ## Monitoring and restarts
@@ -111,7 +113,7 @@ Before restart, obtain a client token and consume one authorization code. Restar
 
 ## Logs
 
-The service writes one redacted JSON completion record per HTTP request containing request ID, method, pathname, status and duration. Query strings, headers, bodies, OAuth material, Shopmonkey payloads and customer data are excluded.
+The service writes one redacted JSON completion record per HTTP request containing request ID, method, pathname, status and duration. Query strings, headers, bodies, OAuth material, Shopmonkey payloads and customer data are excluded. A request the MCP handler refuses or fails to serve (wrong content type, malformed JSON-RPC or 2026-07-28 envelope, internal error) adds one plain `MCP request error: <message>` line; the message is the SDK's error text: it can quote the JSON-RPC method, a protocol header or a validation problem from the request, never the bearer token or a Shopmonkey payload.
 
 ## Rollback
 

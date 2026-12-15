@@ -18,6 +18,49 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.0.0] — 2026-12-15
+
+MAJOR for the SDK and protocol change, not the tool contract: the 164 tools, their arguments, results and error texts
+are unchanged.
+
+### What changes for clients
+- **2025-era clients: nothing.** claude.ai and ChatGPT connectors (which negotiate 2025-11-25 today) and any client on
+  2025-06-18 or 2025-03-26 keep the same endpoint (`POST /`), the same OAuth and bearer check, the same `initialize`
+  answer and the same SSE-framed replies. Checked against 3.6.0 over HTTP in five configurations (writes on with
+  scope, writes on without scope, read-only, read-only with scope, compact): `initialize`, `tools/list` (164 / 147 / 61
+  / 78 / 95 tools) and eight `tools/call` results (catalog search, argument check, confirm gate, unknown tool) are
+  byte-identical.
+- **MCP 2026-07-28 is now served** on the same endpoint and on stdio: no `initialize`, `server/discover`, and a
+  per-request `_meta` envelope (`io.modelcontextprotocol/protocolVersion`, `io.modelcontextprotocol/clientCapabilities`)
+  with the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers. It lists the same tools and returns the same
+  results as a 2025 client gets.
+- A malformed 2026-07-28 request gets the SDK's HTTP 400 JSON-RPC error (-32602 for a bad envelope or a 2026 header
+  without one, -32022 for a revision the server does not serve, -32020 when headers and body disagree).
+- Edge cases no known client uses: an authenticated GET or DELETE on the MCP endpoint (any path except `/`, `/health`
+  and `/ready`, which stay health checks) answers 405; before, GET opened an SSE stream that never carried a message and
+  DELETE answered 200, though the server never issued a session. A JSON body that is not JSON-RPC answers -32600
+  (was -32700).
+
+### Changed
+- `@modelcontextprotocol/sdk` 1.32.2 replaced by the v2 SDK: `@modelcontextprotocol/server` 2.5.0 and
+  `@modelcontextprotocol/node` 2.1.2 (newest stable); `@modelcontextprotocol/client` 2.5.0 for the tests only.
+  `npm audit`: 0 vulnerabilities; the lockfile drops the v1 SDK's Express stack.
+- `src/http.ts`: one `createMcpHandler(createServer, { legacy: 'stateless' })`, wrapped with `toNodeHandler`, replaces
+  the per-request `StreamableHTTPServerTransport`. It builds a fresh server per request and closes it when the exchange
+  ends (a v2 `Server` serves one connection at a time). Shutdown closes the handler first, so open 2026-07-28 streams
+  no longer hold SIGTERM to the 5-second timeout. A refused or failed MCP request is logged as one
+  `MCP request error:` line.
+- `src/index.ts`: `serveStdio(createServer)`; the first message pins the connection to 2025 (`initialize`) or
+  2026-07-28.
+- `src/server.ts`: request handlers registered by method name (`'tools/list'`, `'tools/call'`); logic unchanged.
+- `src/types/tools.ts` exports the `Tool` type the tool modules declare (the SDK's `Tool` with plain JSON Schema
+  objects, since v2 types schema values as mutable JSON); each module's one import line now points there.
+- Tests: 1044 (was 1035). New: a pinned 2026-07-28 SDK client discovers, lists and calls `server_status` over HTTP;
+  2025-11-25, 2025-06-18 and 2025-03-26 `initialize` plus `tools/call` over HTTP; both eras give identical
+  `tools/list` and `tools/call` answers; malformed 2026-07-28 requests get the SDK's error and the server keeps
+  serving; stdio with the 2025 handshake and pinned to 2026-07-28. The protocol negotiation test now states the
+  2025-era handshake (2026-07-28 asked through `initialize` answers 2025-11-25).
+
 ## [3.7.0] — 2026-12-15
 
 ### Added

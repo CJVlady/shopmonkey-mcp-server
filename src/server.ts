@@ -1,13 +1,8 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-  type Tool,
-} from '@modelcontextprotocol/sdk/types.js';
-import type { ToolHandlerMap } from './types/tools.js';
+import { Server, type CallToolResult, type Tool as McpTool } from '@modelcontextprotocol/server';
+import type { Tool, ToolHandlerMap } from './types/tools.js';
 
 import * as orders from './tools/orders.js';
 import * as customers from './tools/customers.js';
@@ -139,13 +134,15 @@ export function createServer(): Server {
     { capabilities: { tools: {} } }
   );
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  // The definitions are plain JSON Schema (see Tool in types/tools.ts); the casts here and below only restate them
+  // in the SDK's stricter JSON types.
+  server.setRequestHandler('tools/list', async () => ({
     tools: allDefinitions.filter(t => toolAvailable(t.name)).map(t => ({
       ...t, annotations: { readOnlyHint: isRead(t.name), destructiveHint: !isRead(t.name), openWorldHint: true },
-    })),
+    }) as McpTool),
   }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler('tools/call', async (request) => {
     const { name, arguments: args } = request.params;
     const handler = allHandlers[name];
 
@@ -169,7 +166,7 @@ export function createServer(): Server {
     if (LEGACY_CONFIRM.has(name) || !('confirm' in (definitionsByName.get(name)!.inputSchema.properties ?? {}))) delete input.confirm;
 
     try {
-      return await handler(input);
+      return await handler(input) as CallToolResult;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {

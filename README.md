@@ -15,7 +15,7 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that wr
 - **Live-tested on the Northwest Motors account** (2026-12-14): every documented read route answered and 49 write routes passed on test records; then end to end through the deployed server with Google sign-in, 48 of 48 write steps passed, 17 of 17 confirm gates held, and every test record was removed — see [docs/LIVE-ACCEPTANCE.md](docs/LIVE-ACCEPTANCE.md)
 - **61 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 78 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 69 workflow tools and keeps full coverage. Fixture-tested and live-tested (see docs/LIVE-ACCEPTANCE.md)
 - **Self-monitoring** — `server_status` reports version, uptime, the last Shopmonkey success and failure (status and error code only) and any 429 cool-down without calling Shopmonkey; GitHub Actions probe `/ready` and `/health` every 30 minutes and watch the Shopmonkey web app for changed `/v3` paths weekly, each keeping one issue open while something is wrong
-- **Dual transport** — stdio for local/desktop use, Streamable HTTP for cloud deployment
+- **Dual transport** — stdio for local/desktop use, Streamable HTTP for cloud deployment; both speak MCP 2026-07-28 and still serve 2025-era clients (2025-11-25, 2025-06-18, 2025-03-26) on the same entry point, built on the v2 MCP TypeScript SDK (`@modelcontextprotocol/server`)
 - Shopmonkey API key authentication (Bearer token to Shopmonkey REST API)
 - Automatic retry with exponential backoff on rate limits (429) and server errors (5xx) for reads; a write is retried only after a 429, which Shopmonkey sends before running the request, never after a 5xx or a network failure
 - Request concurrency control (max 5 simultaneous API calls)
@@ -72,6 +72,8 @@ PORT=3000 node dist/http.js
 ```
 
 The HTTP server listens on `PORT` (default `3000`) and handles MCP requests at `/`. Required for cloud deployment (Railway, Render) and for connecting to Claude.ai.
+
+One endpoint serves both protocol eras: a request carrying the 2026-07-28 per-request `_meta` envelope is answered as 2026-07-28, anything else as a 2025-era stateless request (`initialize`, then one POST per call). claude.ai and ChatGPT connectors negotiate 2025-11-25 today and see no difference.
 
 **HTTP features:**
 - **Authentication** — OAuth is always required. `MCP_AUTH_TOKEN` is an optional separate credential for controlled CLI diagnostics.

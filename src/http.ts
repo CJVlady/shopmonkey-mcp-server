@@ -2,7 +2,8 @@
 import 'dotenv/config';
 import { createServer as createHTTPServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { createMcpHandler } from '@modelcontextprotocol/server';
+import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createServer } from './server.js';
 import {
   handleOAuth,
@@ -49,6 +50,15 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  // One handler for both protocol eras on the same endpoint. A 2026-07-28 request (per-request `_meta` envelope) and a
+  // 2025-era request (initialize, then plain JSON-RPC posts) each get a fresh server from the factory, which is closed
+  // when its exchange ends; a server serves one exchange at a time, so none is shared between requests.
+  // Errors and refused requests are logged server-side only: the detail can carry internal paths, upstream URLs and
+  // Shopmonkey error text, none of which should reach an HTTP caller, who gets the SDK's generic JSON-RPC error.
+  const logError = (error: Error): void => { process.stderr.write(`MCP request error: ${error.message}\n`); };
+  const mcpHandler = createMcpHandler(() => createServer(), { legacy: 'stateless', onerror: logError });
+  const serveMcp = toNodeHandler(mcpHandler, { onerror: logError });
+
   const httpServer = createHTTPServer(async (req, res) => {
     const startedAt = Date.now();
     const requestId = randomUUID();
@@ -92,35 +102,10 @@ async function main(): Promise<void> {
     // Everything else requires a valid access token.
     if (!checkAuth(req, res)) return;
 
-    // Stateless mode: create a fresh transport + server per request.
-    // StreamableHTTPServerTransport is single-use in stateless mode —
-    // sharing one instance across requests causes all requests after the
-    // first to fail with 500.
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    const mcpServer = createServer();
-    await mcpServer.connect(transport);
-
-    // Per-request instances must be closed when the response ends, or every
-    // request leaks a transport and an McpServer (with its full tool registry)
-    // for the lifetime of the process. Required by the SDK whenever a server is
-    // created per request in stateless mode.
-    let closed = false;
-    const cleanup = (): void => {
-      if (closed) return;
-      closed = true;
-      void Promise.resolve(transport.close()).catch(() => {});
-      void Promise.resolve(mcpServer.close()).catch(() => {});
-    };
-    res.on('close', cleanup);
-
     try {
-      await transport.handleRequest(req, res);
+      await serveMcp(req, res);
     } catch (err) {
-      // Log the detail server-side; return a generic message. The error can
-      // carry internal paths, upstream URLs and Shopmonkey error text, none of
-      // which should reach an HTTP caller.
-      const message = err instanceof Error ? err.message : String(err);
-      process.stderr.write(`Request failed: ${message}\n`);
+      logError(err instanceof Error ? err : new Error(String(err)));
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Internal server error' }));
@@ -136,6 +121,8 @@ async function main(): Promise<void> {
 
   // D2: Graceful shutdown with force-kill timeout
   const shutdown = () => {
+    // Ends open 2026-07-28 exchanges and streams so the HTTP server can close without waiting for them.
+    void mcpHandler.close().catch(() => {});
     httpServer.close(() => {
       closeOAuthState();
       process.exit(0);

@@ -11,7 +11,7 @@
 import { id, instant, requireEvidence } from './read-page.js';
 import { activeBoard } from './active-board.js';
 import { orderWindow } from './order-window.js';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequest, getDefaultLocationId, toDateRangeBoundary } from '../client.js';
 import type { Appointment } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';

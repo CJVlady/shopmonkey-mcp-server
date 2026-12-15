@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Client, StreamableHTTPClientTransport, ProtocolErrorCode } from '@modelcontextprotocol/client';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -35,31 +36,32 @@ async function waitForReady(child: ChildProcess, timeoutMs = 5000): Promise<numb
   });
 }
 
+// One server process for every test in this file.
+before(async () => {
+  httpServer = spawn('node', [httpServerPath], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      OAUTH_STATE_PATH: '',
+      SHOPMONKEY_API_KEY: 'test-key',
+      MCP_AUTH_TOKEN: TEST_AUTH_TOKEN,
+      OAUTH_SIGNING_SECRET: 's'.repeat(48),
+      OAUTH_PASSWORD: 'p'.repeat(32),
+      EXTERNAL_URL: 'https://bridge.example.com',
+      MCP_ENABLE_WRITES: 'true',
+      PORT: '0', // OS-assigned port
+    },
+  });
+
+  serverPort = await waitForReady(httpServer);
+});
+
+after(() => {
+  try { httpServer?.kill('SIGTERM'); } catch { /* already dead */ }
+});
+
 describe('HTTP Transport — smoke test', () => {
-  before(async () => {
-    httpServer = spawn('node', [httpServerPath], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        NODE_ENV: 'test',
-        OAUTH_STATE_PATH: '',
-        SHOPMONKEY_API_KEY: 'test-key',
-        MCP_AUTH_TOKEN: TEST_AUTH_TOKEN,
-        OAUTH_SIGNING_SECRET: 's'.repeat(48),
-        OAUTH_PASSWORD: 'p'.repeat(32),
-        EXTERNAL_URL: 'https://bridge.example.com',
-        MCP_ENABLE_WRITES: 'true',
-        PORT: '0', // OS-assigned port
-      },
-    });
-
-    serverPort = await waitForReady(httpServer);
-  });
-
-  after(() => {
-    try { httpServer?.kill('SIGTERM'); } catch { /* already dead */ }
-  });
-
   it('responds 200 to tools/list JSON-RPC request with valid auth', async () => {
     const response = await fetch(`http://localhost:${serverPort}/`, {
       method: 'POST',
@@ -151,5 +153,164 @@ describe('HTTP Transport — smoke test', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     });
     assert.equal(response.status, 401);
+  });
+});
+
+// ── Both protocol eras on the one endpoint ──────────────────────────────────
+// 2025-era clients (claude.ai and ChatGPT connectors negotiate 2025-11-25 today) initialize and then post plain
+// JSON-RPC; 2026-07-28 clients send no initialize and carry a per-request `_meta` envelope plus the standard headers.
+
+const MODERN = '2026-07-28';
+type RpcReply = { status: number; message: { result?: Record<string, unknown>; error?: { code: number; message: string } } };
+
+/** POSTs one JSON-RPC message to / and returns the HTTP status and the reply, from a JSON body or an SSE stream. */
+async function post(body: Record<string, unknown>, headers: Record<string, string> = {}): Promise<RpcReply> {
+  const response = await fetch(`http://localhost:${serverPort}/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json, text/event-stream',
+      'Authorization': `Bearer ${TEST_AUTH_TOKEN}`,
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+    return { status: response.status, message: text ? JSON.parse(text) : {} };
+  }
+  const messages = text.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
+  return { status: response.status, message: messages.find(m => m.id === body.id) ?? {} };
+}
+
+let nextId = 100;
+/** One request as a 2025-era client sends it after initialize (header only, no envelope). */
+const legacyCall = (method: string, params: Record<string, unknown> = {}, version = '2025-11-25') =>
+  post({ jsonrpc: '2.0', id: nextId++, method, params }, { 'MCP-Protocol-Version': version });
+/** One request as a 2026-07-28 client sends it: the `_meta` envelope plus MCP-Protocol-Version, Mcp-Method and Mcp-Name. */
+const modernCall = (method: string, params: Record<string, unknown> = {}) =>
+  post({
+    jsonrpc: '2.0', id: nextId++, method,
+    params: {
+      ...params,
+      _meta: {
+        'io.modelcontextprotocol/protocolVersion': MODERN,
+        'io.modelcontextprotocol/clientCapabilities': {},
+        'io.modelcontextprotocol/clientInfo': { name: 'raw-modern', version: '1' },
+      },
+    },
+  }, {
+    'MCP-Protocol-Version': MODERN,
+    'Mcp-Method': method,
+    ...(typeof params.name === 'string' ? { 'Mcp-Name': params.name } : {}),
+  });
+
+const toolResult = (reply: RpcReply) => ({ content: reply.message.result?.content, isError: reply.message.result?.isError });
+
+describe('HTTP Transport — protocol 2026-07-28 and 2025 clients on one endpoint', () => {
+  it('a 2026-07-28 client (SDK, pinned) discovers, lists and calls a tool without initialize', async () => {
+    const client = new Client({ name: 'modern-fixture', version: '1' }, { versionNegotiation: { mode: { pin: MODERN } } });
+    const transport = new StreamableHTTPClientTransport(new URL(`http://localhost:${serverPort}/`), {
+      requestInit: { headers: { Authorization: `Bearer ${TEST_AUTH_TOKEN}` } },
+    });
+    await client.connect(transport);
+    try {
+      assert.equal(client.getProtocolEra(), 'modern');
+      assert.equal(client.getNegotiatedProtocolVersion(), MODERN);
+      const { tools } = await client.listTools();
+      assert.ok(tools.some(t => t.name === 'create_order'), 'writes are on in this fixture');
+      const result = await client.callTool({ name: 'server_status', arguments: {} });
+      const content = result.content as Array<{ type: string; text: string }>;
+      const status = JSON.parse(content[0].text) as { version: string; writesEnabled: boolean; catalog: { tools: { listed: number } } };
+      assert.equal(status.version, '4.0.0');
+      assert.equal(status.writesEnabled, true);
+      assert.equal(status.catalog.tools.listed, tools.length);
+    } finally {
+      await client.close();
+    }
+  });
+
+  for (const version of ['2025-11-25', '2025-06-18', '2025-03-26']) {
+    it(`a ${version} client initializes and calls a tool over HTTP`, async () => {
+      const init = await post({
+        jsonrpc: '2.0', id: nextId++, method: 'initialize',
+        params: { protocolVersion: version, capabilities: {}, clientInfo: { name: 'legacy-fixture', version: '1' } },
+      });
+      assert.equal(init.status, 200);
+      assert.equal(init.message.result?.protocolVersion, version);
+      assert.deepEqual((init.message.result?.serverInfo as { name: string }).name, 'shopmonkey-mcp-server');
+      const initialized = await fetch(`http://localhost:${serverPort}/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream',
+          'Authorization': `Bearer ${TEST_AUTH_TOKEN}`, 'MCP-Protocol-Version': version,
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+      });
+      assert.equal(initialized.status, 202);
+      const call = await legacyCall('tools/call', { name: 'search_api_routes', arguments: { text: 'part_return' } }, version);
+      assert.equal(call.status, 200);
+      assert.equal(call.message.result?.isError, undefined);
+      assert.match(String((call.message.result?.content as Array<{ text: string }>)[0].text), /part_return/);
+    });
+  }
+
+  it('both eras list the same tools', async () => {
+    const legacy = await legacyCall('tools/list');
+    const modern = await modernCall('tools/list');
+    assert.equal(legacy.status, 200);
+    assert.equal(modern.status, 200);
+    const tools = legacy.message.result?.tools as Array<{ name: string }>;
+    assert.ok(tools.length > 100, String(tools.length));
+    assert.deepEqual(modern.message.result?.tools, tools);
+  });
+
+  it('both eras return the same tool results, argument check, confirm gate and unknown-tool error', async () => {
+    const calls: Array<[string, Record<string, unknown>, RegExp]> = [
+      ['search_api_routes', { text: 'part_return' }, /part_return/],
+      ['search_api_routes', { query: 'part_return' }, /^Error: search_api_routes has no argument "query" \(allowed: /],
+      ['delete_webhook', { id: 'w1' }, /^Error: delete_webhook deletes data, can notify a customer or sends shop events outside\. Confirm with the owner/],
+      ['no_such_tool', {}, /^Unknown tool: no_such_tool$/],
+    ];
+    for (const [name, args, expected] of calls) {
+      const legacy = await legacyCall('tools/call', { name, arguments: args });
+      const modern = await modernCall('tools/call', { name, arguments: args });
+      assert.equal(legacy.status, 200, name);
+      assert.equal(modern.status, 200, name);
+      assert.deepEqual(toolResult(modern), toolResult(legacy), name);
+      assert.match(String((legacy.message.result?.content as Array<{ text: string }>)[0].text), expected, name);
+    }
+  });
+
+  it('a malformed 2026-07-28 request gets the SDK\'s JSON-RPC error and the server keeps serving', async () => {
+    // Envelope that claims 2026-07-28 but omits the required clientCapabilities key.
+    const missingKey = await post(
+      { jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: { _meta: { 'io.modelcontextprotocol/protocolVersion': MODERN } } },
+      { 'MCP-Protocol-Version': MODERN, 'Mcp-Method': 'tools/list' },
+    );
+    assert.equal(missingKey.status, 400);
+    assert.equal(missingKey.message.error?.code, ProtocolErrorCode.InvalidParams);
+    assert.match(missingKey.message.error?.message ?? '', /Invalid _meta envelope for protocol revision 2026-07-28/);
+
+    // The modern header without any envelope in the body.
+    const headerOnly = await post({ jsonrpc: '2.0', id: nextId++, method: 'tools/list' }, { 'MCP-Protocol-Version': MODERN });
+    assert.equal(headerOnly.status, 400);
+    assert.equal(headerOnly.message.error?.code, ProtocolErrorCode.InvalidParams);
+
+    // An envelope that names a revision the server does not serve.
+    const unknownRevision = await post(
+      { jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: { _meta: {
+        'io.modelcontextprotocol/protocolVersion': '2099-01-01', 'io.modelcontextprotocol/clientCapabilities': {},
+      } } },
+      { 'MCP-Protocol-Version': '2099-01-01', 'Mcp-Method': 'tools/list' },
+    );
+    assert.equal(unknownRevision.status, 400);
+    assert.equal(unknownRevision.message.error?.code, ProtocolErrorCode.UnsupportedProtocolVersion);
+
+    const health = await fetch(`http://localhost:${serverPort}/health`);
+    assert.equal(health.status, 200);
+    const after = await modernCall('tools/call', { name: 'search_api_routes', arguments: { text: 'part_return' } });
+    assert.equal(after.status, 200);
+    assert.equal(after.message.result?.isError, undefined);
   });
 });

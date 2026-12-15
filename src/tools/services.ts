@@ -1,6 +1,6 @@
 // list_customer_deferred_services is placed here (not customers.ts) because it surfaces
 // service-level data (recommended work not yet performed) and fits the services context.
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequest, shopmonkeyRequestWithMeta, sanitizePathParam, getDefaultLocationId } from '../client.js';
 import type { Service, ResponseMeta, CannedService, CannedServiceFee, CannedServiceLabor, CannedServicePart, CannedServiceSubcontract, CannedServiceTire, DeferredService } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';

@@ -1,4 +1,4 @@
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequest, fetchAllRecordsPost, sanitizePathParam, getDefaultLocationId } from '../client.js';
 import type { InventoryPart, InventoryTire } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';

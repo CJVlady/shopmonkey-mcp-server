@@ -1,6 +1,6 @@
 // Webhook registrations: create, read, update and delete are documented routes;
 // listing (GET /webhook) is not in the published reference.
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequest, sanitizePathParam } from '../client.js';
 import type { Webhook } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';

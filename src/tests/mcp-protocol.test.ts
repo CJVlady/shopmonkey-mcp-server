@@ -4,6 +4,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -52,6 +54,37 @@ describe('MCP Protocol — Server Startup', () => {
     // Server should start fine — API key is only checked when a tool is called
     assert.ok(!stderr.includes('Fatal error'), `Server crashed without API key: ${stderr}`);
   });
+});
+
+describe('MCP Protocol — stdio entry', () => {
+  // Local clients (Claude Desktop, Cursor, Claude Code) spawn dist/index.js. The default client handshake is the 2025
+  // initialize; a pinned client speaks 2026-07-28 on the same entry.
+  const connect = async (versionNegotiation?: { mode: { pin: string } }) => {
+    const client = new Client({ name: 'stdio-fixture', version: '1' }, versionNegotiation ? { versionNegotiation } : {});
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [serverPath],
+      env: { PATH: process.env.PATH ?? '', SHOPMONKEY_API_KEY: 'test-key-for-protocol-tests', MCP_ENABLE_WRITES: 'false' },
+    }));
+    return client;
+  };
+
+  for (const [label, negotiation] of [['2025 initialize', undefined], ['2026-07-28', { mode: { pin: '2026-07-28' } }]] as const) {
+    it(`a ${label} client lists the read-only tools and calls one`, async () => {
+      const client = await connect(negotiation);
+      try {
+        assert.equal(client.getProtocolEra(), negotiation ? 'modern' : 'legacy');
+        const { tools } = await client.listTools();
+        assert.equal(tools.length, 61);
+        assert.ok(!tools.some(t => t.name === 'create_order'));
+        const result = await client.callTool({ name: 'search_api_routes', arguments: { text: 'part_return' } });
+        assert.equal(result.isError, undefined);
+        assert.match((result.content as Array<{ text: string }>)[0].text, /part_return/);
+      } finally {
+        await client.close();
+      }
+    });
+  }
 });
 
 describe('MCP Protocol — Tool Count Verification', () => {
@@ -182,7 +215,7 @@ describe('Private v3 release metadata', () => {
       homepage: string;
       engines: { node: string };
     };
-    assert.equal(pkg.version, '3.7.0');
+    assert.equal(pkg.version, '4.0.0');
     assert.equal(pkg.repository.url, 'https://github.com/CJVlady/shopmonkey-mcp-server.git');
     assert.equal(pkg.bugs.url, 'https://github.com/CJVlady/shopmonkey-mcp-server/issues');
     assert.equal(pkg.homepage, 'https://github.com/CJVlady/shopmonkey-mcp-server#readme');
