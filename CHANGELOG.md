@@ -18,6 +18,17 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.2.1] — 2026-12-14
+
+### Fixed
+- `GET /vehicle/vin/:vin` answers `success` with no data when it accepts a VIN (its documented answer), and the
+  SKU checks (`POST /inventory_part/sku_exists`, `POST /inventory_tire/sku_exists`) answer with no data when nothing
+  has the SKU. The MCP reported these as failed reads; they now come back with `data: null` and a `meaning`. Every
+  other read that succeeds with no data still fails.
+- `lookup_vehicle_by_vin` says what the route does (validates a VIN; it does not search the shop's vehicles) and
+  reports an accepted VIN instead of an error. Whether Shopmonkey refuses an invalid VIN was not seen live.
+- Live-acceptance inputs: vehicle group `LightDuty`, PartsTech provider as a list.
+
 ## [3.2.0] — 2026-12-14
 
 ### Added

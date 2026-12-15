@@ -1,5 +1,5 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { shopmonkeyRequest, sanitizePathParam } from '../client.js';
+import { shopmonkeyRequest, shopmonkeyRequestWithMeta, sanitizePathParam } from '../client.js';
 import type { Vehicle } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { pickFields } from '../types/tools.js';
@@ -61,7 +61,7 @@ export const definitions: Tool[] = [
   },
   {
     name: 'lookup_vehicle_by_vin',
-    description: 'Look up a vehicle in Shopmonkey by its VIN (Vehicle Identification Number).',
+    description: 'Check a VIN with Shopmonkey\'s VIN validator (GET /vehicle/vin/:vin). Shopmonkey answers success (accepted, usually with no vehicle record) or an error; it does not search the shop\'s vehicles.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -128,8 +128,9 @@ export const handlers: ToolHandlerMap = {
 
   async lookup_vehicle_by_vin(args) {
     if (!args.vin) return { content: [{ type: 'text', text: 'Error: vin is required' }], isError: true };
-    const data = await shopmonkeyRequest<Vehicle>('GET', `/vehicle/vin/${sanitizePathParam(String(args.vin))}`);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    const { data } = await shopmonkeyRequestWithMeta<Vehicle | null>('GET', `/vehicle/vin/${sanitizePathParam(String(args.vin))}`, undefined, undefined, { emptyReadIsAnswer: true });
+    const answer = data ?? { vin: String(args.vin), accepted: true, note: 'Shopmonkey\'s VIN validator answered success and returned no vehicle record.' };
+    return { content: [{ type: 'text', text: JSON.stringify(answer, null, 2) }] };
   },
 
   async lookup_vehicle_by_plate(args) {

@@ -195,6 +195,13 @@ describe('lookup_vehicle_by_vin', () => {
     assert.ok(!result.isError);
   });
 
+  it('a VIN answered with success alone is reported as accepted, not as an error', async () => {
+    setupMock({ status: 200, body: { success: true } });
+    const result = await vehicles.handlers.lookup_vehicle_by_vin({ vin: '1FTFW1ET0BFC12345' });
+    assert.ok(!result.isError, result.content[0].text);
+    assert.equal(JSON.parse(result.content[0].text).accepted, true);
+  });
+
   it('returns an error when vin is missing', async () => {
     const result = await vehicles.handlers.lookup_vehicle_by_vin({});
     assert.ok(result.isError);

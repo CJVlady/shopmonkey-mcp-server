@@ -47,18 +47,18 @@ const sources = {
   'GET /vehicle/:parentId/engine_log': { parentId: 'vehicle' }, 'GET /vehicle/:parentId/mileage': { parentId: 'vehicle' },
   'GET /vehicle/:parentId/order_detail': { parentId: 'vehicle' }, 'GET /vehicle/:parentId/owners': { parentId: 'vehicle' },
   'GET /vehicle/:parentId/tire_pressure_log': { parentId: 'vehicle' },
-  'GET /vehicle/:region/:vehicleGroup/:year/:makeId/:modelId/:submodelId?': { region: '=US', vehicleGroup: 'vehicleGroup', year: 'year', makeId: 'makeId', modelId: 'modelId' },
+  'GET /vehicle/:region/:vehicleGroup/:year/:makeId/:modelId/:submodelId?': { region: '=US', vehicleGroup: '=LightDuty', year: 'year', makeId: 'makeId', modelId: 'modelId' },
   'GET /vehicle/license_plate/:region/:plate': { region: 'plateRegion', plate: 'plate' },
-  'GET /vehicle/makes/:region/:vehicleGroup/:year': { region: '=US', vehicleGroup: 'vehicleGroup', year: 'year' },
-  'GET /vehicle/models/:region/:vehicleGroup/:year/:makeId': { region: '=US', vehicleGroup: 'vehicleGroup', year: 'year', makeId: 'makeId' },
-  'GET /vehicle/submodels/:region/:vehicleGroup/:year/:makeId/:modelId': { region: '=US', vehicleGroup: 'vehicleGroup', year: 'year', makeId: 'makeId', modelId: 'modelId' },
-  'GET /vehicle/vin/:vin': { vin: 'vin' }, 'GET /vehicle/years/:region/:vehicleGroup': { region: '=US', vehicleGroup: 'vehicleGroup' },
+  'GET /vehicle/makes/:region/:vehicleGroup/:year': { region: '=US', vehicleGroup: '=LightDuty', year: 'year' },
+  'GET /vehicle/models/:region/:vehicleGroup/:year/:makeId': { region: '=US', vehicleGroup: '=LightDuty', year: 'year', makeId: 'makeId' },
+  'GET /vehicle/submodels/:region/:vehicleGroup/:year/:makeId/:modelId': { region: '=US', vehicleGroup: '=LightDuty', year: 'year', makeId: 'makeId', modelId: 'modelId' },
+  'GET /vehicle/vin/:vin': { vin: 'vin' }, 'GET /vehicle/years/:region/:vehicleGroup': { region: '=US', vehicleGroup: '=LightDuty' },
   'GET /vendor/:id': { id: 'vendor' }, 'GET /vendor/template/:id': { id: 'vendorTemplate' }, 'GET /webhook/:id': { id: '=wh_acceptance_probe' },
   'GET /workflow_status/:id': { id: 'workflowStatus' }, 'GET /workflow/:id': { id: 'workflowColumn' }, 'GET /workflow/list/:statusId': { statusId: 'workflowStatus' },
 };
 const queryFor = {
   'GET /order/:id/pdf': { document_type: 'invoice' },
-  'GET /purchase_order/cart/order': { orderId: '@order', provider: '["PartsTech"]' },
+  'GET /purchase_order/cart/order': { orderId: '@order', provider: ['PartsTech'] },
   'GET /purchase_order/cart/swap': { orderId: '@order', provider: 'PartsTech' },
   'GET /role_notification_config': { roleId: '@role' },
 };
@@ -69,7 +69,7 @@ for (const r of reads) {
   const needsPath = r.pathParams.length > 0;
   const placeholders = Object.fromEntries(r.pathParams.map(p => [p.name, p.enum ? String(p.enum[0]) : 'x']));
   const q = { ...limitQ(r) };
-  for (const [k, v] of Object.entries(queryFor[r.id] ?? {})) q[k] = v.startsWith('@') ? 'x' : v;
+  for (const [k, v] of Object.entries(queryFor[r.id] ?? {})) q[k] = typeof v === 'string' && v.startsWith('@') ? 'x' : v;
   const sp = special[r.id] ?? {};
   const body = sp.body ?? limitB(r);
   const built = buildRequest(r, { pathParams: placeholders, query: q, body });
