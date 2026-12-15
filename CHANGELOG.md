@@ -22,13 +22,16 @@ because the previous route returned 404 and no working call could break.
 
 ### Changed
 - Gentler with Shopmonkey, faster when it is down (src/resilience.ts). Shopmonkey publishes no rate-limit numbers and
-  its terms forbid getting around them, so the server reads them from each answer (`x-ratelimit-*-minute`,
-  `x-ratelimit-*`, `ratelimit-*`): when 10% or less of the minute's budget is left, requests are spread out to the
-  limit's pace. After 5 failures within a minute that show Shopmonkey itself in trouble (no answer or a 5xx; a 4xx or
-  a 429 does not count), requests are refused for 30 seconds with "the request was not run", then one request tests
-  Shopmonkey and a good answer closes the circuit; one Sentry event says the circuit opened. Read retries wait a
-  jittered time (up to 1, 2, 4 s) instead of a fixed one. `server_status.shopmonkey` adds `pace` and `circuit`.
-- Requests this server refused before sending (cool-down, open circuit) are no longer reported to Sentry one by one.
+  its terms forbid getting around them, so the server reads them from each answer (one header family:
+  `x-ratelimit-*-minute`, else `x-ratelimit-*`, else `ratelimit-*`). When 10% or less of the minute's budget is left,
+  requests take turns one interval apart (60 s / limit); a request whose turn is further away than its caller can
+  wait (30 s for reads, 10 s for writes) is refused with "the request was not run" (code `paced`) instead of being
+  sent late. After 5 failures in a row within a minute that show Shopmonkey in trouble (no answer or a 5xx, on any
+  route), requests are refused for 30 seconds ("the request was not run", code `circuit_open`); then one request tests
+  Shopmonkey, and any answer from it (a success or a 4xx) closes the circuit. One Sentry event says it opened. Read
+  retries wait a jittered 0.5–1 s, then 1–2 s, instead of a fixed 1 and 2 s. `server_status.shopmonkey` adds `pace`
+  and `circuit`.
+- Requests this server refused before sending (cool-down, pacing, open circuit) are not reported to Sentry one by one.
 
 ## [4.5.0] — 2026-12-15
 

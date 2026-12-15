@@ -1,9 +1,11 @@
 // How this server stays gentle with Shopmonkey and fails fast when Shopmonkey is down. Shopmonkey's terms forbid
 // getting around its rate limits, and it publishes no numbers, so the server reads them from each answer.
 //
-// - Pacing: when an answer says few requests are left in the current minute, the next ones are spread out.
-// - Circuit: after several failures in a row (no answer, or 5xx), requests stop for a short pause and are refused
-//   with "the request was not run", so a Shopmonkey outage is not hammered; one request then tests the water.
+// - Pacing: when an answer says few requests are left in the current minute, the next ones go out one at a time at
+//   the limit's pace; a request that would wait longer than its caller can is refused, not sent late.
+// - Circuit: after 5 failures in a row (no answer, or a 5xx) within a minute, requests stop for 30 seconds and are
+//   refused with "the request was not run", so an outage is not hammered; one request then tests Shopmonkey. Any
+//   route counts: one route failing five times in a row pauses all of them, which is the safe side for writes.
 
 const CIRCUIT_FAILURES = 5;
 const CIRCUIT_WINDOW_MS = 60_000;
@@ -14,6 +16,8 @@ const PACE_FRESH_MS = 60_000;
 
 interface Pace { limit: number | null; remaining: number | null; at: number }
 let pace: Pace | null = null;
+// The time the next paced request may go out: callers reserve turns one after another instead of waking together.
+let nextAt = 0;
 
 const num = (v: string | null): number | null => {
   if (v === null) return null;
@@ -21,23 +25,41 @@ const num = (v: string | null): number | null => {
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 
-/** Reads the rate-limit headers of one answer: the per-minute ones when Shopmonkey sends several windows. */
+/** Reads the rate-limit headers of one answer, from one family: the per-minute one when Shopmonkey sends several. */
 export function notePace(headers: Headers, now = Date.now()): void {
-  const pick = (kind: 'limit' | 'remaining'): number | null =>
-    num(headers.get(`x-ratelimit-${kind}-minute`)) ?? num(headers.get(`x-ratelimit-${kind}`)) ?? num(headers.get(`ratelimit-${kind}`));
-  const limit = pick('limit');
-  const remaining = pick('remaining');
-  if (limit === null && remaining === null) return;
-  pace = { limit, remaining, at: now };
+  for (const [limitName, remainingName] of [
+    ['x-ratelimit-limit-minute', 'x-ratelimit-remaining-minute'],
+    ['x-ratelimit-limit', 'x-ratelimit-remaining'],
+    ['ratelimit-limit', 'ratelimit-remaining'],
+  ]) {
+    const limit = num(headers.get(limitName));
+    const remaining = num(headers.get(remainingName));
+    if (limit === null && remaining === null) continue;
+    pace = { limit, remaining, at: now };
+    return;
+  }
 }
 
-/** How long the next request should wait so the rest of the minute's budget is spread out (0 when there is room). */
-export function paceDelay(now = Date.now()): number {
+/** The spacing the minute's budget calls for: 0 when there is room, else one request per 60 s / limit. */
+export function paceInterval(now = Date.now()): number {
   if (!pace || pace.remaining === null || now - pace.at > PACE_FRESH_MS) return 0;
   const limit = pace.limit ?? 60;
   const low = Math.max(2, Math.ceil(limit * 0.1));
   if (pace.remaining > low) return 0;
   return Math.ceil(60_000 / Math.max(limit, 1));
+}
+
+/**
+ * Reserves this request's turn and says how long to wait for it; null when the wait would pass maxWait (the request is
+ * then refused without a turn, so it does not delay the others).
+ */
+export function paceReserve(maxWait: number, now = Date.now()): number | null {
+  const interval = paceInterval(now);
+  if (interval === 0) return 0;
+  const at = Math.max(now, nextAt);
+  if (at - now > maxWait) return null;
+  nextAt = at + interval;
+  return at - now;
 }
 
 // ── circuit ──────────────────────────────────────────────────────────────────
@@ -57,6 +79,11 @@ export function circuitCheck(now = Date.now()): { allowed: true } | { allowed: f
     probingSince = now;
   }
   return { allowed: true };
+}
+
+/** The probe gave no verdict (a 429, a local error): the next request may probe again. */
+export function releaseProbe(): void {
+  probing = false;
 }
 
 /** A failure that says Shopmonkey itself is in trouble: no answer, or a 5xx. Returns true when it opened the circuit. */
@@ -92,13 +119,15 @@ export function resilienceStatus(now = Date.now()): {
   };
 }
 
-/** Full jitter: a random wait up to the exponential step, so retries from several callers do not line up. */
+/** Equal jitter: half the exponential step plus a random half, so retries never fire at once nor line up. */
 export function backoff(attempt: number, random = Math.random): number {
-  return Math.round(random() * 1000 * Math.pow(2, attempt));
+  const step = 1000 * Math.pow(2, attempt);
+  return Math.round(step / 2 + random() * step / 2);
 }
 
 export function resetResilience(): void {
   pace = null;
+  nextAt = 0;
   failures = [];
   openUntil = 0;
   probing = false;

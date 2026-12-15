@@ -1,4 +1,4 @@
-import { backoff, circuitCheck, noteUpstreamFine, notePace, noteUpstreamTrouble, paceDelay, resetResilience } from './resilience.js';
+import { backoff, circuitCheck, noteUpstreamFine, notePace, noteUpstreamTrouble, paceReserve, releaseProbe, resetResilience } from './resilience.js';
 import { reportUpstreamFailure } from './telemetry.js';
 import { failedPage } from './tools/read-page.js';
 import { isSafeReadRequest, matchRoute } from './catalog/index.js';
@@ -318,9 +318,15 @@ export async function shopmonkeyRequestWithMeta<T>(
       throw new ShopmonkeyRequestError(`Shopmonkey is failing (${gate.failures} failures in a row); the request was not run. Retry in ${gate.retryInSeconds} seconds.`, 503, 'circuit_open');
     }
     // Wait out a cool-down before taking a slot, so held requests do not block the others.
-    await waitOutCoolDown(isSafeReadRequest(method, path) ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS);
-    const delay = paceDelay();
-    if (delay > 0) await sleep(delay);
+    const maxWait = isSafeReadRequest(method, path) ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS;
+    await waitOutCoolDown(maxWait);
+    // A nearly spent minute: take a turn at the limit's pace, or refuse rather than send late (a late write could
+    // outlive its caller, who might send it again).
+    const turn = paceReserve(maxWait);
+    if (turn === null) {
+      throw new ShopmonkeyRequestError('Shopmonkey\'s rate limit is nearly spent for this minute; the request was not run. Retry in a minute.', 429, 'paced');
+    }
+    if (turn > 0) await sleep(turn);
     await acquireSlot();
     let result: RequestResult<T>;
     const sink: { status: number | null } = { status: null };
@@ -334,15 +340,21 @@ export async function shopmonkeyRequestWithMeta<T>(
     return redactProviderCredentials(result);
   } catch (error) {
     if (error instanceof ShopmonkeyRequestError) {
-      const trouble = error.code !== 'circuit_open' && error.code !== 'cool_down' && error.code !== 'rate_limited' && error.status !== 429
-        && (error.status === null || error.status >= 500);
+      // Trouble at Shopmonkey: no answer, or a 5xx (a write's 5xx too: it was sent and Shopmonkey failed).
+      const trouble = (error.status === null && (error.code === 'timeout' || error.code === 'network'))
+        || (error.status !== null && error.status >= 500 && error.code !== 'circuit_open');
       if (trouble) {
         if (noteUpstreamTrouble()) reportUpstreamFailure('circuit', error.status, 'circuit_opened', false);
-      } else if (error.code !== 'circuit_open' && error.code !== 'cool_down' && error.status !== 429 && error.status !== null) {
-        noteUpstreamFine();
+      } else if (error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 429) {
+        noteUpstreamFine(); // Shopmonkey answered: it is up.
+      } else if (error.code !== 'circuit_open') {
+        releaseProbe(); // no verdict (a 429, a local error): let the next request probe
       }
       recordFailure(method, path, error.status, error.code);
-    } else recordFailure(method, path, null, null);
+    } else {
+      releaseProbe();
+      recordFailure(method, path, null, null);
+    }
     throw error;
   }
 }

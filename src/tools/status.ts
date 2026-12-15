@@ -83,7 +83,7 @@ export const definitions: Tool[] = [
       + 'of the last successful Shopmonkey call and of the last failure (HTTP status and error code only), whether a 429 cool-down '
       + 'is holding requests and until when, whether writes are enabled, keyRefused when the API key was refused since the last success, '
       + 'the write journal (durable, rows, last entry), the rate-limit budget Shopmonkey last reported (pace), whether requests '
-      + 'are paused after repeated Shopmonkey failures (circuit).',
+      + 'are paused after Shopmonkey failed 5 times in a row (circuit).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];
