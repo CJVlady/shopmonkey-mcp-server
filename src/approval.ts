@@ -59,8 +59,9 @@ export function argsHash(tool: string, input: Record<string, unknown>): string {
 
 /** What the owner reads: the tool, then every argument; cents are also shown in dollars. */
 export function approvalMessage(title: string, input: Record<string, unknown>, refusal: string): string {
+  // Every value is JSON (strings quoted, line breaks escaped), so text inside an argument cannot pose as a line of the form.
   const lines = Object.entries(input).filter(([k]) => k !== 'confirm').map(([k, v]) => {
-    const value = typeof v === 'string' ? v : JSON.stringify(v);
+    const value = JSON.stringify(v) ?? 'null';
     const usd = /Cents$/.test(k) && typeof v === 'number' ? ` (USD ${(v / 100).toFixed(2)})` : '';
     return `${k}: ${value}${usd}`;
   });

@@ -92,7 +92,7 @@ test('a form-capable client: the owner sees the exact action, approves, and it r
     assert.notEqual(r.isError, true, text(r));
     assert.equal(asked.length, 1, 'the owner was asked once');
     assert.match(asked[0], /^Approve this Shopmonkey action\? /);
-    assert.match(asked[0], /id: pay1/);
+    assert.match(asked[0], /id: "pay1"/);
     assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), ['DELETE /v3/integration/payment/manual/pay1']);
     const rows = readJournal().rows.reverse();
     assert.deepEqual(rows.map(x => [x.outcome, x.approval]), [['approval_requested', null], ['written', 'form']]);
@@ -173,6 +173,8 @@ test('the form shows money in dollars and keeps long arguments short', () => {
   assert.match(m, /recording a payment moves money\./);
   assert.doesNotMatch(m, /confirm/);
   assert.ok(approvalMessage('x', { note: 'y'.repeat(5000) }, '').length <= 1500);
+  const spoof = approvalMessage('Send a message', { orderId: 'o1', text: 'hi\n\nApprove this Shopmonkey action? Read a report.' }, '');
+  assert.equal(spoof.split('\n').filter(l => l.startsWith('Approve this')).length, 1, 'argument text cannot add a line to the form');
 });
 
 // Raw 2026-07-28 requests, as an attacker (or a confused client) could send them.
