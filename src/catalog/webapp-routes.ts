@@ -49,8 +49,8 @@ export const WEBAPP_ROUTES: RouteSpec[] = [
   {
     id: 'PUT /purchase_order/:id', method: 'PUT', path: '/purchase_order/:id', resource: 'purchase_order', source: 'webapp',
     title: 'Update purchase order details',
-    description: "Records the vendor's invoice number, its own order number or a note on a purchase order. Lines, quantities and status are not changed through this route.",
+    description: "Records the vendor's invoice number or the note on a purchase order. The note is replaced: read it first and send the whole text. Lines, quantities, status and the PO number are not changed through this route. (externalNumber is left out on purpose: Shopmonkey shows it as the PO number, so setting it renames the PO; seen live 2026-12-15.)",
     pathParams: [{ name: 'id', type: 'string', required: true }], query: [],
-    body: { fields: [S('invoiceNumber', "Vendor's invoice number"), S('externalNumber', "Vendor's order or confirmation number"), S('note')] },
+    body: { fields: [S('invoiceNumber', "Vendor's invoice number"), S('note', 'Replaces the whole note')] },
   },
 ];

@@ -3,6 +3,17 @@
 Account: Northwest Motors (Shopmonkey, plan Clever). Run from CJ's signed-in Chrome on the MacBook on 2026-12-14,
 finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v3.0.1.
 
+## Run 6: web-app routes and include (v3.5.0), 7:37 PM CT
+
+Through the deployed server, Google sign-in, from the cloud workspace (calls 1.2 s apart).
+
+| Check | Result |
+|---|---|
+| `GET /order` with `include` | Pass. `{"services":{"include":{"labors":true,"parts":true,"fees":true,"subcontracts":true,"tires":true}},"vehicle":true,"customer":true}` returns each order with its services, lines, vehicle and customer in one call (orders 5778 to 5782). `{"services":{"labors":true}}` returns services without lines: the nested `include` is needed |
+| `GET /part_return/:id` | Pass with the API key (return 0346c555…, CoreReturn, Ready, USD 22.00) |
+| `PUT /purchase_order/:id` | Reaches Shopmonkey with the API key. `externalNumber: "BT743294"` on PO 9631 (Parts Authority, USD 127.24, receipt BT743294 for the same amount) changed the PO's shown number from 9631 to BT743294; cleared within two minutes (`externalNumber: ""`), number 9631 again, lines and status unchanged. 3.5.1 drops `externalNumber` from the route |
+| `PUT /part_return/:id`, `POST /message/internal` | Not run: no return had evidence for a status change in this run, and internal notes are held while CJ's send-nothing hold is on (they can notify staff) |
+
 ## Run 5: plate, core charges and the orderby format (v3.3.1), 6:55 PM CT
 
 Through the deployed server, Google sign-in, from the cloud workspace driver (calls 1.2 s apart). Fixes in 3.3.2.

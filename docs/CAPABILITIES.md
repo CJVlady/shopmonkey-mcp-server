@@ -35,7 +35,7 @@ Shopmonkey publishes no route to move a part or core return along or to put the 
 order, although its own web app does both on the same API. These routes were read from the web app's code
 (`src/catalog/webapp-routes.ts`) and go through the same validator, accepting only the fields listed there:
 `GET /part_return/:id`, `PUT /part_return/:id` (status, credit invoice #, credit method, amounts, dates, reason, note),
-`PUT /purchase_order/:id` (invoice #, vendor order #, note; never lines or status) and `POST /message/internal` (a
+`PUT /purchase_order/:id` (vendor invoice # and note only; never lines, status or the vendor order # field, which Shopmonkey shows as the PO number) and `POST /message/internal` (a
 staff-only note on an order; unlike `POST /message` it never reaches the customer, so it needs no `confirm`). They refuse
 an empty change and null values. `search_api_routes` lists them
 with `includeWebApp: true`; each answer marks them `source: webapp`. Receiving a purchase order is not among them: the web
@@ -121,7 +121,7 @@ Path parameters are top-level arguments; body fields go inside `body`, query par
 | `search_part_returns` | `POST /v3/part_return/search` | read |
 | `get_part_return` | `GET /v3/part_return/:id` (web app route) | read |
 | `update_part_return` | `PUT /v3/part_return/:id` (web app route) | write |
-| `update_purchase_order` | `PUT /v3/purchase_order/:id` (web app route: invoice #, vendor order #, note) | write |
+| `update_purchase_order` | `PUT /v3/purchase_order/:id` (web app route: vendor invoice #, note) | write |
 | `add_internal_note` | `POST /v3/message/internal` (web app route: staff-only note on an order) | write |
 | `add_customer_email` | `POST /v3/customer/:id/email` | write |
 | `update_customer_email` | `PUT /v3/customer/:id/email/:emailId` | write |

@@ -18,6 +18,14 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.5.1] — 2026-12-15
+
+### Fixed
+- `update_purchase_order` no longer takes `externalNumber`. Set live on PO 9631 it replaced the PO number Shopmonkey
+  shows (9631 became BT743294); it was cleared at once and the number is 9631 again. The route keeps `invoiceNumber`
+  and `note`; the description says the note is replaced, so read it first.
+- Tests assert the refusal messages and the nested include shape the web app sends.
+
 ## [3.5.0] — 2026-12-15
 
 ### Added

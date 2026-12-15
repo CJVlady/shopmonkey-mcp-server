@@ -586,7 +586,16 @@ test('include goes out in bracket form, internal notes need no confirm, and web-
   calls = [];
   const nul = await client.callTool({ name: 'update_part_return', arguments: { id: 'r1', body: { status: null } } });
   assert.equal(nul.isError, true);
+  assert.match(text(nul), /cannot be null/);
   const empty = await client.callTool({ name: 'update_purchase_order', arguments: { id: 'p1', body: {} } });
   assert.equal(empty.isError, true);
+  assert.match(text(empty), /at least one field/);
+  const renames = await client.callTool({ name: 'update_purchase_order', arguments: { id: 'p1', body: { externalNumber: 'BT1' } } });
+  assert.equal(renames.isError, true, 'externalNumber renames the PO in Shopmonkey, so it is refused');
   assert.equal(calls.length, 0);
+
+  replies = [{ body: { success: true, data: [], meta: { total: 0, hasMore: false } } }];
+  await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /order', query: { limit: 1, include: { services: { include: { labors: true } } } } } });
+  assert.equal(calls[0].query.get('include[services][include][labors]'), 'true', 'the nested shape the web app sends');
+  assert.equal(calls[0].query.get('include'), null, 'no JSON copy of include leaks out');
 });
