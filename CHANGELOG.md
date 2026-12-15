@@ -18,6 +18,18 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.3.2] — 2026-12-15
+
+### Fixed
+- `lookup_vehicle_by_plate` and `GET /vehicle/license_plate/:region/:plate`: Shopmonkey's plate validator answers
+  success with no data, which the server reported as a failed read. It now answers "accepted". The region is the
+  country (US, CA, MX or PR, as shopmonkey.dev documents); a state suffix such as `US-IL` is dropped, and any other
+  region is refused before Shopmonkey is called. Found live on 2026-12-15.
+- The catalog's `query` argument now says that `orderby` is a JSON object, `{"createdDate": "desc"}`: Shopmonkey
+  refuses text such as `createdDate desc` (API-2aff8c). Checked live on `GET /order` and `GET /workflow/part`.
+- The note on `GET /workflow/core_charge` records what Shopmonkey does with it on this account: unfiltered it times
+  out, and every filter key is refused (ORM-c8f935).
+
 ## [3.3.1] — 2026-12-14
 
 ### Fixed

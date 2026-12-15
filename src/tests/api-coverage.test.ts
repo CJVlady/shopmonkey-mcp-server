@@ -497,6 +497,11 @@ test('VIN validation and SKU checks answered with success alone come back as ans
   assert.match(text(vin), /accepted the VIN/);
 
   replies = [{ body: { success: true } }];
+  const plate = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /vehicle/license_plate/:region/:plate', pathParams: { region: 'US', plate: 'TEST123' } } });
+  assert.notEqual(plate.isError, true, text(plate));
+  assert.match(text(plate), /accepted the plate/);
+
+  replies = [{ body: { success: true } }];
   const sku = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'POST /inventory_part/sku_exists', body: { sku: 'NOPE' } } });
   assert.notEqual(sku.isError, true, text(sku));
   assert.match(text(sku), /no inventory part, active or soft-deleted/);
@@ -512,4 +517,15 @@ test('VIN validation and SKU checks answered with success alone come back as ans
   replies = [{ body: { success: true } }];
   const other = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /order/:id', pathParams: { id: 'o' } } });
   assert.equal(other.isError, true, 'any other read with no data still fails');
+});
+
+test('orderby given as an object goes out as the JSON Shopmonkey parses (text is refused there, live 2026-12-15)', async () => {
+  replies = [{ body: { success: true, data: [], meta: { total: 0, hasMore: false } } }];
+  const r = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /order', query: { limit: 1, orderby: { createdDate: 'desc' } } } });
+  assert.notEqual(r.isError, true, text(r));
+  assert.equal(calls[0].query.get('orderby'), '{"createdDate":"desc"}');
+  const tool = (await client.listTools()).tools.find(t => t.name === 'get_api_data')!;
+  assert.match(JSON.stringify(tool.inputSchema), /orderby \{\\"createdDate\\": \\"desc\\"\}/);
+  const note = JSON.parse(text(await client.callTool({ name: 'get_api_route', arguments: { routeId: 'GET /workflow/core_charge' } })));
+  assert.match(note.liveNote, /Unsupported filter key/);
 });

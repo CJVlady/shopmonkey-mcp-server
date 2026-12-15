@@ -53,6 +53,7 @@ export interface ExecuteOptions extends RouteInput {
 // "no match", so an empty success is returned with its meaning instead of failing as an incomplete read.
 const EMPTY_READ_ANSWERS: Record<string, string> = {
   'GET /vehicle/vin/:vin': 'success with no data: Shopmonkey accepted the VIN (its validator answers success alone)',
+  'GET /vehicle/license_plate/:region/:plate': 'success with no data: Shopmonkey accepted the plate (its validator answers success alone)',
   'POST /inventory_part/sku_exists': 'success with no data: Shopmonkey reports no inventory part, active or soft-deleted, with this SKU',
   'POST /inventory_tire/sku_exists': 'success with no data: Shopmonkey reports no inventory tire, active or soft-deleted, with this SKU',
 };
@@ -100,7 +101,7 @@ const routeRefProperties = {
 
 const requestProperties = {
   pathParams: { type: 'object', description: 'Values for the :placeholders in the path, e.g. {"orderId": "..."}', additionalProperties: { type: ['string', 'number'] } },
-  query: { type: 'object', description: 'Documented query-string parameters. Objects (where, include) are sent as JSON.' },
+  query: { type: 'object', description: 'Documented query-string parameters. Objects are sent as JSON: where {"status": "..."}, orderby {"createdDate": "desc"} (Shopmonkey refuses text such as "createdDate desc").' },
   body: { type: ['object', 'array'], description: 'JSON body. Only fields documented for the route are accepted; see get_api_route.' },
 } as const;
 

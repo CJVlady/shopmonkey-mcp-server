@@ -208,9 +208,9 @@ describe('Mock API — Vehicles', () => {
 
   it('lookup_vehicle_by_plate sends GET /vehicle/license_plate/:region/:plate', async () => {
     setupMock(mockSuccess({ id: 'veh-1' }));
-    const result = await vehicles.handlers.lookup_vehicle_by_plate({ region: 'US-CA', plate: 'ABC123' });
+    const result = await vehicles.handlers.lookup_vehicle_by_plate({ region: 'US', plate: 'ABC123' });
     assert.equal(capturedRequests[0].method, 'GET');
-    assert.ok(capturedRequests[0].url.includes('/vehicle/license_plate/US-CA/ABC123'));
+    assert.ok(capturedRequests[0].url.includes('/vehicle/license_plate/US/ABC123'));
     assert.ok(!result.isError);
   });
 

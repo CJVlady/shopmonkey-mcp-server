@@ -52,8 +52,8 @@ that terminates TLS, and set `MCP_AUTH_TOKEN` so the bearer check is active.
 ### Flat Vehicle Listing
 
 **Status:** Not available — by API design
-**Reason:** Shopmonkey does not expose `GET /v3/vehicle` (flat list). Vehicles are queried through customer relationships or VIN/plate lookups.
-**Alternative:** Use `list_vehicles_for_customer` (by customer ID), `lookup_vehicle_by_vin`, or `lookup_vehicle_by_plate`.
+**Reason:** Shopmonkey does not expose `GET /v3/vehicle` (flat list). Vehicles are queried through customer relationships, orders or the vehicle id (the VIN and plate routes only validate a value; they do not search vehicles).
+**Alternative:** Use `list_vehicles_for_customer` (by customer ID), `GET /vehicle/:id`, or the vehicle on an order.
 
 ### Customer Email & Phone — Sub-resource Operations
 
@@ -86,7 +86,8 @@ Use `fields` to interpret each tuple in `rows`. Check the scope, observed count,
 The 2026-12-14 run against the Northwest Motors account is in [LIVE-ACCEPTANCE.md](./LIVE-ACCEPTANCE.md): every
 documented read route answered and 49 write routes passed on test records. In that account, shared inventory,
 inventory transfers and TPI scans are off, so their routes answer with a coded refusal;
-`GET /message_template/:id` answers 404 for listed ids, and `GET /workflow/core_charge` timed out.
+`GET /message_template/:id` answers 404 for listed ids, and `GET /workflow/core_charge` fails at Shopmonkey:
+unfiltered it times out and every filter key is refused (run 5, 2026-12-15).
 
 ### Request bodies: documented, checked, partly executed live
 

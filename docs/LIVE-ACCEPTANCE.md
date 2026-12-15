@@ -3,6 +3,16 @@
 Account: Northwest Motors (Shopmonkey, plan Clever). Run from CJ's signed-in Chrome on the MacBook on 2026-12-14,
 finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v3.0.1.
 
+## Run 5: plate, core charges and the orderby format (v3.3.1), 6:55 PM CT
+
+Through the deployed server, Google sign-in, from the cloud workspace driver (calls 1.2 s apart). Fixes in 3.3.2.
+
+| Check | Result |
+|---|---|
+| `GET /vehicle/license_plate/US/TEST123`, `lookup_vehicle_by_plate` | Shopmonkey answered success with no data (it is a validator, like the VIN route) and 3.3.1 reported a failed read. 3.3.2 answers "accepted" |
+| `GET /order` with `orderby` | `createdDate desc` refused (API-2aff8c "Unable to parse orderby"); `{"createdDate":"desc"}` gives order 5797 (newest), `{"createdDate":"asc"}` gives order 1017 (oldest). `GET /workflow/part` takes the same JSON form |
+| `GET /workflow/core_charge` | Every filter refused with ORM-c8f935 "Unsupported filter key": `ids`, `id`, `status`, `orderId`, `partId`, `vendorId`, `referenceId`, `createdDate`, `amountCents`, `workflowStatusId`, `locationId`, `companyId`. With no filter (limit 1, JSON orderby) it times out. The route cannot be used on this account; a Shopmonkey defect |
+
 ## Run 4: the help center and the remaining read routes (v3.3.0), 6:49 PM CT
 
 Through the deployed server, Google sign-in, from a small driver in the cloud workspace (Shopmonkey calls 1.2 s
@@ -18,10 +28,11 @@ apart).
 | `GET /vehicle/vin/:vin`, `lookup_vehicle_by_vin` | Pass (3.2.1 fix): "Shopmonkey accepted the VIN" |
 | `GET /purchase_order/cart/order` | Pass with `provider: ["PartsTech"]` |
 | `POST /inventory_part/sku_exists`, `POST /inventory_tire/sku_exists` | Pass (3.2.1 fix): no part or tire with that SKU |
-| `GET /workflow/core_charge` | Timed out at Shopmonkey again (30 s, three tries), as in every run: a provider problem with this route on this account |
+| `GET /workflow/core_charge` | Timed out at Shopmonkey again (30 s, three tries), as in every run: a provider problem with this route on this account. Run 5 found that it also refuses every filter key |
 
-`GET /vehicle/license_plate/:region/:plate` was not repeated: none of the 15 newest orders' vehicles has a plate
-on file. It passed in run 1.
+`GET /vehicle/license_plate/:region/:plate` was not repeated here: none of the 15 newest orders' vehicles has a plate
+on file. Run 5 showed that a plate on file is not needed (the route validates any value) and that the read failed on
+3.3.1; fixed in 3.3.2.
 
 With runs 1 to 4, every documented read route has answered; the ones that do not pass are features switched off in
 this account, records the account does not have, or the core-charge route that Shopmonkey itself does not answer.
@@ -232,7 +243,7 @@ No route answered `Route ... not found`: every documented read route exists.
 | `GET /vehicle/:parentId/owners` | Pass |  |
 | `GET /vehicle/:parentId/tire_pressure_log` | Pass |  |
 | `GET /vehicle/:region/:vehicleGroup/:year/:makeId/:modelId/:submodelId?` | Pass | with vehicleGroup LightDuty (probe) |
-| `GET /vehicle/license_plate/:region/:plate` | Pass |  |
+| `GET /vehicle/license_plate/:region/:plate` | Pass | as recorded on 3.0.1; run 5 found 3.3.1 reports the validator's empty success as a failure (fixed in 3.3.2) |
 | `GET /vehicle/makes/:region/:vehicleGroup/:year` | Pass | with vehicleGroup LightDuty (probe) |
 | `GET /vehicle/models/:region/:vehicleGroup/:year/:makeId` | Pass | with vehicleGroup LightDuty (probe) |
 | `GET /vehicle/submodels/:region/:vehicleGroup/:year/:makeId/:modelId` | Pass | with vehicleGroup LightDuty (probe) |
