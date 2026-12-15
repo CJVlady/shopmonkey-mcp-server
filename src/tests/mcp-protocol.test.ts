@@ -182,7 +182,7 @@ describe('Private v3 release metadata', () => {
       homepage: string;
       engines: { node: string };
     };
-    assert.equal(pkg.version, '3.3.0');
+    assert.equal(pkg.version, '3.3.1');
     assert.equal(pkg.repository.url, 'https://github.com/CJVlady/shopmonkey-mcp-server.git');
     assert.equal(pkg.bugs.url, 'https://github.com/CJVlady/shopmonkey-mcp-server/issues');
     assert.equal(pkg.homepage, 'https://github.com/CJVlady/shopmonkey-mcp-server#readme');

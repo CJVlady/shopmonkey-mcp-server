@@ -18,6 +18,12 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.3.1] — 2026-12-14
+
+### Fixed
+- Help center articles that are only a video (Quote to Cash and four payment webinars) came back with empty text;
+  the video address is now kept. Found by reading all 356 articles through the deployed server.
+
 ## [3.3.0] — 2026-12-14
 
 ### Added

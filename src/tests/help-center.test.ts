@@ -77,6 +77,11 @@ test('list_help_center gives the table of contents, then the articles of one sec
   assert.deepEqual(section.articles, [{ id: '42', title: 'Track Core Returns', url: 'a', updated: 'u' }]);
 });
 
+test('a video-only article keeps the video address instead of coming back empty', () => {
+  assert.equal(htmlToText('<figure class="wysiwyg-media"><div data-oembed-url="https://player.vimeo.com/video/415218222"><iframe style="width: 100%;" src="//player.vimeo.com/video/415218222" frameborder="0"></iframe></div></figure><p> </p>'),
+    '[video: https://player.vimeo.com/video/415218222]');
+});
+
 test('htmlToText keeps headings, lists, links and table cells readable and drops scripts', () => {
   assert.equal(htmlToText('<script>alert(1)</script><p>Hi&nbsp;there &#8212; <a href="https://x.io/a">guide</a></p><table><tr><td>A</td><td>B</td></tr></table>'),
     'Hi there — guide (https://x.io/a)\nA | B |');
