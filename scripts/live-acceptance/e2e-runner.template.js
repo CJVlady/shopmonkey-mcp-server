@@ -226,6 +226,9 @@
 
     // Protocol 2026-07-28 on the same endpoint: no initialize, a per-request _meta envelope and the standard headers.
     const modern = async (method, params) => {
+      try { return await modernOnce(method, params); } catch (e) { return { http: 'network', msg: { error: { message: String(e).slice(0, 200) } } }; }
+    };
+    const modernOnce = async (method, params) => {
       const id = 900000 + rows.length;
       const r = await fetch('/', {
         method: 'POST',
@@ -245,11 +248,11 @@
     };
     const ml = await modern('tools/list', {});
     const mlTools = ml.msg && ml.msg.result && ml.msg.result.tools;
-    rows.push({ key: 'protocol 2026-07-28: tools/list', verdict: Array.isArray(mlTools) ? 'PASS' : 'FAIL', check: { http: ml.http, tools: Array.isArray(mlTools) ? mlTools.length : null, error: ml.msg && ml.msg.error && ml.msg.error.message } });
+    rows.push({ key: 'protocol 2026-07-28: tools/list', verdict: Array.isArray(mlTools) ? 'PASS' : 'FAIL', check: { http: ml.http, tools: Array.isArray(mlTools) ? mlTools.length : null, error: ml.msg && ml.msg.error && String(ml.msg.error.message).slice(0, 200) } });
     const mc = await modern('tools/call', { name: 'server_status', arguments: {} });
     const mcText = mc.msg && mc.msg.result && (mc.msg.result.content || []).map((c) => c.text).join('');
     let mcVersion = null; try { mcVersion = JSON.parse(mcText).version; } catch { /* not JSON */ }
-    rows.push({ key: 'protocol 2026-07-28: tools/call', verdict: mcVersion ? 'PASS' : 'FAIL', check: { http: mc.http, version: mcVersion, error: mc.msg && mc.msg.error && mc.msg.error.message } });
+    rows.push({ key: 'protocol 2026-07-28: tools/call', verdict: mcVersion ? 'PASS' : 'FAIL', check: { http: mc.http, version: mcVersion, error: mc.msg && mc.msg.error && String(mc.msg.error.message).slice(0, 200) } });
   }
 
   async function run() {
