@@ -142,7 +142,7 @@ so `get_order_pdf` (up to 10 MiB of base64) is left out. Tools that answer with 
 
 `evals/tool-choice.json` holds 42 shop tasks in the shop's own words with the tool a client should call first.
 `npm run eval:tools` asks a model (needs `ANTHROPIC_API_KEY`; `EVAL_MODEL`, default `claude-haiku-5-5`) with the full
-168-tool list and the server instructions; `--prompt` and `--score` run it with any other model or agent (exit 2 means
+169-tool list and the server instructions; `--prompt` and `--score` run it with any other model or agent (exit 2 means
 nothing was run). On 2026-12-15 an agent on a Haiku model, given only the `--prompt` file (tool list and instructions),
 picked an accepted tool for 42 of 42 tasks. The accepted answers were written by the author of the tool descriptions and
 allow one to three tools per task, so this is a regression check on descriptions, not an independent benchmark.
@@ -388,13 +388,14 @@ API reference: [Webhook resources](https://shopmonkey.dev/resources/webhook)
 >
 > Revenue is filtered on `invoicedDate`, not order creation date. Order-based reports page the full order list — the API ignores date filters, so the range cannot be narrowed server-side — and return `truncated: true` if the 1000-record safety cap was reached. `report_appointment_summary` uses `/appointment/search`, which does filter by date server-side. See [LIMITATIONS.md](./LIMITATIONS.md).
 
-### Labels (3 tools)
+### Labels (4 tools)
 
 | Tool | Description | Use Case |
 |------|-------------|----------|
 | `list_labels` | List labels, filterable by exact name or entity type | Core MCP — find a label ID |
 | `get_label` | Get a single label by ID | Core MCP — label details |
 | `assign_label` | Attach a label to an order, customer, vehicle or line item | Core MCP — tagging |
+| `remove_ai_label` | Take a 🤖, `AI:` or `WAIT:` label off one order without the owner form; refuses any other label | Core MCP — tagging |
 
 API reference: [Label resources](https://shopmonkey.dev/resources/label)
 
@@ -467,11 +468,11 @@ Listed in read-only mode.
 | Services & Canned Services | 23 | Core MCP |
 | Webhooks | 5 | **Webhook/Event** |
 | Reports | 3 | Core MCP |
-| Labels | 3 | Core MCP |
+| Labels | 4 | Core MCP |
 | Workflow & Locations | 2 | Core MCP |
 | Scoped reads (company + location checked) | 17 | Core MCP |
 | Full API coverage | 4 | Core MCP — every documented route, and 669 of the web app's own routes |
 | Shop workflow tools | 72 | Core MCP (7 use web app routes, see above) |
 | Help center | 3 | Shopmonkey's own documentation, live |
 | Server status and write journal | 2 | Operations — no Shopmonkey call |
-| **Total** | **168** | |
+| **Total** | **169** | |

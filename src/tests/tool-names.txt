@@ -108,6 +108,7 @@ move_order
 receive_purchase_order
 record_refund
 record_vehicle_mileage
+remove_ai_label
 remove_canned_service_fee
 remove_canned_service_labor
 remove_canned_service_part

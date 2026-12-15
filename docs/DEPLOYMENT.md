@@ -92,7 +92,7 @@ Expected results are `{"status":"ok"}`, `{"status":"ready"}`, and HTTP 401 with 
 
 The MCP endpoint `/` serves MCP 2026-07-28 and 2025-era clients (2025-11-25, 2025-06-18, 2025-03-26) on the same path; claude.ai and ChatGPT connectors negotiate 2025-11-25 today. An authenticated GET or DELETE there answers 405 (the server is stateless and opens no session or stream).
 
-Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 168 tools. With writes disabled, `tools/list` exposes 64 read-only tools (81 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
+Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 169 tools. With writes disabled, `tools/list` exposes 64 read-only tools (81 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
 
 ## Monitoring and restarts
 

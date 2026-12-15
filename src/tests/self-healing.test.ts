@@ -76,7 +76,7 @@ test('server_status reports version, uptime, catalog counts and the write switch
   assert.equal(s.catalog.documentedRoutes, 390);
   assert.equal(s.catalog.documentedReads + s.catalog.documentedWrites, 390);
   assert.equal(s.catalog.webAppRoutes, 7);
-  assert.deepEqual({ registered: s.catalog.tools.registered, listed: s.catalog.tools.listed }, { registered: 168, listed: 64 });
+  assert.deepEqual({ registered: s.catalog.tools.registered, listed: s.catalog.tools.listed }, { registered: 169, listed: 64 });
   assert.equal(s.writesEnabled, false);
   assert.equal(s.scopeConfigured, false);
   assert.equal(s.toolProfile, 'full');
@@ -89,7 +89,7 @@ test('server_status reports version, uptime, catalog counts and the write switch
   process.env.MCP_ENABLE_WRITES = 'true';
   const w = await status();
   assert.equal(w.writesEnabled, true);
-  assert.deepEqual({ registered: w.catalog.tools.registered, listed: w.catalog.tools.listed }, { registered: 168, listed: 168 - 17 });
+  assert.deepEqual({ registered: w.catalog.tools.registered, listed: w.catalog.tools.listed }, { registered: 169, listed: 169 - 17 });
   assert.notEqual(w.catalog.tools.hash, s.catalog.tools.hash, 'a different tool list has a different hash');
 });
 

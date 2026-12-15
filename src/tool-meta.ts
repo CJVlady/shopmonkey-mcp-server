@@ -75,6 +75,7 @@ export function toolAnnotations(tool: Pick<Tool, 'name' | 'inputSchema' | 'title
 // Where the name alone does not read well as a title.
 const TITLES: Record<string, string> = {
   server_status: 'Server status',
+  remove_ai_label: 'Take an AI label off an order',
   get_write_journal: 'Write journal: what agents changed',
   search_api_routes: 'Search API routes',
   get_api_route: 'Describe an API route',

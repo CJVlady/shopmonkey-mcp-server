@@ -78,6 +78,56 @@ describe('get_label', () => {
   });
 });
 
+describe('remove_ai_label', () => {
+  beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test-key-123'; });
+  afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; });
+
+  function shop(name: string, onOrder: boolean, sticks = false) {
+    capturedRequests = [];
+    let labelsNow = onOrder ? [{ id: 'lbl-1' }, { id: 'lbl-2' }] : [{ id: 'lbl-2' }];
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = init?.method ?? 'GET';
+      capturedRequests.push({ url, method, body: init?.body ? String(init.body) : undefined });
+      if (method === 'DELETE' && !sticks) labelsNow = labelsNow.filter(l => l.id !== 'lbl-1');
+      const data = method === 'DELETE' ? null : url.includes('/label/') ? { id: 'lbl-1', name } : { id: 'ord-9', labels: labelsNow };
+      return new Response(JSON.stringify({ success: true, data }), { status: 200 });
+    }) as typeof fetch;
+  }
+  const call = () => labels.handlers.remove_ai_label({ labelId: 'lbl-1', orderId: 'ord-9' });
+  const text = (r: { content: Array<{ text?: string }> }) => JSON.parse(r.content[0].text!);
+
+  it('takes off a 🤖, AI: or WAIT: label and reads the order back', async () => {
+    for (const name of ['🤖 Key', 'AI: needs human', 'WAIT: Parts']) {
+      shop(name, true);
+      assert.deepEqual(text(await call() as never), { removed: true, verified: true, label: name, orderId: 'ord-9' });
+      const del = capturedRequests.filter(r => r.method !== 'GET');
+      assert.equal(del.length, 1);
+      assert.ok(del[0].url.includes('/label/lbl-1/assign'));
+      assert.deepEqual(JSON.parse(del[0].body!), { entity: 'Order', entityId: 'ord-9' });
+    }
+  });
+
+  it("refuses a person's label and TYPE labels, and sends no write", async () => {
+    for (const name of ['IN BODYSHOP', 'Need KEY', 'TYPE: Recon', 'waiting 🤖', 'AIR BAG', 'WAITING']) {
+      shop(name, true);
+      assert.equal((await call()).isError, true, name);
+      assert.ok(capturedRequests.every(r => r.method === 'GET'), name);
+    }
+  });
+
+  it('writes nothing when the order does not carry the label', async () => {
+    shop('🤖 Key', false);
+    assert.equal(text(await call() as never).removed, false);
+    assert.ok(capturedRequests.every(r => r.method === 'GET'));
+  });
+
+  it('says verified: false when the label is still there', async () => {
+    shop('🤖 Key', true, true);
+    assert.equal(text(await call() as never).verified, false);
+  });
+});
+
 describe('assign_label', () => {
   beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test-key-123'; });
   afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; });
