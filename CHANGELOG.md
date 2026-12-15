@@ -25,8 +25,8 @@ because the previous route returned 404 and no working call could break.
   `scripts/webapp-census`) found 1165 routes: 344 published on shopmonkey.dev and 821 only in the app (settings,
   reports, accounting, payments, marketing, integrations, purchasing, inventory, messaging, AI assistant, HQ).
   678 of them are now reachable through the catalog tools (`src/catalog/webapp-census.generated.ts`,
-  `scripts/generate-webapp-census.mjs`): 352 reads through `get_api_data` (GETs, plus the POSTs the app uses only to
-  read: searches, reports, charts, availability) and 326 writes through `execute_api_write` (exports, PDFs,
+  `scripts/generate-webapp-census.mjs`): 351 reads through `get_api_data` (GETs, plus the POSTs the app uses only to
+  read: searches, reports, charts, availability) and 327 writes through `execute_api_write` (exports, PDFs,
   validations, audiences and previews among them), every one of them behind
   `confirm: true` because their contract is read from the app, not published. Their query keys and bodies pass
   through as given; `get_api_route` shows the body fields seen in the app's code, the census certainty and any

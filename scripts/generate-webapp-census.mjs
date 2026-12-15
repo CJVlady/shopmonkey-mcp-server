@@ -27,6 +27,8 @@ const PORTAL_REASON = "customer portal: the customer's side of an estimate, invo
 const SAVES = /\/(async)(\/|$)|\/scheduled_job(\/test)?$|\/view_user_preset$|\/email(\/|$)|\/(export|pdf|validation|audience|preview)$/;
 // Exports, PDFs, validations (a phone check can text), audiences and previews may do more than read: owner's yes.
 const NOT_JUST_READ = /^export\b|file download|\bpdf\b|validat|audience|preview|print/i;
+// A plate or VIN lookup through an outside vehicle-data provider may be billed per lookup.
+const MAY_COST = /^\/integration\/vehicle\/search$/;
 
 const routes = [];
 const never = {};
@@ -35,7 +37,7 @@ for (const r of census.routes) {
   const id = `${r.method} ${r.path}`;
   if (curated.has(id)) continue;
   if (r.never_automate || PORTAL.test(r.path)) { never[id] = r.never_automate || PORTAL_REASON; continue; }
-  const postRead = r.method === 'POST' && r.post_used_as_read && !r.confirm_first && !SAVES.test(r.path) && !NOT_JUST_READ.test(String(r.purpose || ''));
+  const postRead = r.method === 'POST' && r.post_used_as_read && !r.confirm_first && !SAVES.test(r.path) && !NOT_JUST_READ.test(String(r.purpose || '')) && !MAY_COST.test(r.path);
   const access = r.method === 'GET' || postRead ? 'read' : 'write';
   const pathParams = [...r.path.matchAll(/:([A-Za-z0-9_]+)/g)].map((m) => ({ name: m[1], type: 'string', required: true }));
   const seen = (r.body_fields || []).filter((f) => /^[A-Za-z0-9_]+$/.test(f));

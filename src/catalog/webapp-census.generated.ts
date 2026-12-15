@@ -4,7 +4,7 @@ import type { RouteSpec } from './types.js';
 
 export const WEBAPP_CENSUS_BUILD = "5fea45ca";
 
-/** App-only routes an agent may use: 352 reads, 326 writes (every write needs confirm: true). */
+/** App-only routes an agent may use: 351 reads, 327 writes (every write needs confirm: true). */
 export const WEBAPP_CENSUS: RouteSpec[] = [
   {"id":"PUT /ai_assistant_config","method":"PUT","path":"/ai_assistant_config","resource":"ai_assistant_config","title":"Update ai assistant config","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"AI assistant","certainty":"high"},
   {"id":"GET /ai_assistant_config/location/:id","method":"GET","path":"/ai_assistant_config/location/:id","resource":"ai_assistant_config","title":"Get call routing","pathParams":[{"name":"id","type":"string","required":true}],"query":[],"source":"webapp-census","access":"read","area":"AI assistant","certainty":"high"},
@@ -360,7 +360,7 @@ export const WEBAPP_CENSUS: RouteSpec[] = [
   {"id":"GET /integration/sunbit/estimate","method":"GET","path":"/integration/sunbit/estimate","resource":"integration","title":"Get estimate (integration sunbit estimate)","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"payments","certainty":"high"},
   {"id":"GET /integration/sunbit/onboard","method":"GET","path":"/integration/sunbit/onboard","resource":"integration","title":"Get merchant status","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"payments","certainty":"high"},
   {"id":"POST /integration/sunbit/onboard","method":"POST","path":"/integration/sunbit/onboard","resource":"integration","title":"Onboard merchant (integration sunbit onboard)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"payments","certainty":"high","gate":"moves money (charge, refund, credit, cash drawer)"},
-  {"id":"POST /integration/vehicle/search","method":"POST","path":"/integration/vehicle/search","resource":"integration","title":"Search vehicles (integration vehicle)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"read","area":"integrations","certainty":"high","bodySeen":["searchField","stateprov","term"]},
+  {"id":"POST /integration/vehicle/search","method":"POST","path":"/integration/vehicle/search","resource":"integration","title":"Search vehicles (integration vehicle)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"integrations","certainty":"high","bodySeen":["searchField","stateprov","term"]},
   {"id":"POST /integration/website/validation","method":"POST","path":"/integration/website/validation","resource":"integration","title":"Validate (integration website validation)","pathParams":[],"query":[],"body":{"fields":[]},"source":"webapp-census","access":"write","area":"integrations","certainty":"high","bodySeen":["url"]},
   {"id":"GET /integration/zendesk/release_notes","method":"GET","path":"/integration/zendesk/release_notes","resource":"integration","title":"Zendesk/release notes (integration zendesk release notes)","pathParams":[],"query":[],"source":"webapp-census","access":"read","area":"integrations","certainty":"high"},
   {"id":"GET /internal/app/config/:locationId","method":"GET","path":"/internal/app/config/:locationId","resource":"internal","title":"Get app config","pathParams":[{"name":"locationId","type":"string","required":true}],"query":[],"source":"webapp-census","access":"read","area":"settings","certainty":"high"},
