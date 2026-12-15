@@ -1,3 +1,4 @@
+import { approvalRequired } from '../approval.js';
 import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequestWithMeta } from '../client.js';
 import {
@@ -71,7 +72,7 @@ export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Pro
   if (!built.ok) return fail(`request does not match the documented ${route.method} /v3${route.path}:\n- ${built.errors.join('\n- ')}`);
   const pathParams = (input.pathParams && typeof input.pathParams === 'object' ? input.pathParams : {}) as Record<string, unknown>;
   if (needsConfirmation(route, pathParams, input.body) && input.confirm !== true) {
-    return fail(`${route.method} /v3${built.path} deletes data, moves money or messages a customer. Confirm with the owner, then repeat the call with confirm: true.`);
+    return approvalRequired(`${route.method} /v3${built.path} deletes data, moves money or messages a customer. Confirm with the owner, then repeat the call with confirm: true.`);
   }
   const read = routeAccess(route) === 'read';
   const { data, meta } = await shopmonkeyRequestWithMeta<unknown>(

@@ -124,6 +124,14 @@ Before restart, obtain a client token and consume one authorization code. Restar
 - the consumed authorization code must remain rejected;
 - `/ready` must return HTTP 200.
 
+## Owner approval
+
+On a 2026-07-28 request whose client declares elicitation, a gated action (deletion, payment or refund, customer
+message, appointment, webhook, user or role change, web-app write) is shown to the owner in an Approve / Reject form
+and runs once, only on approve; `confirm: true` from the model is ignored there. Other clients keep `confirm: true`.
+The approval state is signed with a key derived from `OAUTH_SIGNING_SECRET` (it survives a redeploy), bound to the
+caller, valid 10 minutes, and single-use (`approval_nonce` table in the journal file, kept one day).
+
 ## Write journal
 
 Every call of a tool that can write is journaled in `write-journal.sqlite` on the volume (beside the OAuth state), dry

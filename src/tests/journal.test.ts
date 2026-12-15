@@ -4,7 +4,11 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createServer } from '../server.js';
-import { resetJournal, readJournal, runAsCaller, journalStatus, recordIdsOf, safePath } from '../journal.js';
+import { resetJournal, readJournal, runAsCaller, journalStatus, recordIdsOf, safePath, closeJournal, initJournal } from '../journal.js';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 import { resetCallStatus } from '../status.js';
 
 const originalFetch = globalThis.fetch;
@@ -155,4 +159,31 @@ test('a record ID with an underscore matches exactly (LIKE wildcards are escaped
   await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'axb', dryRun: true, lines: [{ lineId: 't1', receivedQuantity: 4 }] } });
   const out = JSON.parse(text(await client.callTool({ name: 'get_write_journal', arguments: { recordId: 'a_b' } })));
   assert.equal(out.matched, 1);
+});
+
+test('a 4.4.0 journal file on the volume gets the approval column in place and keeps its rows', async () => {
+  const dir = mkdtempSync(joinPath(tmpdir(), 'journal-'));
+  const file = joinPath(dir, 'write-journal.sqlite');
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE write_journal (id TEXT PRIMARY KEY, at TEXT NOT NULL, tool TEXT NOT NULL, subject TEXT, client TEXT,
+    dry_run INTEGER NOT NULL, confirm INTEGER NOT NULL, outcome TEXT NOT NULL, verified INTEGER, record_ids TEXT NOT NULL,
+    upstream TEXT NOT NULL, duration_ms INTEGER NOT NULL)`);
+  old.prepare(`INSERT INTO write_journal VALUES ('old1', ?, 'receive_purchase_order', 'cj', 'Claude', 0, 0, 'written', 1, '{"id":"po1"}', '[]', 5)`).run(new Date().toISOString());
+  old.close();
+  const before = process.env.JOURNAL_PATH;
+  process.env.JOURNAL_PATH = file;
+  try {
+    closeJournal();
+    assert.equal(initJournal().durable, true);
+    replies = [read(po())];
+    await client.callTool({ name: 'receive_purchase_order', arguments: { id: 'po1', dryRun: true, lines: [{ lineId: 't1', receivedQuantity: 4 }] } });
+    const rows = readJournal().rows;
+    assert.equal(rows.length, 2);
+    assert.equal(rows.find(r => r.id === 'old1')!.approval, null, 'old rows read with no approval');
+  } finally {
+    closeJournal();
+    if (before === undefined) delete process.env.JOURNAL_PATH; else process.env.JOURNAL_PATH = before;
+    rmSync(dir, { recursive: true, force: true });
+    resetJournal();
+  }
 });

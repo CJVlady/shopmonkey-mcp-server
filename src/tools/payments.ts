@@ -1,3 +1,4 @@
+import { approvalRequired } from '../approval.js';
 import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequest, getDefaultLocationId } from '../client.js';
 import type { Payment } from '../types/shopmonkey.js';
@@ -95,7 +96,7 @@ export const handlers: ToolHandlerMap = {
       return { content: [{ type: 'text', text: 'Error: amountCents must be a positive integer (cents, not dollars). Example: $150.50 = 15050' }], isError: true };
     }
     if (args.confirm !== true) {
-      return { content: [{ type: 'text', text: 'Error: recording a payment moves money. Confirm with the owner, then repeat the call with confirm: true.' }], isError: true };
+      return approvalRequired('recording a payment moves money. Confirm with the owner, then repeat the call with confirm: true.');
     }
     const legacy = args.method === undefined ? undefined : LEGACY_METHODS[String(args.method).trim().toLowerCase()];
     if (args.method !== undefined && !legacy && args.paymentType === undefined) {
