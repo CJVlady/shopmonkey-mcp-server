@@ -5,6 +5,7 @@ import { rateLimitStatus } from '../client.js';
 import { resilienceStatus } from '../resilience.js';
 import { callStatus } from '../status.js';
 import { journalStatus } from '../journal.js';
+import { originGuardStatus } from '../origin.js';
 
 // server_status answers from memory: it never calls Shopmonkey, so it stays cheap and works while the key is broken.
 
@@ -61,6 +62,7 @@ export function statusSnapshot(now = Date.now()) {
     apiKeyConfigured: Boolean(process.env.SHOPMONKEY_API_KEY),
     // The write journal (get_write_journal): durable false means it is in memory only and a restart loses it.
     journal: journalStatus(),
+    originGuard: originGuardStatus(),
     shopmonkey: {
       lastSuccess: calls.lastSuccess,
       lastFailure: calls.lastFailure,

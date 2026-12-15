@@ -19,6 +19,7 @@ import { requestLog, securityHeaders } from './http-security.js';
 import { statusSnapshot } from './tools/status.js';
 import { initTelemetry, reportException, flushTelemetry } from './telemetry.js';
 import { initJournal, runAsCaller, closeJournal, type Caller } from './journal.js';
+import { originPolicy, originRefusal, noteOriginRefusal } from './origin.js';
 
 // Optional static bearer token, kept for curl/CI and non-OAuth clients.
 // Unlike the previous behaviour, leaving it unset no longer opens the server:
@@ -77,6 +78,7 @@ async function main(): Promise<void> {
   // 4 MiB, stated here rather than left to the adapter's default.
   const serveMcp = toNodeHandler(mcpHandler, { onerror: logError, maxRequestBodySize: 4 * 1024 * 1024 });
 
+  const policy = originPolicy();
   const httpServer = createHTTPServer(async (req, res) => {
     const startedAt = Date.now();
     const requestId = randomUUID();
@@ -119,6 +121,17 @@ async function main(): Promise<void> {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'invalid_request' }));
       }
+      return;
+    }
+
+    // DNS-rebinding guard: the MCP endpoint answers only its own host and known origins (src/origin.ts).
+    const host = typeof req.headers.host === 'string' ? req.headers.host : undefined;
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    const refusal = originRefusal(host, origin, policy);
+    if (refusal) {
+      noteOriginRefusal(refusal, host, origin);
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'forbidden', error_description: `${refusal}: this server answers only its own address` }));
       return;
     }
 

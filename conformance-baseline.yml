@@ -1,0 +1,31 @@
+# MCP conformance suite (@modelcontextprotocol/conformance): scenarios this server is expected to fail, and why.
+# npm run conformance fails on any other failure, and on an entry here that starts passing (remove it then).
+# Passing today: server-initialize, ping, tools-list, tools-call-simple-text, tools-call-error, resources-list,
+# prompts-list, dns-rebinding-protection.
+server:
+  # Capabilities this server does not offer, so the method answers "Method not found" or nothing is sent.
+  - logging-set-level            # no logging capability
+  - tools-call-with-logging      # no logging capability
+  - completion-complete          # no completions capability
+  - resources-subscribe          # resources are static; no subscriptions
+  - resources-unsubscribe        # resources are static; no subscriptions
+  - tools-call-with-progress     # no tool reports progress
+  - tools-call-sampling          # the server never asks the client's model
+  - server-sse-polling           # stateless: no sessions, so no resumable SSE streams
+  - server-sse-multiple-streams  # stateless: no session id (the suite warns)
+  # The suite calls fixtures of its reference server by name (test_image_content, test://static-text, test_simple_prompt...).
+  - tools-call-image
+  - tools-call-audio
+  - tools-call-embedded-resource
+  - tools-call-mixed-content
+  - tools-call-elicitation       # owner approval forms are covered by src/tests/approval.test.ts (2026-07-28)
+  - elicitation-sep1034-defaults
+  - elicitation-sep1330-enums
+  - json-schema-2020-12
+  - resources-read-text
+  - resources-read-binary
+  - resources-templates-read
+  - prompts-get-simple
+  - prompts-get-with-args
+  - prompts-get-embedded-resource
+  - prompts-get-with-image

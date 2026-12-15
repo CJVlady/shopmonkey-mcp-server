@@ -30,6 +30,21 @@ The consequence is that **the server must not be exposed directly to the
 internet.** If you run it outside that arrangement, put it behind a reverse proxy
 that terminates TLS, and set `MCP_AUTH_TOKEN` so the bearer check is active.
 
+### MCP conformance and OAuth choices
+
+The official conformance suite passes everything this server offers: initialize, ping, tools/list, tool results and
+errors, resources/list, prompts/list and the DNS-rebinding check. The rest fail by design (`conformance-baseline.yml`):
+no logging, completions, resource subscriptions, progress or sampling; stateless, so no resumable SSE sessions; and
+scenarios that call the suite's own fixture tools, prompts and resources by name.
+
+OAuth: PKCE S256 only, exact redirect URI match, tokens bound to `EXTERNAL_URL` as audience, refresh tokens rotate and
+cannot be replayed, and the authorization answer carries `iss` (RFC 9207). Two optional features are left out on
+purpose:
+- **Client ID metadata documents** (`client_id` as a URL). Dynamic registration covers Claude and ChatGPT; CIMD would
+  make the server fetch a client-chosen URL, which needs an SSRF-safe fetcher for no gain here.
+- **Cache hints** on tools/list. The default (no caching, private) stays: the tool list changes with each release, and
+  claude.ai already keeps a connector's tool list for the life of a chat.
+
 ## Unsupported Operations
 
 ### Order Deletion — soft delete only

@@ -18,6 +18,21 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.6.0] — 2026-12-15
+
+### Added
+- **Host and Origin check on the MCP endpoint** (DNS rebinding; the MCP transport spec requires servers to validate
+  `Origin`). A request addressed to another host, or with an `Origin` from another site, gets 403 before the token is
+  checked. Allowed: `EXTERNAL_URL`'s host and origin, loopback, `https://claude.ai`, `https://chatgpt.com`,
+  `https://chat.openai.com`, plus `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS`. Requests without `Origin` (every
+  server-side client) pass. `server_status.originGuard` counts refusals.
+- **`iss` in the authorization answer** (RFC 9207), on success and on error redirects, and
+  `authorization_response_iss_parameter_supported: true` in the authorization server metadata, so a client that uses
+  several servers can tell whose answer it got.
+- **MCP conformance in CI.** `npm run conformance` runs the official suite (`@modelcontextprotocol/conformance` 0.1.16)
+  against the built server behind the same check; `conformance-baseline.yml` lists the scenarios that fail by design and
+  why. Before this release the DNS-rebinding scenario failed; it passes now.
+
 ## [4.5.2] — 2026-12-15
 
 ### Changed

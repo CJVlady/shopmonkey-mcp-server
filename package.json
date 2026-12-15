@@ -1,6 +1,6 @@
 {
   "name": "shopmonkey-mcp-server",
-  "version": "4.5.2",
+  "version": "4.6.0",
   "description": "MCP server for the Shopmonkey REST API (v3) — every documented route: work orders, line items, inspections, parts, time clock, payments and more",
   "type": "module",
   "main": "dist/index.js",
@@ -23,6 +23,7 @@
     "catalog:update": "node scripts/generate-api-catalog.mjs",
     "catalog:check": "node scripts/generate-api-catalog.mjs --check",
     "smoke:live": "node scripts/live-smoke.mjs",
+    "conformance": "node scripts/conformance.mjs",
     "webapp:update": "node scripts/webapp-drift.mjs",
     "webapp:check": "node scripts/webapp-drift.mjs --check"
   },

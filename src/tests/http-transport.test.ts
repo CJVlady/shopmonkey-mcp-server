@@ -146,6 +146,30 @@ describe('HTTP Transport — smoke test', () => {
     assert.ok(response.headers.get('www-authenticate')?.includes('oauth-protected-resource'));
   });
 
+  // DNS-rebinding guard (src/origin.ts): refused before auth, so a valid token does not help a foreign page.
+  it('a foreign Host or Origin gets 403 even with a valid token; the server host and claude.ai pass', async () => {
+    const { request } = await import('node:http');
+    const send = (headers: Record<string, string>) => new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port: serverPort, path: '/', method: 'POST', headers: {
+        'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${TEST_AUTH_TOKEN}`, ...headers,
+      } }, res => { let body = ''; res.on('data', c => { body += c; }); res.on('end', () => resolve({ status: res.statusCode ?? 0, body })); });
+      req.on('error', reject);
+      req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }));
+    });
+    const evilHost = await send({ Host: 'evil.example.com' });
+    assert.equal(evilHost.status, 403);
+    assert.match(evilHost.body, /host not allowed/);
+    const evilOrigin = await send({ Host: 'bridge.example.com', Origin: 'http://evil.example.com' });
+    assert.equal(evilOrigin.status, 403);
+    assert.match(evilOrigin.body, /origin not allowed/);
+    assert.notEqual((await send({ Host: 'bridge.example.com' })).status, 403);
+    assert.notEqual((await send({ Host: 'bridge.example.com', Origin: 'https://claude.ai' })).status, 403);
+    assert.notEqual((await send({ Host: `localhost:${serverPort}` })).status, 403);
+    // The guard covers the MCP endpoint only: probes and OAuth pages still answer.
+    const health = await fetch(`http://localhost:${serverPort}/health`, { headers: { Origin: 'http://evil.example.com' } });
+    assert.equal(health.status, 200);
+  });
+
   it('POST with wrong auth token returns 401', async () => {
     const response = await fetch(`http://localhost:${serverPort}/`, {
       method: 'POST',
@@ -246,7 +270,7 @@ describe('HTTP Transport — protocol 2026-07-28 and 2025 clients on one endpoin
       const result = await client.callTool({ name: 'server_status', arguments: {} });
       const content = result.content as Array<{ type: string; text: string }>;
       const status = JSON.parse(content[0].text) as { version: string; writesEnabled: boolean; catalog: { tools: { listed: number } } };
-      assert.equal(status.version, '4.5.2');
+      assert.equal(status.version, '4.6.0');
       assert.equal(status.writesEnabled, true);
       assert.equal(status.catalog.tools.listed, tools.length);
     } finally {
