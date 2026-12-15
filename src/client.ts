@@ -8,6 +8,8 @@ const MAX_RETRIES = 3;
 const MAX_CONCURRENT = 5;
 const REQUEST_TIMEOUT_MS = 30_000;
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
+const MAX_RETRY_WAIT_MS = 30_000;
+const MAX_WRITE_RETRY_WAIT_MS = 10_000;
 
 let activeRequests = 0;
 const requestQueue: Array<{ resolve: () => void }> = [];
@@ -313,22 +315,25 @@ async function shopmonkeyRequestInner<T>(
     }
 
     if (RETRYABLE_STATUS_CODES.has(response.status)) {
-      if (!safeRetry) throw new Error('Mutation outcome uncertain after HTTP '+response.status+'; reconcile the native record before retrying.');
+      // 429 is Shopmonkey's rate limiter turning the request away before it runs, so a write can wait
+      // and go again too. A 5xx after a write leaves its outcome unknown: that one is never resent.
+      if (!safeRetry && response.status !== 429) throw new Error('Mutation outcome uncertain after HTTP '+response.status+'; reconcile the native record before retrying.');
       const retryAfter = response.headers.get('Retry-After');
       const waitMs = parseRetryAfter(retryAfter, attempt);
+      // A write gets one short retry: a long sleep could outlive the caller, who may then send the change again.
+      const lastAttempt = safeRetry ? MAX_RETRIES - 1 : 1;
+      const maxWait = safeRetry ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS;
 
-      if (attempt < MAX_RETRIES - 1) {
+      if (attempt < lastAttempt && waitMs <= maxWait) {
         await sleep(waitMs);
         continue;
       }
 
       if (response.status === 429) {
-        throw new Error(
-          `Rate limited by Shopmonkey API after ${MAX_RETRIES} attempts. ` +
-          `Retry after ${retryAfter ?? 'unknown'} seconds.`
-        );
+        const wait = retryAfter === null ? 'Retry later.' : /^\d+$/.test(retryAfter.trim()) ? `Retry after ${retryAfter.trim()} seconds.` : `Retry after ${retryAfter}.`;
+        throw new Error(`Rate limited by Shopmonkey API after ${attempt + 1} attempt(s); the request was not run. ${wait}`);
       }
-      lastError = new Error(`Shopmonkey API returned ${response.status} after ${MAX_RETRIES} attempts`);
+      lastError = new Error(`Shopmonkey API returned ${response.status} after ${attempt + 1} attempt(s)`);
       break;
     }
 

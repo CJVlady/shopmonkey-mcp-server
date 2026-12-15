@@ -182,7 +182,7 @@ describe('Private v3 release metadata', () => {
       homepage: string;
       engines: { node: string };
     };
-    assert.equal(pkg.version, '3.1.1');
+    assert.equal(pkg.version, '3.2.0');
     assert.equal(pkg.repository.url, 'https://github.com/CJVlady/shopmonkey-mcp-server.git');
     assert.equal(pkg.bugs.url, 'https://github.com/CJVlady/shopmonkey-mcp-server/issues');
     assert.equal(pkg.homepage, 'https://github.com/CJVlady/shopmonkey-mcp-server#readme');
@@ -194,6 +194,6 @@ describe('Private v3 release metadata', () => {
     const readme = readFileSync(join(root, 'README.md'), 'utf8');
     assert.match(readme, /\*\*Every documented Shopmonkey v3 route \(390 of 390\)\*\*/);
     assert.match(readme, /\*\*70 legacy tools\*\*/);
-    assert.match(readme, /\*\*56 read-only tools\*\* by default/);
+    assert.match(readme, /\*\*59 read-only tools\*\* by default/);
   });
 });

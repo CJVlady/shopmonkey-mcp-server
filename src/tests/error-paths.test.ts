@@ -85,6 +85,25 @@ describe('Error Paths — Rate Limiting (429)', () => {
     assert.ok(result.content[0].text.includes('Rate limited'));
     assert.equal(attempts, 3);
   });
+
+  it('a read asked to wait longer than 30 s fails fast instead of sleeping', async () => {
+    let attempts = 0;
+    mockFetch(async () => { attempts++; return new Response(null, { status: 429, headers: { 'Retry-After': '31' } }); });
+    await assert.rejects(() => shopmonkeyRequest('GET', '/order'), /not run\. Retry after 31 seconds\./);
+    assert.equal(attempts, 1);
+  });
+
+  it('a write asked to wait longer than 10 s fails fast and says it was not run', async () => {
+    let attempts = 0;
+    mockFetch(async () => { attempts++; return new Response(null, { status: 429, headers: { 'Retry-After': '11' } }); });
+    await assert.rejects(() => shopmonkeyRequest('POST', '/order', { name: 'x' }), /was not run\. Retry after 11 seconds\./);
+    assert.equal(attempts, 1);
+  });
+
+  it('a Retry-After date is quoted as a date, not as seconds', async () => {
+    mockFetch(async () => new Response(null, { status: 429, headers: { 'Retry-After': 'Wed, 21 Oct 2099 07:28:00 GMT' } }));
+    await assert.rejects(() => shopmonkeyRequest('POST', '/order', { name: 'x' }), /Retry after Wed, 21 Oct 2099 07:28:00 GMT\.$/);
+  });
 });
 
 describe('Error Paths — Server Errors (500/502/503)', () => {

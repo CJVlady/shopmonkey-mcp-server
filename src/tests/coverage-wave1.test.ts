@@ -43,7 +43,7 @@ test('new documented read tools are registered with write tools still hidden', a
   const found=(await client.listTools()).tools.map(x=>x.name);
   for(const [name] of newReads) assert.ok(found.includes(name),name);
   assert.ok(!found.includes('create_order'));
-  assert.equal(found.length,73);
+  assert.equal(found.length,76);
   assert.equal(new Set(found).size,found.length);
 });
 for(const [name,path] of newReads) test('scoped route '+name,async()=>{
@@ -66,6 +66,26 @@ test('foreign location or company fails closed and returns no foreign record',as
   assert.ok(!JSON.stringify(r).includes('not-for-client'));
   reset([{id:'i',companyId:'foreign',locationId:L}]);
   r=await client.callTool({name:'list_inspections',arguments:{orderId:'o'}});
+  assert.equal(r.isError,true);
+});
+test("roles keep Shopmonkey's built-in roles (no company) but still refuse another company's role",async()=>{
+  reset([{id:'admin',name:'Admin',companyId:null},{id:'own',name:'Owner',companyId:C}]);
+  let r=await client.callTool({name:'list_roles',arguments:{}});
+  assert.equal(r.isError===true,false,JSON.stringify(r));
+  const body=JSON.parse((r.content as Array<{text:string}>)[0].text);
+  assert.equal(body.rows.length,2);
+  assert.equal(body.shopmonkeyBuiltInRows,1);
+  reset([{id:'x',name:'Theirs',companyId:'foreign'}]);
+  r=await client.callTool({name:'list_roles',arguments:{}});
+  assert.equal(r.isError,true);
+  reset({id:'admin',name:'Admin',companyId:null});
+  r=await client.callTool({name:'get_role',arguments:{id:'admin'}});
+  assert.equal(r.isError===true,false,JSON.stringify(r));
+  reset({id:'x',name:'Theirs',companyId:'foreign'});
+  r=await client.callTool({name:'get_role',arguments:{id:'x'}});
+  assert.equal(r.isError,true);
+  reset([{id:'i',companyId:null,locationId:L}]);
+  r=await client.callTool({name:'list_inspections',arguments:{}});
   assert.equal(r.isError,true);
 });
 test('foreign inspection parent fails closed',async()=>{

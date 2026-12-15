@@ -3,7 +3,9 @@ import type { ToolHandlerMap } from '../types/tools.js';
 import { shopmonkeyRequestWithMeta, getDefaultLocationId, sanitizePathParam } from '../client.js';
 import { requireEvidence, positiveInteger, pageTotal } from './read-page.js';
 
-type Spec={name:string,path:string,detail?:boolean,companyOnly?:boolean,parent?:'orderId'|'inspectionId',requiredParent?:boolean};
+// builtIns: Shopmonkey's own records (the stock Admin, Service Writer and Technician roles) come back with companyId null.
+// They belong to no shop, so they are not another company's data; they are kept and counted.
+type Spec={name:string,path:string,detail?:boolean,companyOnly?:boolean,builtIns?:boolean,parent?:'orderId'|'inspectionId',requiredParent?:boolean};
 const specs: Spec[]=[
  {name:'list_inspections',path:'/inspection',parent:'orderId'},
  {name:'get_inspection',path:'/inspection',detail:true},
@@ -14,8 +16,8 @@ const specs: Spec[]=[
  {name:'get_inspection_template',path:'/inspection_template',detail:true},
  {name:'list_purchase_orders',path:'/purchase_order',parent:'orderId'},
  {name:'get_purchase_order',path:'/purchase_order',detail:true},
- {name:'list_roles',path:'/role',companyOnly:true},
- {name:'get_role',path:'/role',companyOnly:true,detail:true},
+ {name:'list_roles',path:'/role',companyOnly:true,builtIns:true},
+ {name:'get_role',path:'/role',companyOnly:true,builtIns:true,detail:true},
  {name:'list_labor_rates',path:'/labor_rate'},
  {name:'get_labor_rate',path:'/labor_rate',detail:true},
  {name:'list_vendors',path:'/vendor'},
@@ -40,7 +42,7 @@ function object(value:unknown):Record<string,unknown>{
 function checkRecord(value:unknown,spec:Spec,company:string,location:string,parent?:string,expectedId?:string){
  const row=object(value);
  identifier(row.id);
- requireEvidence(row.companyId===company,'company scope mismatch or absent');
+ requireEvidence(row.companyId===company||(spec.builtIns===true&&row.companyId===null),'company scope mismatch or absent');
  if(!spec.companyOnly)requireEvidence(row.locationId===location,'location scope mismatch or absent');
  if(expectedId)requireEvidence(row.id===expectedId,'record identity mismatch');
  if(parent&&spec.parent)requireEvidence(row[spec.parent]===parent,'parent identity mismatch or absent');
@@ -99,5 +101,6 @@ export const handlers:ToolHandlerMap=Object.fromEntries(specs.map(spec=>[spec.na
  const rows=data.map(r=>checkRecord(r,spec,company,location,parent));
  requireEvidence(new Set(rows.map(r=>r.id)).size===rows.length,'duplicate native IDs in page');
  const total=pageTotal(meta,skip,rows.length);
- return {content:[{type:'text',text:JSON.stringify({rows,scope:where,requested:{limit,skip},nextSkip:skip+rows.length,coverage:'page_only',total:total??null,hasMore:meta?.hasMore??null,emptyPageObserved:rows.length===0})}]};
+ const builtIns=spec.builtIns?{shopmonkeyBuiltInRows:rows.filter(r=>r.companyId===null).length}:{};
+ return {content:[{type:'text',text:JSON.stringify({rows,scope:where,requested:{limit,skip},nextSkip:skip+rows.length,coverage:'page_only',total:total??null,hasMore:meta?.hasMore??null,emptyPageObserved:rows.length===0,...builtIns})}]};
 }]));

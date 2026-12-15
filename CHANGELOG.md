@@ -18,6 +18,29 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.2.0] — 2026-12-14
+
+### Added
+- Three read tools for Shopmonkey's official help center (support.shopmonkey.io, 356 articles), read live through its
+  public Help Center API: `search_help_center`, `get_help_article` (article as plain text) and `list_help_center`
+  (categories, sections, articles of a section). No key, no writes, no copy of the articles in the repo. 159 tools.
+- docs/KNOWLEDGE-BASE-COVERAGE.md: each help center section mapped to the API routes behind it, and the features the
+  published API does not reach (purchase order creation and receiving, built-in reports, parts punch-out,
+  QuickBooks sync, card readers and payouts, CRM campaigns, accounting).
+
+### Fixed
+- A write turned away with HTTP 429 is retried once after the wait Shopmonkey asks for: the rate limiter refuses the
+  request before it runs, so nothing is duplicated. Before, it was reported as "outcome uncertain" and the change
+  never happened. A 5xx or network failure after a write is still never resent. A write wait over 10 seconds (30 for
+  reads) fails fast with "the request was not run", so a long sleep cannot outlive the caller and meet a resend.
+- Search and lookup tools called with no arguments (`search_inventory_parts`, `search_purchase_orders`,
+  `search_part_returns`, any `get_api_data` search) send an empty filter; Shopmonkey refused a missing body with
+  "body must be object".
+- `list_roles` and `get_role` keep Shopmonkey's built-in roles (Admin, Service Writer, Technician), which carry no
+  company; another company's role is still refused. Before, one built-in role failed the whole page.
+
+Found by the end-to-end run through the deployed server on 2026-12-14 (docs/LIVE-ACCEPTANCE.md).
+
 ## [3.1.1] — 2026-12-14
 
 ### Changed
