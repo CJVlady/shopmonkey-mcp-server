@@ -254,3 +254,34 @@ describe('update_order', () => {
     assert.ok(capturedRequests[0].url.includes('ord%2Fspecial'));
   });
 });
+
+// ─── get_order_file ───────────────────────────────────────────────────────────
+
+describe('get_order_file', () => {
+  beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test-key-123'; });
+  afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; });
+
+  const answer = (contentType: string) => {
+    const urls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      urls.push(String(input instanceof Request ? input.url : input));
+      return new Response(contentType === 'application/pdf' ? '%PDF-1.3 x' : JSON.stringify({ success: true, data: {} }), { status: 200, headers: { 'content-type': contentType } });
+    }) as typeof fetch;
+    return urls;
+  };
+
+  it('answers with the invoice PDF as a blob resource', async () => {
+    const urls = answer('application/pdf');
+    const r = await orders.handlers.get_order_file({ orderId: 'a/b' }) as unknown as { content: Array<{ type: string; text?: string; resource?: { uri: string; mimeType: string; blob: string } }> };
+    assert.ok(urls[0].includes('/order/a%2Fb/pdf?document_type=invoice'), urls[0]);
+    assert.equal(JSON.parse(r.content[0].text!).byteLength, 10);
+    assert.equal(r.content[1].type, 'resource');
+    assert.deepEqual(r.content[1].resource, { uri: 'shopmonkey-file://order/a%2Fb/invoice.pdf', mimeType: 'application/pdf', blob: Buffer.from('%PDF-1.3 x').toString('base64') });
+  });
+
+  it('refuses an answer that is not a PDF, and a missing id', async () => {
+    answer('application/json');
+    assert.equal((await orders.handlers.get_order_file({ orderId: 'o' })).isError, true);
+    assert.equal((await orders.handlers.get_order_file({})).isError, true);
+  });
+});

@@ -97,6 +97,8 @@ const TITLES: Record<string, string> = {
   add_order_file: 'Attach a file to an order',
   add_inspection_item_file: 'Attach a photo or file to an inspection item',
   create_payment: 'Record a payment',
+  record_internal_payment: "Close the shop's own invoice as internal",
+  get_order_file: 'Get an order PDF as a file',
   send_message: 'Send a customer message',
   update_customer_phone: "Update a customer's phone number",
   remove_customer_phone: "Remove a customer's phone number",

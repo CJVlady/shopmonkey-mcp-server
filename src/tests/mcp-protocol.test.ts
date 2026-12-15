@@ -75,7 +75,7 @@ describe('MCP Protocol — stdio entry', () => {
       try {
         assert.equal(client.getProtocolEra(), negotiation ? 'modern' : 'legacy');
         const { tools } = await client.listTools();
-        assert.equal(tools.length, 64);
+        assert.equal(tools.length, 65);
         assert.ok(!tools.some(t => t.name === 'create_order'));
         const result = await client.callTool({ name: 'search_api_routes', arguments: { text: 'part_return' } });
         assert.equal(result.isError, undefined);
@@ -88,7 +88,7 @@ describe('MCP Protocol — stdio entry', () => {
 });
 
 describe('MCP Protocol — Tool Count Verification', () => {
-  it('server registers exactly 71 tools (verified via direct import)', async () => {
+  it('server registers exactly 73 tools (verified via direct import)', async () => {
     const modules = await Promise.all([
       import('../tools/orders.js'),
       import('../tools/customers.js'),
@@ -105,7 +105,7 @@ describe('MCP Protocol — Tool Count Verification', () => {
     ]);
 
     const allDefinitions = modules.flatMap(m => m.definitions);
-    assert.equal(allDefinitions.length, 71);
+    assert.equal(allDefinitions.length, 73);
 
     // Verify no duplicates
     const names = allDefinitions.map(d => d.name);
@@ -215,7 +215,7 @@ describe('Private v3 release metadata', () => {
       homepage: string;
       engines: { node: string };
     };
-    assert.equal(pkg.version, '4.8.0');
+    assert.equal(pkg.version, '4.9.0');
     assert.equal(pkg.repository.url, 'https://github.com/CJVlady/shopmonkey-mcp-server.git');
     assert.equal(pkg.bugs.url, 'https://github.com/CJVlady/shopmonkey-mcp-server/issues');
     assert.equal(pkg.homepage, 'https://github.com/CJVlady/shopmonkey-mcp-server#readme');
@@ -226,7 +226,7 @@ describe('Private v3 release metadata', () => {
     const root = join(__dirname, '..', '..');
     const readme = readFileSync(join(root, 'README.md'), 'utf8');
     assert.match(readme, /\*\*Every documented Shopmonkey v3 route \(390 of 390\)\*\*/);
-    assert.match(readme, /\*\*71 legacy tools\*\*/);
-    assert.match(readme, /\*\*64 read-only tools\*\* by default/);
+    assert.match(readme, /\*\*73 legacy tools\*\*/);
+    assert.match(readme, /\*\*65 read-only tools\*\* by default/);
   });
 });

@@ -212,7 +212,9 @@ messages, every appointment create or change (Shopmonkey does not document wheth
 customer when the notify flags are left out), webhook registrations (they send shop events to an outside URL),
 user and role changes, and every web-app write from the census.
 The legacy `create_payment`, `create_appointment`, `update_appointment`, `create_webhook`, `update_webhook`,
-`delete_webhook`, `delete_canned_service` and `remove_canned_service_*` tools need it too. A delete that answers
+`delete_webhook`, `delete_canned_service` and `remove_canned_service_*` tools need it too. One payment needs no approval: `record_internal_payment` settles the
+shop's own invoice (customer = a Fleet customer named exactly like the location), whole balance only; a wrong one is
+taken back with `delete_payment`, which does need it. A delete that answers
 `{ success: true }` without data is reported as done; it is not read back. `confirm` is set by the
 calling model: it is a deliberate second step after asking the owner, not proof that the owner approved.
 

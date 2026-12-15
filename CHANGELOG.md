@@ -18,6 +18,19 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.9.0] — 2026-12-15
+
+### Added
+- **`record_internal_payment`**: closes the shop's own invoice as internal (one manual payment, type Other, note
+  "Internal", for the whole balance; no money moves) without the owner form. The owner chose this exception on
+  2026-12-15: he closes recon cars by voice, where a form cannot be shown, and each try ended as "did not approve".
+  Every condition is read from Shopmonkey and a missing fact refuses: status Invoice, customer of type Fleet named
+  exactly like the order's location, nothing paid and no payment on file, total and balance equal to
+  `expectedAmountCents`. Two calls at once record one payment. Reads the order back (`verified`). `create_payment`,
+  refunds, deletions and the payment routes behind `execute_api_write` keep their gate.
+- **`get_order_file`**: the order PDF as an MCP blob resource, so a client can save it and attach it to a mail.
+  `get_order_pdf` is unchanged (base64 text).
+
 ## [4.8.0] — 2026-12-15
 
 ### Added

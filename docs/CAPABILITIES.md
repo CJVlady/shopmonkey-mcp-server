@@ -142,7 +142,7 @@ so `get_order_pdf` (up to 10 MiB of base64) is left out. Tools that answer with 
 
 `evals/tool-choice.json` holds 42 shop tasks in the shop's own words with the tool a client should call first.
 `npm run eval:tools` asks a model (needs `ANTHROPIC_API_KEY`; `EVAL_MODEL`, default `claude-haiku-5-5`) with the full
-169-tool list and the server instructions; `--prompt` and `--score` run it with any other model or agent (exit 2 means
+171-tool list and the server instructions; `--prompt` and `--score` run it with any other model or agent (exit 2 means
 nothing was run). On 2026-12-15 an agent on a Haiku model, given only the `--prompt` file (tool list and instructions),
 picked an accepted tool for 42 of 42 tasks. The accepted answers were written by the author of the tool descriptions and
 allow one to three tools per task, so this is a regression check on descriptions, not an independent benchmark.
@@ -247,12 +247,13 @@ Path parameters are top-level arguments; body fields go inside `body`, query par
 
 ---
 
-### Work Orders (5 tools)
+### Work Orders (6 tools)
 
 | Tool | Description | Use Case |
 |------|-------------|----------|
 | `list_orders` | List work orders with filters (status, customer, location). Valid statuses: `Estimate`, `RepairOrder`, `Invoice` | Core MCP — browse/filter shop work |
 | `get_order` | Get full work order details including line items and totals | Core MCP — deep dive on a specific job |
+| `get_order_file` | The order PDF (`documentType`, default invoice) as an MCP blob resource a client can save; `get_order_pdf` gives base64 text | Core MCP — mail a copy of an invoice |
 | `create_order` | Create a new work order | Core MCP — open new jobs via chat |
 | `update_order` | Update work order fields (status, assignment, notes) | Core MCP — advance jobs through workflow |
 | `add_service_to_order` | Add a service or canned-service template to an order | Core MCP — prepare scoped work on an existing order |
@@ -309,13 +310,14 @@ API reference: [Vehicle resources](https://shopmonkey.dev/resources/vehicle)
 
 API reference: [Appointment resources](https://shopmonkey.dev/resources/appointment)
 
-### Payments (3 tools)
+### Payments (4 tools)
 
 | Tool | Description | Use Case |
 |------|-------------|----------|
 | `list_payments` | List payments for an order | Core MCP — payment history |
 | `get_payment` | Get payment details | Core MCP — payment verification |
 | `create_payment` | Record a manual payment through `POST /integration/payment/manual/charge` (`amountCents` — integer cents, e.g., $150.50 = `15050`; `paymentType` such as `Cash`, `Card`, `Check`, `Reconditioning`; requires `confirm: true`) | Core MCP — record payments via chat |
+| `record_internal_payment` | Record the whole balance of the shop's own invoice as Other / \"Internal\" without the owner form; refuses a customer's order, an estimate or RO, a part-paid order and any amount other than `expectedAmountCents`; reads the order back (`verified`) | Core MCP — close a recon order |
 
 > **Important:** All money values use integer cents with `*Cents` field naming. Never send decimal dollar amounts.
 
@@ -458,12 +460,12 @@ Listed in read-only mode.
 
 | Resource Group | Tools | Primary Pattern |
 |---------------|-------|-----------------|
-| Work Orders | 4 | Core MCP |
+| Work Orders | 6 | Core MCP |
 | Customers | 6 | Core MCP |
 | Vehicles | 7 | Core MCP |
 | Inventory & Parts | 4 | Core MCP |
 | Appointments | 4 | Core MCP |
-| Payments | 3 | Core MCP |
+| Payments | 4 | Core MCP |
 | Technicians & Labor | 5 | Core MCP |
 | Services & Canned Services | 23 | Core MCP |
 | Webhooks | 5 | **Webhook/Event** |
@@ -475,4 +477,4 @@ Listed in read-only mode.
 | Shop workflow tools | 72 | Core MCP (7 use web app routes, see above) |
 | Help center | 3 | Shopmonkey's own documentation, live |
 | Server status and write journal | 2 | Operations — no Shopmonkey call |
-| **Total** | **169** | |
+| **Total** | **171** | |

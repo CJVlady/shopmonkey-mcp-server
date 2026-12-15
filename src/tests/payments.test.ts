@@ -197,3 +197,101 @@ describe('create_payment', () => {
     assert.equal(body.hackerField, undefined);
   });
 });
+
+// ─── record_internal_payment ──────────────────────────────────────────────────
+
+describe('record_internal_payment', () => {
+  beforeEach(() => { process.env.SHOPMONKEY_API_KEY = 'test-key-123'; delete process.env.SHOPMONKEY_LOCATION_ID; });
+  afterEach(() => { globalThis.fetch = originalFetch; delete process.env.SHOPMONKEY_API_KEY; if (originalLocationId) process.env.SHOPMONKEY_LOCATION_ID = originalLocationId; });
+
+  const house = { customerType: 'Fleet', companyName: 'Test Motors Inc.' };
+  const invoice = { id: 'ord-1', number: '5701', locationId: 'loc-1', status: 'Invoice', deleted: false, hasPayments: false, paid: false, totalCostCents: 36928, remainingCostCents: 36928, paidCostCents: 0, customer: house };
+  const at = (url: string) => new URL(url).pathname.replace(/^.*\/v3/, '');
+
+  /** A shop that answers by route; the charge settles the order unless `sticks`. */
+  function shop(order: Record<string, unknown> = {}, opts: { payments?: unknown[]; sticks?: boolean; chargeStatus?: number; blindAfter?: boolean } = {}) {
+    capturedRequests = [];
+    let now: Record<string, unknown> = { ...invoice, ...order };
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = init?.method ?? 'GET';
+      capturedRequests.push({ url, method, headers: {}, body: init?.body ? String(init.body) : undefined });
+      const path = at(url);
+      if (path === '/integration/payment/manual/charge') {
+        if (opts.chargeStatus) return new Response(JSON.stringify({ success: false, message: 'no' }), { status: opts.chargeStatus });
+        if (!opts.sticks) now = { ...now, paid: true, hasPayments: true, remainingCostCents: 0, paidCostCents: now.totalCostCents };
+        return new Response(JSON.stringify({ success: true, data: { id: 'pay-1' } }), { status: 200 });
+      }
+      if (opts.blindAfter && charges().length) return new Response('{}', { status: 400 });
+      const data = path === '/integration/payment/search' ? opts.payments ?? [] : path === '/location' ? [{ id: 'loc-1', name: 'Test Motors Inc.' }, { id: 'loc-2', name: 'Other' }] : now;
+      return new Response(JSON.stringify({ success: true, data }), { status: 200 });
+    }) as typeof fetch;
+  }
+  const call = (args: Record<string, unknown> = {}) => payments.handlers.record_internal_payment({ orderId: 'ord-1', expectedAmountCents: 36928, ...args });
+  const charges = () => capturedRequests.filter(r => at(r.url) === '/integration/payment/manual/charge');
+
+  it("records the whole balance of the shop's own invoice as Other / Internal and reads the order back", async () => {
+    shop();
+    const r = await call();
+    assert.deepEqual(JSON.parse(r.content[0].text), { recorded: true, verified: true, paymentId: 'pay-1', orderId: 'ord-1', number: '5701', amountCents: 36928 });
+    assert.equal(charges().length, 1);
+    const body = JSON.parse(charges()[0].body!);
+    assert.ok(!Number.isNaN(Date.parse(body.recordedDate)));
+    assert.deepEqual({ ...body, recordedDate: undefined }, { orderId: 'ord-1', amountCents: 36928, paymentType: 'Other', note: 'Internal', provider: 'Manual', recordedDate: undefined });
+  });
+
+  it('refuses everything else before any write', async () => {
+    const cases: Array<[string, Record<string, unknown>, Parameters<typeof shop>[1]?, Record<string, unknown>?]> = [
+      ['a customer', { customer: { customerType: 'Customer', companyName: null, firstName: 'A' } }],
+      ['a person with the shop name', { customer: { customerType: 'Customer', companyName: 'Test Motors Inc.' } }],
+      ['another fleet', { customer: { customerType: 'Fleet', companyName: 'Test Motors Inc. of Ohio' } }],
+      ["another location's name", { customer: { customerType: 'Fleet', companyName: 'Other' } }],
+      ['an unknown location', { locationId: 'loc-9' }],
+      ['no customer', { customer: null }],
+      ['an estimate', { status: 'Estimate' }],
+      ['a repair order', { status: 'RepairOrder' }],
+      ['deleted', { deleted: true }],
+      ['another order came back', { id: 'ord-2' }],
+      ['part paid', { paidCostCents: 100, remainingCostCents: 36828 }],
+      ['already paid', { paid: true, remainingCostCents: 0, paidCostCents: 36928 }],
+      ['balance unknown', { remainingCostCents: null }],
+      ['another total', { totalCostCents: 50000, remainingCostCents: 50000 }],
+      ['a payment on file', {}, { payments: [{ id: 'old' }] }],
+      ['a wrong expected amount', {}, {}, { expectedAmountCents: 36900 }],
+    ];
+    for (const [name, order, opts, args] of cases) {
+      shop(order, opts);
+      const r = await call(args);
+      assert.equal(r.isError, true, name);
+      assert.match(r.content[0].text, /nothing was recorded/, name);
+      assert.equal(charges().length, 0, name);
+    }
+  });
+
+  it('refuses a missing id or an amount that is not whole cents, without a request', async () => {
+    for (const args of [{ orderId: '' }, { expectedAmountCents: undefined }, { expectedAmountCents: 369.28 }, { expectedAmountCents: 0 }, { expectedAmountCents: '36928' }]) {
+      shop();
+      assert.equal((await call(args)).isError, true);
+      assert.equal(capturedRequests.length, 0);
+    }
+  });
+
+  it('two calls at once record one payment', async () => {
+    shop();
+    const both = await Promise.all([call(), call()]);
+    assert.equal(both.filter(r => r.isError).length, 1);
+    assert.equal(charges().length, 1);
+  });
+
+  it('says verified: false when the order does not read as paid, and frees the order after a failure', async () => {
+    shop({}, { sticks: true });
+    assert.equal(JSON.parse((await call()).content[0].text).verified, false);
+    shop({}, { blindAfter: true });
+    const blind = JSON.parse((await call()).content[0].text);
+    assert.deepEqual([blind.recorded, blind.verified], [true, false], 'a failed read-back does not hide the payment');
+    shop({}, { chargeStatus: 400 });
+    await assert.rejects(call());
+    shop();
+    assert.equal(JSON.parse((await call()).content[0].text).verified, true);
+  });
+});

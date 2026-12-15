@@ -1,7 +1,8 @@
 import type { Tool } from '../types/tools.js';
 import { shopmonkeyRequest, sanitizePathParam, getDefaultLocationId } from '../client.js';
 import type { Order } from '../types/shopmonkey.js';
-import type { ToolHandlerMap } from '../types/tools.js';
+import type { ToolHandlerMap, ToolResponse } from '../types/tools.js';
+import type { BinaryPayload } from '../client.js';
 import { orderWindow } from './order-window.js';
 import { pickFields } from '../types/tools.js';
 
@@ -33,6 +34,19 @@ export const definitions: Tool[] = [
         id: { type: 'string', description: 'The work order ID' },
       },
       required: ['id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_order_file',
+    description: 'The PDF of one order as a file (an MCP blob resource), so the client can save it or attach it to a mail; get_order_pdf gives the same PDF as base64 text.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        orderId: { type: 'string', description: 'The ID (not the number) of the order' },
+        documentType: { type: 'string', enum: ['invoice', 'estimate', 'repairOrder', 'worksheet', 'inspection'], description: 'Which document (default invoice)' },
+      },
+      required: ['orderId'],
       additionalProperties: false,
     },
   },
@@ -118,6 +132,18 @@ export const handlers: ToolHandlerMap = {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const data = await shopmonkeyRequest<Order>('GET', `/order/${sanitizePathParam(String(args.id))}`);
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+  },
+
+  async get_order_file(args) {
+    if (!args.orderId) return { content: [{ type: 'text', text: 'Error: orderId is required' }], isError: true };
+    const type = args.documentType === undefined ? 'invoice' : String(args.documentType);
+    const orderId = String(args.orderId);
+    const file = await shopmonkeyRequest<BinaryPayload>('GET', `/order/${sanitizePathParam(orderId)}/pdf`, undefined, { document_type: type });
+    if (!file?.base64 || !/^application\/pdf/i.test(file.contentType)) return { content: [{ type: 'text', text: 'Error: Shopmonkey did not answer with a PDF' }], isError: true };
+    return { content: [
+      { type: 'text', text: JSON.stringify({ orderId, documentType: type, mimeType: 'application/pdf', byteLength: file.byteLength }) },
+      { type: 'resource', resource: { uri: `shopmonkey-file://order/${encodeURIComponent(orderId)}/${type}.pdf`, mimeType: 'application/pdf', blob: file.base64 } },
+    ] } as unknown as ToolResponse;
   },
 
   async create_order(args) {
