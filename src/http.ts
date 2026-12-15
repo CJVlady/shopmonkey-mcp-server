@@ -19,7 +19,7 @@ import { requestLog, securityHeaders } from './http-security.js';
 import { statusSnapshot } from './tools/status.js';
 import { initTelemetry, reportException, flushTelemetry } from './telemetry.js';
 import { initJournal, runAsCaller, closeJournal, type Caller } from './journal.js';
-import { originPolicy, originRefusal, noteOriginRefusal } from './origin.js';
+import { originPolicy, originRefusal, noteOriginRefusal, refusalSites } from './origin.js';
 
 // Optional static bearer token, kept for curl/CI and non-OAuth clients.
 // Unlike the previous behaviour, leaving it unset no longer opens the server:
@@ -79,6 +79,7 @@ async function main(): Promise<void> {
   const serveMcp = toNodeHandler(mcpHandler, { onerror: logError, maxRequestBodySize: 4 * 1024 * 1024 });
 
   const policy = originPolicy();
+  for (const entry of policy.dropped) process.stderr.write(`Ignoring unusable allow-list entry ${entry}\n`);
   const httpServer = createHTTPServer(async (req, res) => {
     const startedAt = Date.now();
     const requestId = randomUUID();
@@ -129,7 +130,8 @@ async function main(): Promise<void> {
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
     const refusal = originRefusal(host, origin, policy);
     if (refusal) {
-      noteOriginRefusal(refusal, host, origin);
+      noteOriginRefusal(refusal);
+      process.stderr.write(`${JSON.stringify({ requestId, refused: refusal, ...refusalSites(host, origin) })}\n`);
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'forbidden', error_description: `${refusal}: this server answers only its own address` }));
       return;

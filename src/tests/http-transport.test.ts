@@ -162,9 +162,9 @@ describe('HTTP Transport — smoke test', () => {
     const evilOrigin = await send({ Host: 'bridge.example.com', Origin: 'http://evil.example.com' });
     assert.equal(evilOrigin.status, 403);
     assert.match(evilOrigin.body, /origin not allowed/);
-    assert.notEqual((await send({ Host: 'bridge.example.com' })).status, 403);
-    assert.notEqual((await send({ Host: 'bridge.example.com', Origin: 'https://claude.ai' })).status, 403);
-    assert.notEqual((await send({ Host: `localhost:${serverPort}` })).status, 403);
+    assert.equal((await send({ Host: 'bridge.example.com' })).status, 200);
+    assert.equal((await send({ Host: 'bridge.example.com', Origin: 'https://claude.ai' })).status, 200);
+    assert.equal((await send({ Host: `localhost:${serverPort}` })).status, 200);
     // The guard covers the MCP endpoint only: probes and OAuth pages still answer.
     const health = await fetch(`http://localhost:${serverPort}/health`, { headers: { Origin: 'http://evil.example.com' } });
     assert.equal(health.status, 200);

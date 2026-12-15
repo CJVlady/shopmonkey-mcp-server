@@ -32,8 +32,9 @@ that terminates TLS, and set `MCP_AUTH_TOKEN` so the bearer check is active.
 
 ### MCP conformance and OAuth choices
 
-The official conformance suite passes everything this server offers: initialize, ping, tools/list, tool results and
-errors, resources/list, prompts/list and the DNS-rebinding check. The rest fail by design (`conformance-baseline.yml`):
+The official conformance suite passes everything this server offers: initialize, ping, tools/list, tool errors,
+resources/list, prompts/list and the DNS-rebinding check (tools-call-simple-text also passes, but only because the
+suite's fixture tool does not exist here and the "Unknown tool" text is all it checks). The rest fail by design (`conformance-baseline.yml`):
 no logging, completions, resource subscriptions, progress or sampling; stateless, so no resumable SSE sessions; and
 scenarios that call the suite's own fixture tools, prompts and resources by name.
 

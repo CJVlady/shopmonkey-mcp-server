@@ -5,7 +5,9 @@ import { createServer as createHttpServer } from 'node:http';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 
-process.env.SHOPMONKEY_API_KEY ??= 'conformance-placeholder';
+// Always the placeholder: this server has no auth, so it must never hold a real key.
+process.env.SHOPMONKEY_API_KEY = 'conformance-placeholder';
+delete process.env.MCP_ENABLE_WRITES;
 const { createServer } = await import('../dist/server.js');
 const { originPolicy, originRefusal } = await import('../dist/origin.js');
 

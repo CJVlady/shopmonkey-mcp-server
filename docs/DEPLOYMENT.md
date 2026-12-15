@@ -156,12 +156,17 @@ shows `rateLimit`, `pace` and `circuit`.
 
 ## Host and Origin check
 
-The MCP endpoint answers only requests addressed to its own host (`EXTERNAL_URL`, or loopback for local runs), and
-refuses any request whose `Origin` header names another site: 403 `host not allowed` or `origin not allowed`, before the
-token is checked. This stops DNS rebinding (MCP transport spec: servers must validate `Origin`). Server-side clients
-(Claude, ChatGPT, scripts) send no `Origin` and pass. `/health`, `/ready` and the OAuth pages are not checked.
-`server_status.originGuard` counts refusals and shows the last one; a legitimate browser client that lands there goes
-into `MCP_ALLOWED_ORIGINS`.
+The MCP endpoint answers only requests addressed to its own host (`EXTERNAL_URL`'s, plus loopback names, which Railway's
+edge never routes) and refuses any request whose `Origin` header names another site: 403 `host not allowed` or
+`origin not allowed`, before the token is checked. This stops DNS rebinding (MCP transport spec: servers must validate
+`Origin`). A request with no `Origin` passes; Claude's and ChatGPT's connectors call from their servers, and their web
+origins are allowed in case they ever call from a browser. `/health`, `/ready` and the OAuth pages are not checked.
+`server_status.originGuard` counts refusals with the reason and time; the server log names the refused host and origin
+(only well-formed names; anything else is logged as `(invalid)`). A legitimate caller that lands there goes into
+`MCP_ALLOWED_HOSTS` or `MCP_ALLOWED_ORIGINS`; unusable entries in those lists are named in the log at start.
+
+After a deploy, check that the MCP endpoint does not answer 403: `curl -s -o /dev/null -w '%{http_code}' -X POST
+"$EXTERNAL_URL/"` must print 401 (no token), not 403. `/ready` cannot catch a proxy that changes the `Host` header.
 
 ## MCP conformance
 

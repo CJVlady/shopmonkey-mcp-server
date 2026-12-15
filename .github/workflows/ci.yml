@@ -6,12 +6,17 @@ on:
   pull_request:
     branches: [master]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -30,6 +35,7 @@ jobs:
       # The official MCP conformance suite against the built server; conformance-baseline.yml says which scenarios
       # fail by design (capabilities not offered, the suite's own fixtures) and why.
       - name: MCP conformance
+        timeout-minutes: 6
         run: npm run conformance
 
       # Railway runs `npm test` during the build with the service variables set.
