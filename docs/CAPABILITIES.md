@@ -157,7 +157,7 @@ API reference: [Customer resources](https://shopmonkey.dev/resources/customer)
 |------|-------------|----------|
 | `list_vehicles_for_customer` | List all vehicles belonging to a specific customer | Core MCP — see a customer's fleet |
 | `lookup_vehicle_by_vin` | Look up a vehicle by VIN number | Core MCP — instant VIN decode in chat |
-| `lookup_vehicle_by_plate` | Look up a vehicle by license plate and region | Core MCP — plate lookup for check-in |
+| `lookup_vehicle_by_plate` | Check a plate with Shopmonkey's validator (US, CA, MX or PR) | Core MCP — answers accepted or an error; it does not search your vehicles |
 | `list_vehicle_owners` | List owners associated with a vehicle | Core MCP — ownership chain for used vehicles |
 | `get_vehicle` | Get full vehicle details | Core MCP — review vehicle specs and history |
 | `create_vehicle` | Add a vehicle (optionally linked to customer) | Core MCP — register new vehicles |

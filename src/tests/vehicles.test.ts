@@ -217,10 +217,33 @@ describe('lookup_vehicle_by_plate', () => {
 
   it('sends GET /vehicle/license_plate/:region/:plate', async () => {
     setupMock(mockSuccess({ id: 'veh-1' }));
-    const result = await vehicles.handlers.lookup_vehicle_by_plate({ region: 'US-OR', plate: 'ABC123' });
+    const result = await vehicles.handlers.lookup_vehicle_by_plate({ region: 'US', plate: 'ABC123' });
     assert.equal(capturedRequests[0].method, 'GET');
-    assert.ok(capturedRequests[0].url.includes('/vehicle/license_plate/US-OR/ABC123'));
+    assert.ok(capturedRequests[0].url.includes('/vehicle/license_plate/US/ABC123'));
     assert.ok(!result.isError);
+  });
+
+  it('drops a state suffix: the validator takes the country only', async () => {
+    setupMock({ status: 200, body: { success: true } });
+    await vehicles.handlers.lookup_vehicle_by_plate({ region: 'us-or', plate: 'ABC123' });
+    assert.ok(capturedRequests[0].url.includes('/vehicle/license_plate/US/ABC123'));
+  });
+
+  it('a plate answered with success alone is reported as accepted, not as an error (live 2026-12-15)', async () => {
+    setupMock({ status: 200, body: { success: true } });
+    const result = await vehicles.handlers.lookup_vehicle_by_plate({ region: 'US', plate: 'TEST123' });
+    assert.ok(!result.isError, result.content[0].text);
+    const answer = JSON.parse(result.content[0].text);
+    assert.equal(answer.accepted, true);
+    assert.equal(answer.region, 'US');
+  });
+
+  it('refuses a region the validator does not take, without calling Shopmonkey', async () => {
+    setupMock(mockSuccess({}));
+    const result = await vehicles.handlers.lookup_vehicle_by_plate({ region: 'DE', plate: 'ABC123' });
+    assert.ok(result.isError);
+    assert.match(result.content[0].text, /US, CA, MX, PR/);
+    assert.equal(capturedRequests.length, 0);
   });
 
   it('returns an error when region is missing', async () => {
@@ -230,7 +253,7 @@ describe('lookup_vehicle_by_plate', () => {
   });
 
   it('returns an error when plate is missing', async () => {
-    const result = await vehicles.handlers.lookup_vehicle_by_plate({ region: 'US-OR' });
+    const result = await vehicles.handlers.lookup_vehicle_by_plate({ region: 'US' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('plate is required'));
   });

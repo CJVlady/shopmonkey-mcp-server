@@ -106,7 +106,8 @@ export const LIVE_NOTES: Record<string, string> = {
   'GET /purchase_order/cart/order': 'provider is a list; give it as an array, sent as repeated keys.',
   'GET /role/:id': 'Built-in roles from GET /role answer 404 here; company roles read normally.',
   'GET /message_template/:id': 'Answered 404 "Resource not found" for every template id from GET /message_template in the NWM account; read templates from the list.',
-  'GET /workflow/core_charge': 'Timed out (504) twice on the NWM account; use GET /workflow/part and /workflow/tire for the board instead.',
+  'GET /workflow/core_charge':
+    'Fails at Shopmonkey on the NWM account (checked 2026-12-15): unfiltered it times out (504), and every filter is refused with ORM-c8f935 "Unsupported filter key" (ids, id, status, orderId, partId, vendorId, referenceId, createdDate, amountCents, workflowStatusId, locationId, companyId). Use GET /workflow/part for parts on the board and POST /part_return/search for core returns.',
 };
 
 export interface RouteQuery {

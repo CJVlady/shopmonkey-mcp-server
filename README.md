@@ -112,7 +112,7 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 |------|-------------|
 | `list_vehicles_for_customer` | List all vehicles for a specific customer |
 | `lookup_vehicle_by_vin` | Look up a vehicle by VIN number |
-| `lookup_vehicle_by_plate` | Look up a vehicle by license plate and region |
+| `lookup_vehicle_by_plate` | Check a plate with Shopmonkey's validator (region US, CA, MX or PR); it does not search your vehicles |
 | `list_vehicle_owners` | List owners associated with a vehicle |
 | `get_vehicle` | Get full vehicle details |
 | `create_vehicle` | Add a vehicle (optionally linked to a customer) |

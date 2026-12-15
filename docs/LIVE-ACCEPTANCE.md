@@ -3,6 +3,16 @@
 Account: Northwest Motors (Shopmonkey, plan Clever). Run from CJ's signed-in Chrome on the MacBook on 2026-12-14,
 finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v3.0.1.
 
+## Run 5: plate, core charges and the orderby format (v3.3.1), 6:55 PM CT
+
+Through the deployed server, Google sign-in, from the cloud workspace driver (calls 1.2 s apart). Fixes in 3.3.2.
+
+| Check | Result |
+|---|---|
+| `GET /vehicle/license_plate/US/TEST123`, `lookup_vehicle_by_plate` | Shopmonkey answered success with no data (it is a validator, like the VIN route) and 3.3.1 reported a failed read. 3.3.2 answers "accepted" |
+| `GET /order` with `orderby` | `createdDate desc` refused (API-2aff8c "Unable to parse orderby"); `{"createdDate":"desc"}` gives order 5797 (newest), `{"createdDate":"asc"}` gives order 1017 (oldest). `GET /workflow/part` takes the same JSON form |
+| `GET /workflow/core_charge` | Every filter refused with ORM-c8f935 "Unsupported filter key": `ids`, `id`, `status`, `orderId`, `partId`, `vendorId`, `referenceId`, `createdDate`, `amountCents`, `workflowStatusId`, `locationId`, `companyId`. With no filter (limit 1, JSON orderby) it times out. The route cannot be used on this account; a Shopmonkey defect |
+
 ## Run 4: the help center and the remaining read routes (v3.3.0), 6:49 PM CT
 
 Through the deployed server, Google sign-in, from a small driver in the cloud workspace (Shopmonkey calls 1.2 s

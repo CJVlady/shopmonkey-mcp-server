@@ -4,6 +4,9 @@ import type { Vehicle } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { pickFields } from '../types/tools.js';
 
+/** Regions the plate validator takes (shopmonkey.dev, Vehicle: Validate License Plate). */
+const PLATE_REGIONS = ['US', 'CA', 'MX', 'PR'] as const;
+
 export const definitions: Tool[] = [
   {
     name: 'get_vehicle',
@@ -72,11 +75,11 @@ export const definitions: Tool[] = [
   },
   {
     name: 'lookup_vehicle_by_plate',
-    description: 'Look up a vehicle in Shopmonkey by its license plate and region.',
+    description: 'Check a license plate with Shopmonkey\'s plate validator (GET /vehicle/license_plate/:region/:plate). Shopmonkey answers success (accepted, with no vehicle record) or an error; it does not search the shop\'s vehicles.',
     inputSchema: {
       type: 'object' as const,
       properties: {
-        region: { type: 'string', description: 'Region/state code (e.g., US-CA, US-TX)' },
+        region: { type: 'string', enum: [...PLATE_REGIONS], description: 'Country: US, CA, MX or PR' },
         plate: { type: 'string', description: 'License plate number' },
       },
       required: ['region', 'plate'],
@@ -136,8 +139,14 @@ export const handlers: ToolHandlerMap = {
   async lookup_vehicle_by_plate(args) {
     if (!args.region) return { content: [{ type: 'text', text: 'Error: region is required' }], isError: true };
     if (!args.plate) return { content: [{ type: 'text', text: 'Error: plate is required' }], isError: true };
-    const data = await shopmonkeyRequest<Vehicle>('GET', `/vehicle/license_plate/${sanitizePathParam(String(args.region))}/${sanitizePathParam(String(args.plate))}`);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    const region = String(args.region).toUpperCase().split('-')[0];
+    if (!(PLATE_REGIONS as readonly string[]).includes(region)) {
+      return { content: [{ type: 'text', text: `Error: region must be one of ${PLATE_REGIONS.join(', ')}` }], isError: true };
+    }
+    const plate = String(args.plate);
+    const { data } = await shopmonkeyRequestWithMeta<Vehicle | null>('GET', `/vehicle/license_plate/${region}/${sanitizePathParam(plate)}`, undefined, undefined, { emptyReadIsAnswer: true });
+    const answer = data ?? { region, plate, accepted: true, note: 'Shopmonkey\'s plate validator answered success and returned no vehicle record.' };
+    return { content: [{ type: 'text', text: JSON.stringify(answer, null, 2) }] };
   },
 
   async list_vehicle_owners(args) {
