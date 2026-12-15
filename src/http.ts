@@ -57,7 +57,8 @@ async function main(): Promise<void> {
   // Shopmonkey error text, none of which should reach an HTTP caller, who gets the SDK's generic JSON-RPC error.
   const logError = (error: Error): void => { process.stderr.write(`MCP request error: ${error.message}\n`); };
   const mcpHandler = createMcpHandler(() => createServer(), { legacy: 'stateless', onerror: logError });
-  const serveMcp = toNodeHandler(mcpHandler, { onerror: logError });
+  // 4 MiB, stated here rather than left to the adapter's default.
+  const serveMcp = toNodeHandler(mcpHandler, { onerror: logError, maxRequestBodySize: 4 * 1024 * 1024 });
 
   const httpServer = createHTTPServer(async (req, res) => {
     const startedAt = Date.now();

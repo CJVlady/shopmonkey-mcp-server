@@ -207,6 +207,26 @@ const modernCall = (method: string, params: Record<string, unknown> = {}) =>
 
 const toolResult = (reply: RpcReply) => ({ content: reply.message.result?.content, isError: reply.message.result?.isError });
 
+describe('HTTP Transport — no request reaches the MCP handler without a token, in either era', () => {
+  const modernBody = (method: string) => JSON.stringify({
+    jsonrpc: '2.0', id: 1, method,
+    params: { _meta: { 'io.modelcontextprotocol/protocolVersion': MODERN, 'io.modelcontextprotocol/clientCapabilities': {}, 'io.modelcontextprotocol/clientInfo': { name: 'no-token', version: '1' } } },
+  });
+  for (const [label, init, path] of [
+    ['a 2026-07-28 tools/list', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': MODERN, 'Mcp-Method': 'tools/list' }, body: modernBody('tools/list') }, '/'],
+    ['a 2026-07-28 server/discover', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': MODERN, 'Mcp-Method': 'server/discover' }, body: modernBody('server/discover') }, '/'],
+    ['DELETE /', { method: 'DELETE' }, '/'],
+    ['GET /mcp', { method: 'GET', headers: { Accept: 'text/event-stream' } }, '/mcp'],
+    ['POST /mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }, '/mcp'],
+  ] as const) {
+    it(`${label} without a token gets 401`, async () => {
+      const response = await fetch(`http://localhost:${serverPort}${path}`, init as RequestInit);
+      assert.equal(response.status, 401, label);
+      await response.text();
+    });
+  }
+});
+
 describe('HTTP Transport — protocol 2026-07-28 and 2025 clients on one endpoint', () => {
   it('a 2026-07-28 client (SDK, pinned) discovers, lists and calls a tool without initialize', async () => {
     const client = new Client({ name: 'modern-fixture', version: '1' }, { versionNegotiation: { mode: { pin: MODERN } } });
