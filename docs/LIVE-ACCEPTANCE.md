@@ -24,8 +24,8 @@ The first attempt of this run (unpaced) hit Shopmonkey's rate limit with `Retry-
 then failed fast with "the request was not run", and nothing was written (the test customer was never created). The
 limit is not published by Shopmonkey; bulk runs need pacing.
 
-Found by this run and fixed in 3.2.1: VIN validation (`GET /vehicle/vin/:vin`) answers `success` alone, as
-documented, and an unknown SKU answers with no match; the MCP reported both as failed reads.
+Found by this run and fixed in 3.2.1: VIN validation (`GET /vehicle/vin/:vin`) answers `success` alone when it
+accepts a VIN, as documented, and an unknown SKU answers with no match; the MCP reported both as failed reads.
 
 ## Run 2: through the deployed server with Google sign-in (v3.1.1), 5:46 PM CT
 

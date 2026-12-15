@@ -494,12 +494,20 @@ test('VIN validation and SKU checks answered with success alone come back as ans
   replies = [{ body: { success: true } }];
   const vin = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /vehicle/vin/:vin', pathParams: { vin: '1FTFW1ET0BFC12345' } } });
   assert.notEqual(vin.isError, true, text(vin));
-  assert.match(text(vin), /the VIN is valid/);
+  assert.match(text(vin), /accepted the VIN/);
 
   replies = [{ body: { success: true } }];
   const sku = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'POST /inventory_part/sku_exists', body: { sku: 'NOPE' } } });
   assert.notEqual(sku.isError, true, text(sku));
-  assert.match(text(sku), /no inventory part has this SKU/);
+  assert.match(text(sku), /no inventory part, active or soft-deleted/);
+
+  replies = [{ body: { success: true } }];
+  const tire = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'POST /inventory_tire/sku_exists', body: { sku: 'NOPE' } } });
+  assert.match(text(tire), /no inventory tire/);
+
+  replies = [{ body: { success: true, data: { id: 'p', name: 'Filter', deleted: false } } }];
+  const match = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'POST /inventory_part/sku_exists', body: { sku: 'F1' } } });
+  assert.doesNotMatch(text(match), /meaning/, 'a match carries no empty-answer meaning');
 
   replies = [{ body: { success: true } }];
   const other = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /order/:id', pathParams: { id: 'o' } } });

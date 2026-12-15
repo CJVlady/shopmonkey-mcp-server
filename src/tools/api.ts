@@ -52,9 +52,9 @@ export interface ExecuteOptions extends RouteInput {
 // Reads whose success can carry no data, by the published reference or as seen live: the answer itself is "yes" or
 // "no match", so an empty success is returned with its meaning instead of failing as an incomplete read.
 const EMPTY_READ_ANSWERS: Record<string, string> = {
-  'GET /vehicle/vin/:vin': 'success with no data: the VIN is valid (an invalid VIN is refused with an error)',
-  'POST /inventory_part/sku_exists': 'success with no data: no inventory part has this SKU',
-  'POST /inventory_tire/sku_exists': 'success with no data: no inventory tire has this SKU',
+  'GET /vehicle/vin/:vin': 'success with no data: Shopmonkey accepted the VIN (its validator answers success alone)',
+  'POST /inventory_part/sku_exists': 'success with no data: Shopmonkey reports no inventory part, active or soft-deleted, with this SKU',
+  'POST /inventory_tire/sku_exists': 'success with no data: Shopmonkey reports no inventory tire, active or soft-deleted, with this SKU',
 };
 
 export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Promise<ToolResponse> {
@@ -67,7 +67,7 @@ export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Pro
   const read = routeAccess(route) === 'read';
   const { data, meta } = await shopmonkeyRequestWithMeta<unknown>(
     route.method, built.path, built.body, Object.keys(built.query).length ? built.query : undefined,
-    { allowEmptyData: !read, emptyReadIsAnswer: route.id in EMPTY_READ_ANSWERS },
+    { allowEmptyData: !read, emptyReadIsAnswer: Object.hasOwn(EMPTY_READ_ANSWERS, route.id) },
   );
   const request = { method: route.method, path: `/v3${built.path}`, query: built.query };
   if (!read) {
@@ -88,7 +88,7 @@ export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Pro
   }
   const foreign = foreignScope(data);
   if (foreign) return fail(`Shopmonkey returned a record from ${foreign}, outside the configured SHOPMONKEY_COMPANY_ID / SHOPMONKEY_LOCATION_ID scope; it is not shown.`);
-  const meaning = (data === null || data === undefined) && EMPTY_READ_ANSWERS[route.id];
+  const meaning = (data === null || data === undefined) && Object.hasOwn(EMPTY_READ_ANSWERS, route.id) && EMPTY_READ_ANSWERS[route.id];
   return ok({ route: summary(route), request, data: data ?? null, ...(meta ? { meta } : {}), ...(meaning ? { meaning } : {}) });
 }
 

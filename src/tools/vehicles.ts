@@ -61,7 +61,7 @@ export const definitions: Tool[] = [
   },
   {
     name: 'lookup_vehicle_by_vin',
-    description: 'Check a VIN with Shopmonkey\'s VIN validator (GET /vehicle/vin/:vin). Shopmonkey answers valid (success, usually with no vehicle record) or refuses an invalid VIN with an error; it does not search the shop\'s vehicles.',
+    description: 'Check a VIN with Shopmonkey\'s VIN validator (GET /vehicle/vin/:vin). Shopmonkey answers success (accepted, usually with no vehicle record) or an error; it does not search the shop\'s vehicles.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -129,7 +129,7 @@ export const handlers: ToolHandlerMap = {
   async lookup_vehicle_by_vin(args) {
     if (!args.vin) return { content: [{ type: 'text', text: 'Error: vin is required' }], isError: true };
     const { data } = await shopmonkeyRequestWithMeta<Vehicle | null>('GET', `/vehicle/vin/${sanitizePathParam(String(args.vin))}`, undefined, undefined, { emptyReadIsAnswer: true });
-    const answer = data ?? { vin: String(args.vin), valid: true, note: 'Shopmonkey accepted the VIN and returned no vehicle record (documented: the route only validates).' };
+    const answer = data ?? { vin: String(args.vin), accepted: true, note: 'Shopmonkey\'s VIN validator answered success and returned no vehicle record.' };
     return { content: [{ type: 'text', text: JSON.stringify(answer, null, 2) }] };
   },
 
