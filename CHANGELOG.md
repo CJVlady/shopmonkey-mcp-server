@@ -18,6 +18,24 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.0.1] — 2026-12-15
+
+### Added
+- What the live probe found for the web app's routes (run 8, 2026-12-15, through the deployed 3.7.0): of the 351 census
+  reads, 257 were called with the API key. 89 answered with data, 79 were served but answered with a missing
+  parameter, a feature that is not connected (QuickBooks Online, BackOffice) or no record for the id tried, 85 were
+  refused to the API key with a 403 (the app serves them only to a signed-in user: marketing campaigns, chatbot,
+  company and location-group settings, EDS, parts of MOTOR) and 4 answered "Route not found". 94 were not called: no
+  id was available (QuickBooks references, HQ records). `get_api_route` shows each result as `live`, and
+  `search_api_routes` shows its verdict.
+
+### Fixed
+- A 403 `API-472811` no longer reads as a broken key everywhere. On a web-app route the error says the app serves it
+  only to a signed-in user and to do it in the app; on a published route it names both causes (a permission the key
+  owner's role lacks, or a feature the account lacks). `server_status` sets `keyRefused` only for a 401, or for that
+  403 on a route that worked earlier in this process or on the core published routes (orders, customers, vehicles,
+  inspections, purchase orders, `GET /user/me`).
+
 ## [4.0.0] — 2026-12-15
 
 MAJOR for the SDK and protocol change, not the tool contract: the 164 tools, their arguments, results and error texts
