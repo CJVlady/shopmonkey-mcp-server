@@ -10,12 +10,12 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that wr
 
 - **Every documented Shopmonkey v3 route (390 of 390)** reachable through four catalog tools (`search_api_routes`, `get_api_route`, `get_api_data`, `execute_api_write`); path, query and top-level body fields are checked against the published contract before sending, and a test calls every route through the MCP protocol
 - **The web app's own routes too**: a census of the Shopmonkey web app's code (build 8fd85031) found 828 routes it uses that are not published; 7 are curated web-app routes behind named tools, 669 more are reachable through the same catalog tools (344 reads, 325 writes, every write behind `confirm: true`), and the other 153, which no agent should touch (API keys, sign-in, billing, payouts, card readers, credentials, Shopmonkey's staff tools, the customer portal), are refused before anything is sent, as is the published `POST /user/password`
-- Deletions, payments, customer messages, appointments, webhook registrations and user or role changes need `confirm: true`, in the catalog, workflow and legacy tools alike; with `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from another company or location are withheld
-- **72 typed shop workflow tools** (estimate lines, approvals, inspections, time clock, parts, receiving purchase orders, part and core returns, messages) on top of **71 legacy tools** and **17 scoped read tools**, plus the **4 catalog tools** (search, describe, read and write any route), **3 help center tools** that search and read Shopmonkey's official help center (support.shopmonkey.io) live, `server_status` and `get_write_journal` (what agents changed, by whom, and whether Shopmonkey confirmed it) — 168 in all
+- Deletions, payments, customer messages, appointments, webhook registrations and user or role changes need `confirm: true`, in the catalog, workflow and legacy tools alike (one exception: `record_internal_payment` for the shop's own invoices); with `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from another company or location are withheld
+- **72 typed shop workflow tools** (estimate lines, approvals, inspections, time clock, parts, receiving purchase orders, part and core returns, messages) on top of **73 legacy tools** and **17 scoped read tools**, plus the **4 catalog tools** (search, describe, read and write any route), **3 help center tools** that search and read Shopmonkey's official help center (support.shopmonkey.io) live, `server_status` and `get_write_journal` (what agents changed, by whom, and whether Shopmonkey confirmed it) — 171 in all
 - **Live-tested on the Northwest Motors account**, latest run 10 on 4.2.0 (Dec 14, 10:11 PM CT): end to end through the deployed server with Google sign-in, in both protocol eras, 28 of 28 read tools, 112 of 146 read routes answered (the rest are features off in the account, records it lacks, one rate-limit refusal and one provider timeout), 62 of 62 write steps on test records (including a purchase order created, received and deleted, and a part return and a core return taken to Refunded and deleted), 20 of 20 confirm gates held, prompts and resources answered, and every test record was removed; the web app's own reads were probed live in run 8 — see [docs/LIVE-ACCEPTANCE.md](docs/LIVE-ACCEPTANCE.md)
-- **64 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 81 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 72 workflow tools and keeps full coverage. Fixture-tested and live-tested (see docs/LIVE-ACCEPTANCE.md)
+- **65 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 82 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 72 workflow tools and keeps full coverage. Fixture-tested and live-tested (see docs/LIVE-ACCEPTANCE.md)
 - **Guidance for the client model** — `initialize` and `server/discover` return a short operating guide (where to start, when `confirm: true` is allowed, query shapes, the rate limit); every tool has a `title` and precise `readOnlyHint`, `destructiveHint` (the tools behind a confirm gate, and `receive_purchase_order`, which saves a whole PO), `idempotentHint` and `openWorldHint`; **5 prompts** run the shop's routines read-only (`shop_health`, `board_review`, `parts_and_returns`, `order_summary`, `daily_brief`); **3 resources** describe the catalog without calling Shopmonkey (`shopmonkey://catalog/summary`, `shopmonkey://route/{routeId}`, `shopmonkey://never`). See [docs/CAPABILITIES.md](docs/CAPABILITIES.md#what-a-client-sees-besides-the-tools-410)
-- **Owner approval of risky writes** — on a client that can show a form (Claude in chat, Claude Code; protocol 2026-07-28), deletions, payments and refunds, customer messages and other gated actions run only after the owner approves the exact action in an Approve / Reject form, once; elsewhere `confirm: true` after the owner's yes still applies. Every write call is journaled (`get_write_journal`)
+- **Owner approval of risky writes** — on a client that can show a form (Claude in chat, Claude Code; protocol 2026-07-28), deletions, payments (except `record_internal_payment`) and refunds, customer messages and other gated actions run only after the owner approves the exact action in an Approve / Reject form, once; elsewhere `confirm: true` after the owner's yes still applies. Every write call is journaled (`get_write_journal`)
 - **Self-monitoring** — `server_status` reports version, uptime, the last Shopmonkey success and failure (status and error code only) and any 429 cool-down without calling Shopmonkey; GitHub Actions probe `/ready` and `/health` every 30 minutes and watch the Shopmonkey web app for changed `/v3` paths weekly, each keeping one issue open while something is wrong
 - **Dual transport** — stdio for local/desktop use, Streamable HTTP for cloud deployment; both speak MCP 2026-07-28 and still serve 2025-era clients (2025-11-25, 2025-06-18, 2025-03-26) on the same entry point, built on the v2 MCP TypeScript SDK (`@modelcontextprotocol/server`)
 - Shopmonkey API key authentication (Bearer token to Shopmonkey REST API)
@@ -87,12 +87,13 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Tool Reference
 
-### Work Orders (5 tools)
+### Work Orders (6 tools)
 
 | Tool | Description |
 |------|-------------|
 | `list_orders` | Filter by number, customer, location, archive state, workflow ID or type (`Estimate`, `RepairOrder`, `Invoice`). Filtered queries check the entire available list. |
 | `get_order` | Get full work order details |
+| `get_order_file` | The invoice, estimate or inspection PDF of an order as a file, ready to save or attach to a mail |
 | `create_order` | Create a new work order |
 | `update_order` | Update work order fields |
 | `add_service_to_order` | Add a service or canned-service template to an order |
@@ -142,13 +143,14 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 | `create_appointment` | Book a new appointment |
 | `update_appointment` | Reschedule or update an appointment |
 
-### Payments (3 tools)
+### Payments (4 tools)
 
 | Tool | Description |
 |------|-------------|
 | `list_payments` | List payments for an order |
 | `get_payment` | Get payment details |
 | `create_payment` | Record a payment (`amountCents` — integer cents, e.g., $150.50 = `15050`) |
+| `record_internal_payment` | Close the shop's own invoice as internal, without the owner form: only its whole balance, only when the customer is the shop itself |
 
 > All money values use integer cents with `*Cents` naming. Never send decimal dollar amounts.
 
@@ -320,6 +322,7 @@ Deploy `dist/http.js` with the required OAuth variables and durable `OAUTH_STATE
 | `SHOPMONKEY_BASE_URL` | No | `https://api.shopmonkey.cloud/v3` | API base URL |
 | `SHOPMONKEY_LOCATION_ID` | No | — | Default location filter for the legacy tools; for the catalog and workflow tools, a check that refuses records from another location (pass location filters in `query`/`body`) |
 | `SHOPMONKEY_COMPANY_ID` | No | — | With `SHOPMONKEY_LOCATION_ID`, enables the 17 scoped read tools that reject records from another company or location |
+| `SHOPMONKEY_HOUSE_CUSTOMER_ID` | No | — | The shop's own customer record; turns on `record_internal_payment` for its invoices. Unset, that tool refuses every order |
 | `SHOPMONKEY_TOOL_PROFILE` | No | `full` | `compact` hides the 72 workflow tools; every route stays reachable through the catalog tools |
 | `EXTERNAL_URL` | HTTP: Yes | — | Exact public HTTPS origin used as the OAuth issuer and audience |
 | `OAUTH_SIGNING_SECRET` | HTTP: Yes | — | Independent signing secret, at least 32 bytes |

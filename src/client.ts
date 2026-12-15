@@ -18,6 +18,9 @@ const MAX_WRITE_RETRY_WAIT_MS = 10_000;
 const MAX_COOL_DOWN_MS = 120_000;
 
 /** A failed Shopmonkey call, carrying the HTTP status and error code for server_status (never the body). */
+/** A Shopmonkey record ID as it may stand in a path (the same form the scoped reads accept). */
+export const RECORD_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
 export class ShopmonkeyRequestError extends Error {
   constructor(message: string, readonly status: number | null = null, readonly code: string | null = null) {
     super(message);

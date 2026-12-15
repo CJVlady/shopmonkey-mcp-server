@@ -14,7 +14,7 @@ const REPEATABLE_POST = /\/timesheet\/clock_(in|out)$/;
 
 /** Tools that create a record, move money or send something: running them twice makes a second copy. */
 export const CREATE_TOOLS: ReadonlySet<string> = new Set([
-  'create_order', 'create_payment', 'record_refund', 'create_part_return', 'create_customer', 'create_vehicle',
+  'create_order', 'create_payment', 'record_internal_payment', 'record_refund', 'create_part_return', 'create_customer', 'create_vehicle',
   'create_appointment', 'create_inspection', 'create_inventory_part', 'create_canned_service', 'create_webhook',
   'create_order_authorization', 'add_service_to_order', 'add_part_to_service', 'add_labor_to_service',
   'add_fee_to_service', 'add_tire_to_service', 'add_subcontract_to_service', 'add_internal_note', 'send_message',
@@ -22,6 +22,9 @@ export const CREATE_TOOLS: ReadonlySet<string> = new Set([
   'add_order_file', 'add_canned_service_fee', 'add_canned_service_labor', 'add_canned_service_part',
   'add_canned_service_subcontract', 'add_canned_service_tire', 'record_vehicle_mileage', 'execute_api_write',
 ]);
+
+/** One record per order by nature: repeat is not offered for it and does not open the guard. */
+export const takesRepeat = (tool: string): boolean => CREATE_TOOLS.has(tool) && tool !== 'record_internal_payment';
 
 export const REPEAT_ARGUMENT = {
   type: 'boolean',
@@ -37,7 +40,7 @@ function routeOf(tool: string, input: Record<string, unknown>): RouteSpec | unde
 
 /** Whether this call is one the guard checks: a create tool (for execute_api_write, a POST), not a dry run. */
 export function guarded(tool: string, input: Record<string, unknown>): boolean {
-  if (!CREATE_TOOLS.has(tool) || input.dryRun === true || input.repeat === true) return false;
+  if (!CREATE_TOOLS.has(tool) || input.dryRun === true || (input.repeat === true && takesRepeat(tool))) return false;
   if (tool !== 'execute_api_write') return true;
   const route = routeOf(tool, input);
   return route?.method === 'POST' && !REPEATABLE_POST.test(route.path);
@@ -101,7 +104,8 @@ export function claimCall(tool: string, input: Record<string, unknown>, now = Da
     const what = earlier.tool === tool ? `the same ${tool} with the same arguments` : `the same request, sent through ${earlier.tool},`;
     return {
       refusal: `${what} ${how} at ${when} CT${earlier.client ? ` by ${earlier.client}` : ''}; nothing was sent. `
-        + 'Read the record (get_write_journal shows the call). If a second copy is really wanted, repeat the call with repeat: true.',
+        + 'Read the record (get_write_journal shows the call).'
+        + (takesRepeat(tool) ? ' If a second copy is really wanted, repeat the call with repeat: true.' : ''),
     };
   }
   running.add(id);
