@@ -18,6 +18,42 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.6.0] — 2026-12-15
+
+### Added
+- `server_status` (read-only, listed with writes off): version, uptime, catalog counts (390 documented routes, 4 web-app
+  routes, registered and listed tools), the time and route template of the last successful Shopmonkey call and of the
+  last failure (HTTP status and error code only: no bodies, record IDs or keys), an active 429 cool-down and until when,
+  the write switch, and `keyRefused` after a 401 or a 403 `API-472811` until a call succeeds again. It never calls
+  Shopmonkey. 164 tools; 61 read-only by default, 78 with both scope IDs.
+- `uptime.yml`: every 30 minutes GETs `/ready` and `/health` (repository variable `MCP_PUBLIC_URL`, default the current
+  Railway URL); on failure it opens or updates one issue labeled `uptime` with the time (CT) and status codes, and closes
+  it when both answer 200 again. Uses only the workflow token with `issues: write`.
+- `scripts/webapp-drift.mjs` and `webapp-drift.yml`: weekly, reads app.shopmonkey.cloud's index.html, build id, the chunks
+  listed there and in `_buildManifest.js` and the lazy chunks they name, extracts every `/v3` path literal by regex (the
+  code is never run) and compares them with `src/catalog/webapp-paths.baseline.txt` (350 paths, build 5fea45ca); one issue
+  labeled `webapp-drift` stays open while they differ. `npm run webapp:update` / `webapp:check`.
+- Dependabot: weekly grouped update pull requests for npm and GitHub Actions.
+
+### Changed
+- Calls are checked against the tool's `inputSchema` before the handler runs: an argument the schema does not list
+  (where `additionalProperties` is false) or a missing required one is refused with the allowed or required names.
+  Found live: `search_api_routes({ query: "part_return" })` ignored `query` (the field is `text`) and returned all 394
+  routes. `confirm` keeps its own message.
+- A 401 from Shopmonkey now says the key is invalid, revoked or expired (or its creator was deactivated); a 403
+  `API-472811` says the key owner's role lost a permission; both say an admin creates a new key while signed in as an
+  active admin, sets `SHOPMONKEY_API_KEY` and restarts. Other 403s name both causes (a feature the account lacks, or a
+  missing role permission). Before, both were a generic "Shopmonkey API error".
+- `railway.json`: `ON_FAILURE` restarts raised from 3 to 10 (`ALWAYS` is not available on Railway's free and trial
+  plans); the `/ready` health check stays.
+- Dependencies: `@modelcontextprotocol/sdk` 1.32.2 (range raised from ^1.30.0; newest of the v1 package),
+  `dotenv` 17.4.2 → 18.0.10, `typescript` 5.9.3 → 7.0.2 (tsconfig now lists `types: ["node"]`), `@types/node` 25.9.5 →
+  25.9.13. `npm audit --omit=dev`: 0 vulnerabilities.
+- Protocol: the SDK supports 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05 and 2024-10-07; `initialize` answers the
+  client's version when supported and 2025-11-25 (the newest) otherwise, now covered by a test. The 2026-07-28 revision
+  (no `initialize`, per-request envelope, `server/discover`) is only in the v2 SDK (`@modelcontextprotocol/server`), a
+  separate migration not done here.
+
 ## [3.5.1] — 2026-12-15
 
 ### Fixed

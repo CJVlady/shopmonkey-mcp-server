@@ -85,7 +85,21 @@ curl --silent --show-error --dump-header - --output /dev/null \
 
 Expected results are `{"status":"ok"}`, `{"status":"ready"}`, and HTTP 401 with a `WWW-Authenticate` protected-resource pointer.
 
-Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 163 tools. With writes disabled, `tools/list` exposes 60 read-only tools (77 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
+Complete the OAuth flow in each approved client. With writes enabled and both scope IDs set, `tools/list` exposes all 164 tools. With writes disabled, `tools/list` exposes 61 read-only tools (78 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set) and omits write tools. Run a bounded provider read and compare its account/location identity to Shopmonkey.
+
+## Monitoring and restarts
+
+- `railway.json` restarts the service when it crashes (`ON_FAILURE`, up to 10 times; `ALWAYS` is not available on
+  Railway's free and trial plans) and gates each deploy on `/ready`. Railway checks `/ready` only while a deploy
+  goes live, not afterwards.
+- `.github/workflows/uptime.yml` probes `/ready` and `/health` every 30 minutes (three tries, 20 seconds apart). On a
+  failure it opens one issue labeled `uptime`, or updates the open one, with the time (CT) and the status codes; when
+  both answer 200 again it comments and closes it. It uses only the workflow's own token with `issues: write`. The URL
+  is the repository variable `MCP_PUBLIC_URL`, defaulting to the current Railway URL; set the variable when the URL changes.
+- The `server_status` tool shows the last Shopmonkey success and failure, a 429 cool-down and `keyRefused`, without
+  calling Shopmonkey.
+- `.github/workflows/webapp-drift.yml` compares the Shopmonkey web app's `/v3` paths with
+  `src/catalog/webapp-paths.baseline.txt` every Monday and keeps one issue labeled `webapp-drift` open while they differ.
 
 ## Controlled restart test
 

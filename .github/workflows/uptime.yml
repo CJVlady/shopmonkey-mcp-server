@@ -1,0 +1,109 @@
+name: Uptime
+
+# Probes the deployed MCP server every 30 minutes. When /ready or /health fails, it opens one issue labeled
+# `uptime` (or updates the open one) with the time and the status codes; when both answer 200 again, it
+# comments and closes that issue. No secrets: only this workflow's own token, limited to issues.
+# When the Railway URL changes, set the repository variable MCP_PUBLIC_URL (an https origin, no path).
+on:
+  schedule:
+    - cron: '7,37 * * * *'   # every 30 minutes, off the busy :00 and :30 marks
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe /ready and /health
+        id: probe
+        env:
+          BASE_URL: ${{ vars.MCP_PUBLIC_URL || 'https://shopmonkey-mcp-production-d051.up.railway.app' }}
+        run: |
+          base="${BASE_URL%/}"
+          if ! [[ "$base" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+            echo "MCP_PUBLIC_URL must be an https origin such as https://name.up.railway.app" >&2
+            exit 1
+          fi
+          probe() {
+            local code=000
+            for attempt in 1 2 3; do
+              code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 "$base$1" || true)
+              [ "$code" = 200 ] && break
+              [ "$attempt" -lt 3 ] && sleep 20
+            done
+            echo "$code"
+          }
+          ready=$(probe /ready)
+          health=$(probe /health)
+          echo "/ready -> $ready, /health -> $health"
+          ok=false
+          [ "$ready" = 200 ] && [ "$health" = 200 ] && ok=true
+          {
+            echo "ready=$ready"
+            echo "health=$health"
+            echo "ok=$ok"
+            echo "base=$base"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open, update or close the uptime issue
+        uses: actions/github-script@v9
+        env:
+          OK: ${{ steps.probe.outputs.ok }}
+          READY: ${{ steps.probe.outputs.ready }}
+          HEALTH: ${{ steps.probe.outputs.health }}
+          BASE: ${{ steps.probe.outputs.base }}
+        with:
+          script: |
+            const label = 'uptime';
+            const { owner, repo } = context.repo;
+            const at = new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium', timeStyle: 'short' }) + ' CT';
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const result = `\`/ready\` answered ${process.env.READY}, \`/health\` answered ${process.env.HEALTH}`;
+            const open = await github.rest.issues.listForRepo({ owner, repo, labels: label, state: 'open', per_page: 10 });
+            const issue = open.data.find(i => !i.pull_request);
+
+            if (process.env.OK === 'true') {
+              if (issue) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: `Back up at ${at}: ${result}. [Run](${run})` });
+                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'completed' });
+              }
+              return;
+            }
+
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: label });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.issues.createLabel({ owner, repo, name: label, color: 'd73a4a', description: 'The deployed MCP server failed its health probe' });
+            }
+            const failures = issue ? Number(/<!-- failures:(\d+) -->/.exec(issue.body ?? '')?.[1] ?? 1) + 1 : 1;
+            const firstSeen = issue ? (/First failed: ([^\n]+)/.exec(issue.body ?? '')?.[1] ?? at) : at;
+            const body = [
+              `The MCP server at ${process.env.BASE} failed its health probe.`,
+              '',
+              `- First failed: ${firstSeen}`,
+              `- Last check: ${at}: ${result}`,
+              `- Failed checks in a row: ${failures}`,
+              `- Latest run: ${run}`,
+              '',
+              'Each probe tries three times, 20 seconds apart. 503 on /ready means the OAuth state store is not usable;',
+              '000 means no answer (the service is down, restarting or the URL changed: set the repository variable MCP_PUBLIC_URL).',
+              'Check the Railway deployment logs, then the server_status tool once it answers. This issue closes itself when both probes pass.',
+              `<!-- failures:${failures} -->`,
+            ].join('\n');
+            if (issue) {
+              await github.rest.issues.update({ owner, repo, issue_number: issue.number, body });
+            } else {
+              await github.rest.issues.create({ owner, repo, title: `MCP server down since ${at}`, labels: [label], body });
+            }
+
+      - name: Fail the run while the server is down
+        if: steps.probe.outputs.ok != 'true'
+        run: exit 1

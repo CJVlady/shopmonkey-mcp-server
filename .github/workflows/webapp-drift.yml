@@ -1,0 +1,87 @@
+name: Shopmonkey web app drift
+
+# Some routes this server uses are not published and were read from the Shopmonkey web app's code
+# (src/catalog/webapp-routes.ts). Weekly, this reads the live app's /v3 path literals and compares them with
+# src/catalog/webapp-paths.baseline.txt. On a change it opens one issue labeled `webapp-drift` (or updates the
+# open one) with the new and removed paths; when the baseline matches again it closes that issue.
+# After reviewing a change: `npm run webapp:update`, commit the baseline. No secrets are used.
+on:
+  schedule:
+    - cron: '41 11 * * 1'   # Mondays 11:41 UTC (05:41 CST, 06:41 CDT), after the API drift check
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  webapp-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Compare the web app's /v3 paths with the baseline
+        id: drift
+        run: |
+          set +e
+          node scripts/webapp-drift.mjs --check > "$RUNNER_TEMP/drift.txt" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/drift.txt"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Open, update or close the webapp-drift issue
+        if: steps.drift.outputs.code == '0' || steps.drift.outputs.code == '1'
+        uses: actions/github-script@v9
+        env:
+          CODE: ${{ steps.drift.outputs.code }}
+          REPORT: ${{ runner.temp }}/drift.txt
+        with:
+          script: |
+            const fs = require('fs');
+            const label = 'webapp-drift';
+            const { owner, repo } = context.repo;
+            const at = new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium', timeStyle: 'short' }) + ' CT';
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const report = fs.readFileSync(process.env.REPORT, 'utf8').slice(0, 60000);
+            const open = await github.rest.issues.listForRepo({ owner, repo, labels: label, state: 'open', per_page: 10 });
+            const issue = open.data.find(i => !i.pull_request);
+
+            if (process.env.CODE === '0') {
+              if (issue) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: `The web app matches the baseline again (${at}). [Run](${run})` });
+                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'completed' });
+              }
+              return;
+            }
+
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: label });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.issues.createLabel({ owner, repo, name: label, color: 'fbca04', description: 'The Shopmonkey web app changed the /v3 paths it uses' });
+            }
+            const body = [
+              `The Shopmonkey web app's /v3 paths changed (checked ${at}, [run](${run})).`,
+              '',
+              '```text',
+              report.trim(),
+              '```',
+              '',
+              'Check whether a route in `src/catalog/webapp-routes.ts` moved or was renamed; a removed path there means',
+              'the matching tool may now fail. Then run `npm run webapp:update` and commit `src/catalog/webapp-paths.baseline.txt`.',
+            ].join('\n');
+            if (issue) {
+              await github.rest.issues.update({ owner, repo, issue_number: issue.number, body });
+            } else {
+              await github.rest.issues.create({ owner, repo, title: `Shopmonkey web app paths changed (${at})`, labels: [label], body });
+            }
+
+      - name: Fail when the app changed or could not be read
+        if: steps.drift.outputs.code != '0'
+        run: exit 1

@@ -56,7 +56,7 @@ No API key is needed and nothing is written. Each tool takes `language`: `en` (d
 
 [KNOWLEDGE-BASE-COVERAGE.md](./KNOWLEDGE-BASE-COVERAGE.md) maps each help center section to the API routes behind it, and lists the features that the published API does not reach.
 
-## Shop workflow tools (65 tools)
+## Shop workflow tools (69 tools)
 
 Typed one-route tools for the daily work of a service writer, parts person and technicians. Each schema is
 built from the catalog and each call goes through the same validated executor. `SHOPMONKEY_TOOL_PROFILE=compact`
@@ -323,6 +323,17 @@ another company or location. List results report page coverage, not a full enume
 
 ---
 
+## Server status (1 tool)
+
+Answers from the server's memory and never calls Shopmonkey, so it is cheap and still works when the key is refused.
+Listed in read-only mode.
+
+| Tool | Access | Use Case |
+|------|--------|----------|
+| `server_status` | read | Version, uptime, catalog counts (documented routes, web-app routes, registered and listed tools), the time and route template of the last successful Shopmonkey call and of the last failure (HTTP status and error code only, never bodies, IDs or keys), whether a 429 cool-down holds requests and until when, whether writes are enabled, and `keyRefused` when a 401 or a 403 `API-472811` came after the last success |
+
+---
+
 ## Summary
 
 | Resource Group | Tools | Primary Pattern |
@@ -343,4 +354,5 @@ another company or location. List results report page coverage, not a full enume
 | Full API coverage | 4 | Core MCP — every documented route |
 | Shop workflow tools | 69 | Core MCP (4 use web app routes, see below) |
 | Help center | 3 | Shopmonkey's own documentation, live |
-| **Total** | **163** | |
+| Server status | 1 | Operations — no Shopmonkey call |
+| **Total** | **164** | |

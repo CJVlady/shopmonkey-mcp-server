@@ -1,6 +1,7 @@
 import { failedPage } from './tools/read-page.js';
 import { isSafeReadRequest } from './catalog/index.js';
 import type { ResponseMeta, ShopmonkeyResponse } from './types/shopmonkey.js';
+import { recordFailure, recordSuccess } from './status.js';
 
 const RAW_BASE_URL = process.env.SHOPMONKEY_BASE_URL ?? 'https://api.shopmonkey.cloud/v3';
 const BASE_URL = RAW_BASE_URL.replace(/\/+$/, '');
@@ -13,6 +14,37 @@ const MAX_WRITE_RETRY_WAIT_MS = 10_000;
 // A Retry-After longer than this is not believed: the server would otherwise refuse everything until a restart.
 const MAX_COOL_DOWN_MS = 120_000;
 
+/** A failed Shopmonkey call, carrying the HTTP status and error code for server_status (never the body). */
+export class ShopmonkeyRequestError extends Error {
+  constructor(message: string, readonly status: number | null = null, readonly code: string | null = null) {
+    super(message);
+    this.name = 'ShopmonkeyRequestError';
+  }
+}
+
+// Shopmonkey answers 403 with this code when the API key's owner no longer has a permission the route needs:
+// a key acts with the role of the user who created it, so a role change or a deactivated owner shows up here.
+export const ROLE_PERMISSION_CODE = 'API-472811';
+const KEY_FIX = 'Fix: a Shopmonkey admin creates a new API key (Settings > Integration > API Keys) while signed in as an active admin user, '
+  + 'puts it in SHOPMONKEY_API_KEY on the server and restarts the service.';
+
+/** Error text for a 401 or 403 from Shopmonkey: what it means and how to fix it, instead of a bare code. */
+export function authFailureMessage(status: 401 | 403, code: string | undefined, providerMessage: string | undefined): string {
+  const tag = code ? ` ${code}` : '';
+  const said = providerMessage ? ` Shopmonkey said: "${providerMessage.slice(0, 200)}".` : '';
+  if (status === 401) {
+    return `Shopmonkey rejected the API key (HTTP 401${tag}); the request was not run. The key is invalid, revoked or expired, `
+      + `or the user who created it was deactivated. ${KEY_FIX}${said}`;
+  }
+  if (code === ROLE_PERMISSION_CODE) {
+    return `Shopmonkey refused the request (HTTP 403${tag}); it was not run. The API key's owner's role lost a permission this route needs `
+      + `(a key acts with the role of the user who created it). ${KEY_FIX} Restoring the permission to that user's role also works.${said}`;
+  }
+  return `Shopmonkey refused the request (HTTP 403${tag}); it was not run. Either the account does not include this feature `
+    + `(for example TPI scans), or the API key's owner's role lacks the permission. If routes that worked before now answer 403, `
+    + `the role lost a permission. ${KEY_FIX}${said}`;
+}
+
 // Shopmonkey does not publish its rate limit. When it answers 429 with Retry-After, every request from this process
 // holds until then instead of hitting the limit again (which only keeps the account locked out longer).
 let coolDownUntil = 0;
@@ -22,7 +54,7 @@ async function waitOutCoolDown(maxWait: number): Promise<void> {
   const hold = coolDownUntil - Date.now();
   if (hold <= 0) return;
   if (hold > maxWait) {
-    throw new Error(`Rate limited by Shopmonkey API: it asked to pause for ${Math.ceil(hold / 1000)} more seconds; the request was not run.`);
+    throw new ShopmonkeyRequestError(`Rate limited by Shopmonkey API: it asked to pause for ${Math.ceil(hold / 1000)} more seconds; the request was not run.`, 429, 'cool_down');
   }
   await sleep(hold);
 }
@@ -30,6 +62,11 @@ async function waitOutCoolDown(maxWait: number): Promise<void> {
 /** Test hook: forget a cool-down left by an earlier test. */
 export function resetRateLimitCoolDown(): void {
   coolDownUntil = 0;
+}
+
+/** Whether requests are held after a 429, and until when (for server_status). */
+export function rateLimitStatus(now = Date.now()): { coolingDown: boolean; until: string | null } {
+  return coolDownUntil > now ? { coolingDown: true, until: new Date(coolDownUntil).toISOString() } : { coolingDown: false, until: null };
 }
 
 let activeRequests = 0;
@@ -263,14 +300,22 @@ export async function shopmonkeyRequestWithMeta<T>(
   options: RequestOptions = {}
 ): Promise<RequestResult<T>> {
   const apiKey = getApiKey();
-  // Wait out a cool-down before taking a slot, so held requests do not block the others.
-  await waitOutCoolDown(isSafeReadRequest(method, path) ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS);
-  await acquireSlot();
-
   try {
-    return await shopmonkeyRequestInner<T>(apiKey, method, path, body, params, options);
-  } finally {
-    releaseSlot();
+    // Wait out a cool-down before taking a slot, so held requests do not block the others.
+    await waitOutCoolDown(isSafeReadRequest(method, path) ? MAX_RETRY_WAIT_MS : MAX_WRITE_RETRY_WAIT_MS);
+    await acquireSlot();
+    let result: RequestResult<T>;
+    try {
+      result = await shopmonkeyRequestInner<T>(apiKey, method, path, body, params, options);
+    } finally {
+      releaseSlot();
+    }
+    recordSuccess(method, path);
+    return result;
+  } catch (error) {
+    if (error instanceof ShopmonkeyRequestError) recordFailure(method, path, error.status, error.code);
+    else recordFailure(method, path, null, null);
+    throw error;
   }
 }
 
@@ -286,7 +331,7 @@ async function shopmonkeyRequestInner<T>(
   try {
     url = new URL(`${BASE_URL}${path}`);
   } catch {
-    throw new Error(`Invalid API URL: ${BASE_URL}${path}. Check SHOPMONKEY_BASE_URL configuration.`);
+    throw new ShopmonkeyRequestError(`Invalid API URL: ${BASE_URL}${path}. Check SHOPMONKEY_BASE_URL configuration.`, null, 'invalid_url');
   }
 
   if (params) {
@@ -328,17 +373,18 @@ async function shopmonkeyRequestInner<T>(
         signal: controller.signal,
       });
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') {
+      const timedOut = error instanceof DOMException && error.name === 'AbortError';
+      if (timedOut) {
         lastError = new Error(`Request timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
       } else {
         lastError = error instanceof Error ? error : new Error(String(error));
       }
-      if (!safeRetry) throw new Error('Mutation outcome uncertain after network failure; reconcile the native record before retrying.');
+      if (!safeRetry) throw new ShopmonkeyRequestError('Mutation outcome uncertain after network failure; reconcile the native record before retrying.', null, timedOut ? 'timeout' : 'network');
       if (attempt < MAX_RETRIES - 1) {
         await sleep(1000 * Math.pow(2, attempt));
         continue;
       }
-      throw new Error(`Network error after ${MAX_RETRIES} attempts: ${lastError.message}`);
+      throw new ShopmonkeyRequestError(`Network error after ${MAX_RETRIES} attempts: ${lastError.message}`, null, timedOut ? 'timeout' : 'network');
     } finally {
       clearTimeout(timeoutId);
     }
@@ -346,7 +392,7 @@ async function shopmonkeyRequestInner<T>(
     if (RETRYABLE_STATUS_CODES.has(response.status)) {
       // 429 is Shopmonkey's rate limiter turning the request away before it runs, so a write can wait
       // and go again too. A 5xx after a write leaves its outcome unknown: that one is never resent.
-      if (!safeRetry && response.status !== 429) throw new Error('Mutation outcome uncertain after HTTP '+response.status+'; reconcile the native record before retrying.');
+      if (!safeRetry && response.status !== 429) throw new ShopmonkeyRequestError('Mutation outcome uncertain after HTTP '+response.status+'; reconcile the native record before retrying.', response.status, 'uncertain');
       const retryAfter = response.headers.get('Retry-After');
       const waitMs = parseRetryAfter(retryAfter, attempt);
       if (response.status === 429 && retryAfter !== null) coolDownUntil = Math.max(coolDownUntil, Date.now() + Math.min(Math.max(waitMs, 0), MAX_COOL_DOWN_MS));
@@ -360,9 +406,9 @@ async function shopmonkeyRequestInner<T>(
 
       if (response.status === 429) {
         const wait = retryAfter === null ? 'Retry later.' : /^\d+$/.test(retryAfter.trim()) ? `Retry after ${retryAfter.trim()} seconds.` : `Retry after ${retryAfter}.`;
-        throw new Error(`Rate limited by Shopmonkey API after ${attempt + 1} attempt(s); the request was not run. ${wait}`);
+        throw new ShopmonkeyRequestError(`Rate limited by Shopmonkey API after ${attempt + 1} attempt(s); the request was not run. ${wait}`, 429, 'rate_limited');
       }
-      lastError = new Error(`Shopmonkey API returned ${response.status} after ${attempt + 1} attempt(s)`);
+      lastError = new ShopmonkeyRequestError(`Shopmonkey API returned ${response.status} after ${attempt + 1} attempt(s)`, response.status, null);
       break;
     }
 
@@ -370,25 +416,31 @@ async function shopmonkeyRequestInner<T>(
       const text = await response.text();
       let errorMessage: string;
       let errorCode: string | undefined;
+      let providerMessage: string | undefined;
 
       try {
         const errorData = JSON.parse(text) as ShopmonkeyResponse<unknown>;
+        providerMessage = typeof errorData.message === 'string' ? errorData.message : undefined;
         errorMessage = errorData.message ?? `HTTP ${response.status}`;
-        errorCode = errorData.code;
+        errorCode = typeof errorData.code === 'string' ? errorData.code : undefined;
       } catch {
         errorMessage = text || `HTTP ${response.status} ${response.statusText}`;
       }
 
-      throw new Error(
+      if (response.status === 401 || response.status === 403) {
+        throw new ShopmonkeyRequestError(authFailureMessage(response.status, errorCode, providerMessage), response.status, errorCode ?? null);
+      }
+      throw new ShopmonkeyRequestError(
         errorCode
           ? `Shopmonkey API error [${errorCode}]: ${errorMessage}`
-          : `Shopmonkey API error: ${errorMessage}`
+          : `Shopmonkey API error: ${errorMessage}`,
+        response.status, errorCode ?? null
       );
     }
 
     const read = method === 'GET' || path === '/timesheet/search';
     if (response.status === 204 || response.headers.get('content-length') === '0') {
-      if (read) throw new Error('Shopmonkey read incomplete: empty HTTP response');
+      if (read) throw new ShopmonkeyRequestError('Shopmonkey read incomplete: empty HTTP response', response.status, 'incomplete_read');
       return { data: undefined as T };
     }
 
@@ -397,7 +449,7 @@ async function shopmonkeyRequestInner<T>(
     if (/^(application\/(pdf|octet-stream|zip)|image\/|audio\/|video\/)/i.test(contentType)) {
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (bytes.byteLength > MAX_BINARY_BYTES) {
-        throw new Error(`Shopmonkey returned ${bytes.byteLength} bytes of ${contentType}; larger than the ${MAX_BINARY_BYTES}-byte limit`);
+        throw new ShopmonkeyRequestError(`Shopmonkey returned ${bytes.byteLength} bytes of ${contentType}; larger than the ${MAX_BINARY_BYTES}-byte limit`, response.status, 'too_large');
       }
       const payload: BinaryPayload = { contentType, byteLength: bytes.byteLength, base64: Buffer.from(bytes).toString('base64') };
       return { data: payload as T };
@@ -407,7 +459,7 @@ async function shopmonkeyRequestInner<T>(
     try {
       data = await response.json() as ShopmonkeyResponse<T>;
     } catch {
-      throw new Error(`Invalid JSON response from Shopmonkey API (HTTP ${response.status})`);
+      throw new ShopmonkeyRequestError(`Invalid JSON response from Shopmonkey API (HTTP ${response.status})`, response.status, 'invalid_json');
     }
 
     // A partial HTTP result or an unsuccessful envelope cannot prove an empty page.
@@ -415,7 +467,7 @@ async function shopmonkeyRequestInner<T>(
       const result = data as unknown as Record<string, unknown>;
       if (response.status !== 200 || !result || typeof result.success !== 'boolean'
           || (result.success && failedPage(result))) {
-        throw new Error('Shopmonkey read incomplete: partial or invalid provider response');
+        throw new ShopmonkeyRequestError('Shopmonkey read incomplete: partial or invalid provider response', response.status, 'incomplete_read');
       }
       // Never discard paging evidence supplied outside the usual meta object.
       if (result.success && Array.isArray(data.data)) {
@@ -426,7 +478,7 @@ async function shopmonkeyRequestInner<T>(
           if (data.meta === undefined) data.meta = {};
           if (!data.meta || typeof data.meta !== 'object' || Array.isArray(data.meta)
               || (key in data.meta && data.meta[key] !== result[key])) {
-            throw new Error('Shopmonkey read incomplete: conflicting paging evidence');
+            throw new ShopmonkeyRequestError('Shopmonkey read incomplete: conflicting paging evidence', response.status, 'incomplete_read');
           }
           data.meta[key] = result[key];
         }
@@ -434,10 +486,11 @@ async function shopmonkeyRequestInner<T>(
     }
 
     if (!data.success) {
-      throw new Error(
+      throw new ShopmonkeyRequestError(
         data.code
           ? `Shopmonkey API error [${data.code}]: ${data.message ?? 'Unknown error'}`
-          : `Shopmonkey API error: ${data.message ?? 'Unknown error'}`
+          : `Shopmonkey API error: ${data.message ?? 'Unknown error'}`,
+        response.status, typeof data.code === 'string' ? data.code : null
       );
     }
 
@@ -445,7 +498,7 @@ async function shopmonkeyRequestInner<T>(
       // A delete often answers { success: true } alone; that is a completed delete, not a failure.
       if ((options.allowEmptyData || method === 'DELETE') && !read) return { data: null as T, meta: data.meta };
       if (options.emptyReadIsAnswer) return { data: null as T, meta: data.meta };
-      throw new Error('Shopmonkey API returned success but no data');
+      throw new ShopmonkeyRequestError('Shopmonkey API returned success but no data', response.status, 'no_data');
     }
 
     return { data: data.data, meta: data.meta };
