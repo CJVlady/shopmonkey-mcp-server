@@ -81,4 +81,5 @@ test('htmlToText keeps headings, lists, links and table cells readable and drops
   assert.equal(htmlToText('<script>alert(1)</script><p>Hi&nbsp;there &#8212; <a href="https://x.io/a">guide</a></p><table><tr><td>A</td><td>B</td></tr></table>'),
     'Hi there — guide (https://x.io/a)\nA | B |');
   assert.equal(htmlToText('<h3>Title</h3><ul><li>One</li><li>Two</li></ul>'), '### Title\n- One\n- Two');
+  assert.equal(htmlToText('<p>&#99999999; &#x41;</p>'), '&#99999999; A');
 });
