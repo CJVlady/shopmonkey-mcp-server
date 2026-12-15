@@ -44,7 +44,8 @@ function routeClass(method: string, path: string): Omit<CallRecord, 'at'> {
 
 export function recordSuccess(method: string, path: string, at = new Date()): void {
   lastSuccess = { at: at.toISOString(), ...routeClass(method, path) };
-  if (workedBefore.size < 2000) workedBefore.add(lastSuccess.route);
+  // Only routes the catalog knows: every unknown path shares one label, so it says nothing about another unknown path.
+  if (workedBefore.size < 2000 && !lastSuccess.route.endsWith('(undocumented path)')) workedBefore.add(lastSuccess.route);
   lastKeyRefusal = null;
 }
 

@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client, InMemoryTransport, LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS, type JSONRPCMessage } from '@modelcontextprotocol/client';
 import { createServer } from '../server.js';
 import { resetRateLimitCoolDown, authFailureMessage } from '../client.js';
-import { resetCallStatus } from '../status.js';
+import { recordFailure, recordSuccess, resetCallStatus } from '../status.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string };
@@ -184,6 +184,17 @@ test('a 403 API-472811 on a web-app route says to use the app and does not flag 
   const s = await status();
   assert.equal(s.shopmonkey.keyRefused, true);
   assert.equal(s.shopmonkey.lastKeyRefusal.route, 'GET /tpi_scan');
+});
+
+test('a first 403 API-472811 on a core route flags the key; a success on one unknown path vouches for no other', async () => {
+  replies = [{ status: 403, body: { success: false, code: 'API-472811', message: 'Forbidden' } }];
+  await client.callTool({ name: 'get_order', arguments: { id: 'o1' } });
+  assert.equal((await status()).shopmonkey.keyRefused, true, 'GET /order/:id is core');
+
+  resetCallStatus();
+  recordSuccess('GET', '/v3/not_in_any_catalog');
+  recordFailure('GET', '/v3/another_unknown_path', 403, 'API-472811');
+  assert.equal((await status()).shopmonkey.keyRefused, false, 'unknown paths share a label; one success proves nothing for another');
 });
 
 test('any other 403 names both causes: a feature the account lacks or a missing role permission', async () => {

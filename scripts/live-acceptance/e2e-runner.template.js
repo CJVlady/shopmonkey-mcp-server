@@ -222,7 +222,34 @@
     await check('refuse: return update with null', 'update_part_return', { id: returnId || 'x', body: { note: null } }, 'refused');
     await check('refuse: PO externalNumber', 'update_purchase_order', { id: poId || 'x', body: { externalNumber: 'X1' } }, 'refused');
     await check('refuse: unknown include key', 'get_api_data', { routeId: 'GET /order', query: { limit: 1, include: { 'bad key!': true } } }, 'refused');
-    await check('server status', 'server_status', {}, 'pass', (p) => ({ version: p && p.version, lastSuccess: Boolean(p && (p.lastSuccess || p.upstream)) }));
+    await check('server status', 'server_status', {}, 'pass', (p) => ({ version: p && p.version, keyRefused: p && p.shopmonkey && p.shopmonkey.keyRefused, webAppCensus: p && p.catalog && p.catalog.webAppCensus }));
+
+    // Protocol 2026-07-28 on the same endpoint: no initialize, a per-request _meta envelope and the standard headers.
+    const modern = async (method, params) => {
+      const id = 900000 + rows.length;
+      const r = await fetch('/', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token,
+          'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': method, ...(params && params.name ? { 'Mcp-Name': params.name } : {}),
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id, method, params: { ...(params || {}), _meta: {
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {},
+          'io.modelcontextprotocol/clientInfo': { name: 'nwm-e2e-modern', version: '1' } } } }),
+      });
+      const text = await r.text();
+      let msg = null;
+      for (const line of text.split('\n')) { if (line.startsWith('data:')) { try { const j = JSON.parse(line.slice(5)); if (j.id === id) msg = j; } catch { /* next */ } } }
+      if (!msg) { try { msg = JSON.parse(text); } catch { msg = null; } }
+      return { http: r.status, msg };
+    };
+    const ml = await modern('tools/list', {});
+    const mlTools = ml.msg && ml.msg.result && ml.msg.result.tools;
+    rows.push({ key: 'protocol 2026-07-28: tools/list', verdict: Array.isArray(mlTools) ? 'PASS' : 'FAIL', check: { http: ml.http, tools: Array.isArray(mlTools) ? mlTools.length : null, error: ml.msg && ml.msg.error && ml.msg.error.message } });
+    const mc = await modern('tools/call', { name: 'server_status', arguments: {} });
+    const mcText = mc.msg && mc.msg.result && (mc.msg.result.content || []).map((c) => c.text).join('');
+    let mcVersion = null; try { mcVersion = JSON.parse(mcText).version; } catch { /* not JSON */ }
+    rows.push({ key: 'protocol 2026-07-28: tools/call', verdict: mcVersion ? 'PASS' : 'FAIL', check: { http: mc.http, version: mcVersion, error: mc.msg && mc.msg.error && mc.msg.error.message } });
   }
 
   async function run() {
