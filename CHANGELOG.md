@@ -18,6 +18,13 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.7.1] — 2026-12-15
+
+### Changed
+- `search_part_returns` (POST /part_return/search) says in its description that `where` values need operators:
+  `{"status":{"in":["Ready","Returned"]}}` works, a bare `{"status":"Returned"}` answers 500 at Shopmonkey (checked live
+  2026-12-15; the same 500 had been seen by the morning card run). `create_part_return` already uses `{"in":[...]}`.
+
 ## [4.7.0] — 2026-12-15
 
 ### Added
