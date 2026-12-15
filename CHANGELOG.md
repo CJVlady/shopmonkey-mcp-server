@@ -18,6 +18,19 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [3.4.0] — 2026-12-15
+
+### Added
+- Three routes the Shopmonkey web app uses on the same API but shopmonkey.dev does not publish, read from the app's
+  code and validated like documented routes (`src/catalog/webapp-routes.ts`): `GET /part_return/:id`,
+  `PUT /part_return/:id` (move a part or core return to Ready, Returned or Refunded and record the credit invoice #,
+  credit method, amounts, dates, reason, note) and `PUT /purchase_order/:id` (vendor invoice #, vendor order #, note
+  only). Named tools `get_part_return`, `update_part_return`, `update_purchase_order`; 162 tools.
+  Why: the shop audit of 2026-12-15 found 187 returns never marked Refunded (USD 16,019) with no credit numbers and
+  4 of 388 purchase orders carrying the vendor's invoice number; no published route can record either.
+- `search_api_routes` takes `includeWebApp: true` to list them; route answers mark them `source: webapp`. The
+  documented catalog stays at 390 routes.
+
 ## [3.3.2] — 2026-12-15
 
 ### Fixed

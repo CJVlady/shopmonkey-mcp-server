@@ -1,11 +1,14 @@
 import { ROUTES } from './routes.generated.js';
+import { WEBAPP_ROUTES } from './webapp-routes.js';
 import type { FieldSpec, HttpMethod, RouteSpec } from './types.js';
 
-export { ROUTES };
+export { ROUTES, WEBAPP_ROUTES };
 export type { FieldSpec, HttpMethod, RouteSpec };
 
-const byId = new Map(ROUTES.map(r => [r.id, r]));
-const byMethodPath = new Map(ROUTES.map(r => [`${r.method} ${r.path}`, r]));
+/** Documented routes first, then the few web-app routes; a documented route always wins a lookup. */
+const ALL_ROUTES: RouteSpec[] = [...ROUTES, ...WEBAPP_ROUTES];
+const byId = new Map([...ALL_ROUTES].reverse().map(r => [r.id, r]));
+const byMethodPath = new Map([...ALL_ROUTES].reverse().map(r => [`${r.method} ${r.path}`, r]));
 
 /** POST routes that only read: searches and lookups. Every other non-GET route is a write. */
 const READ_ONLY_POST = /\/(search|sku_exists|compatible_options)$/;
@@ -60,7 +63,7 @@ export function findRoute(ref: { routeId?: unknown; method?: unknown; path?: unk
   if (exact) return exact;
   // Accept differently named placeholders (/order/:orderId vs /order/:id).
   const shape = template.replace(/:[A-Za-z_]+/g, ':');
-  return ROUTES.find(r => r.method === method && r.path.replace(/:[A-Za-z_]+/g, ':') === shape);
+  return ALL_ROUTES.find(r => r.method === method && r.path.replace(/:[A-Za-z_]+/g, ':') === shape);
 }
 
 /**
@@ -70,7 +73,7 @@ export function findRoute(ref: { routeId?: unknown; method?: unknown; path?: unk
 export function matchRoute(method: string, concretePath: string): RouteSpec | undefined {
   const segments = normalizePath(concretePath).split('/');
   let best: { route: RouteSpec; literals: number } | undefined;
-  for (const route of ROUTES) {
+  for (const route of ALL_ROUTES) {
     if (route.method !== method.toUpperCase()) continue;
     const template = route.path.split('/');
     const optionalTail = template.length === segments.length + 1 && /^:[A-Za-z_]+\?$/.test(template[template.length - 1]);
@@ -115,11 +118,13 @@ export interface RouteQuery {
   resource?: string;
   method?: string;
   access?: Access;
+  /** Also list the web-app routes (catalog/webapp-routes.ts). */
+  includeWebApp?: boolean;
 }
 
 export function searchRoutes(q: RouteQuery): RouteSpec[] {
   const words = (q.text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-  return ROUTES.filter(r => {
+  return (q.includeWebApp ? ALL_ROUTES : ROUTES).filter(r => {
     if (q.resource && r.resource !== q.resource) return false;
     if (q.method && r.method !== q.method.toUpperCase()) return false;
     if (q.access && routeAccess(r) !== q.access) return false;

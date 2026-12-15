@@ -1,0 +1,44 @@
+import type { RouteSpec } from './types.js';
+
+// Routes the Shopmonkey web app itself calls on the same /v3 API, which shopmonkey.dev does not publish.
+// Read from the app's code (build 5fea45ca, 2026-12-15) and checked live before use (docs/LIVE-ACCEPTANCE.md).
+// They go through the same validator as documented routes; only the fields listed here are accepted.
+const S = (name: string, description?: string, values?: string[]) => ({ name, type: 'string', required: false, ...(values ? { enum: values } : {}), ...(description ? { description } : {}) });
+const N = (name: string, description?: string) => ({ name, type: 'number', required: false, ...(description ? { description } : {}) });
+
+const RETURN_STATUS = ['NotReady', 'Ready', 'Returned', 'Refunded'];
+const RETURN_FIELDS = [
+  S('status', 'NotReady, Ready (waiting for pickup), Returned (left the shop), Refunded (credit received)', RETURN_STATUS),
+  N('amountCents', 'Credit expected or received, in cents'),
+  N('quantity'),
+  S('creditInvoiceNumber', "The vendor's credit memo number"),
+  S('creditMethod', 'How the credit came back', ['Card', 'Cash', 'Check', 'Other']),
+  S('vendorInvoiceNumber', 'The original vendor invoice'),
+  S('reason', 'Part returns only', ['Defective', 'Not Needed', 'Warranty', 'Wrong Part', 'Other']),
+  S('referenceId', 'RA or core tag number'),
+  S('note'),
+  S('returnedDate', 'ISO date; only kept when status is Returned or Refunded'),
+  S('refundedDate', 'ISO date; only kept when status is Refunded'),
+];
+
+export const WEBAPP_ROUTES: RouteSpec[] = [
+  {
+    id: 'GET /part_return/:id', method: 'GET', path: '/part_return/:id', resource: 'part_return', source: 'webapp',
+    title: 'Get a part or core return', description: 'One part or core return with its status, credit and links.',
+    pathParams: [{ name: 'id', type: 'string', required: true }], query: [],
+  },
+  {
+    id: 'PUT /part_return/:id', method: 'PUT', path: '/part_return/:id', resource: 'part_return', source: 'webapp',
+    title: 'Update a part or core return',
+    description: 'Moves a return along (Ready, Returned, Refunded) and records the credit: the same change the Returns screen makes.',
+    pathParams: [{ name: 'id', type: 'string', required: true }], query: [],
+    body: { fields: RETURN_FIELDS },
+  },
+  {
+    id: 'PUT /purchase_order/:id', method: 'PUT', path: '/purchase_order/:id', resource: 'purchase_order', source: 'webapp',
+    title: 'Update purchase order details',
+    description: "Records the vendor's invoice number, its own order number or a note on a purchase order. Lines, quantities and status are not changed through this route.",
+    pathParams: [{ name: 'id', type: 'string', required: true }], query: [],
+    body: { fields: [S('invoiceNumber', "Vendor's invoice number"), S('externalNumber', "Vendor's order or confirmation number"), S('note')] },
+  },
+];

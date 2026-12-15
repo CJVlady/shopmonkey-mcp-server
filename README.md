@@ -10,7 +10,7 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that wr
 
 - **Every documented Shopmonkey v3 route (390 of 390)** reachable through four catalog tools (`search_api_routes`, `get_api_route`, `get_api_data`, `execute_api_write`); path, query and top-level body fields are checked against the published contract before sending, and a test calls every route through the MCP protocol
 - Deletions, payments, customer messages, appointments and webhook registrations need `confirm: true`, in the catalog, workflow and legacy tools alike; with `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from another company or location are withheld
-- **65 typed shop workflow tools** (estimate lines, approvals, inspections, time clock, parts, purchasing, messages) on top of **70 legacy tools** and **17 scoped read tools**, plus **3 help center tools** that search and read Shopmonkey's official help center (support.shopmonkey.io) live — 159 in all
+- **68 typed shop workflow tools** (estimate lines, approvals, inspections, time clock, parts, purchasing, messages) on top of **70 legacy tools** and **17 scoped read tools**, plus **3 help center tools** that search and read Shopmonkey's official help center (support.shopmonkey.io) live — 162 in all
 - **Live-tested on the Northwest Motors account** (2026-12-14): every documented read route answered and 49 write routes passed on test records; then end to end through the deployed server with Google sign-in, 48 of 48 write steps passed, 17 of 17 confirm gates held, and every test record was removed — see [docs/LIVE-ACCEPTANCE.md](docs/LIVE-ACCEPTANCE.md)
 - **59 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 76 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 65 workflow tools and keeps full coverage. Fixture-tested and live-tested (see docs/LIVE-ACCEPTANCE.md)
 - **Dual transport** — stdio for local/desktop use, Streamable HTTP for cloud deployment
@@ -214,7 +214,7 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 | `get_api_data` | Call any read route (GET and POST searches) |
 | `execute_api_write` | Call any write route; checked before sending, never retried on an uncertain outcome; `confirm: true` for deletions, money and customer messages |
 
-The 65 workflow tools (`add_labor_to_service`, `add_part_to_service`, `create_order_authorization`, `move_order`,
+The 68 workflow tools (`add_labor_to_service`, `add_part_to_service`, `create_order_authorization`, `move_order`,
 `get_order_pdf`, `create_inspection`, `clock_in`, `clock_out`, `search_inventory_parts`, `search_purchase_orders`,
 `send_message`, `record_refund` and more) are listed with their routes in [docs/CAPABILITIES.md](docs/CAPABILITIES.md#shop-workflow-tools-65-tools).
 
@@ -290,7 +290,7 @@ Deploy `dist/http.js` with the required OAuth variables and durable `OAUTH_STATE
 | `SHOPMONKEY_BASE_URL` | No | `https://api.shopmonkey.cloud/v3` | API base URL |
 | `SHOPMONKEY_LOCATION_ID` | No | — | Default location filter for the legacy tools; for the catalog and workflow tools, a check that refuses records from another location (pass location filters in `query`/`body`) |
 | `SHOPMONKEY_COMPANY_ID` | No | — | With `SHOPMONKEY_LOCATION_ID`, enables the 17 scoped read tools that reject records from another company or location |
-| `SHOPMONKEY_TOOL_PROFILE` | No | `full` | `compact` hides the 65 workflow tools; every route stays reachable through the catalog tools |
+| `SHOPMONKEY_TOOL_PROFILE` | No | `full` | `compact` hides the 68 workflow tools; every route stays reachable through the catalog tools |
 | `EXTERNAL_URL` | HTTP: Yes | — | Exact public HTTPS origin used as the OAuth issuer and audience |
 | `OAUTH_SIGNING_SECRET` | HTTP: Yes | — | Independent signing secret, at least 32 bytes |
 | `OAUTH_PASSWORD` | HTTP, without Google sign-in | — | Owner authorization password, at least 24 characters |

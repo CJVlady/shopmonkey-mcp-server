@@ -26,4 +26,6 @@ export interface RouteSpec {
    * `nested` holds the documented properties of object-typed fields, keyed by field name.
    */
   body?: { fields: FieldSpec[]; nested?: Record<string, FieldSpec[]> };
+  /** 'webapp': a route the Shopmonkey web app calls that shopmonkey.dev does not publish (catalog/webapp-routes.ts). */
+  source?: 'webapp';
 }

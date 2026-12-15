@@ -16,7 +16,10 @@ const ok = (value: unknown): ToolResponse => ({ content: [{ type: 'text', text: 
 const fail = (text: string): ToolResponse => ({ content: [{ type: 'text', text: `Error: ${text}` }], isError: true });
 
 function summary(route: RouteSpec) {
-  return { routeId: route.id, method: route.method, path: `/v3${route.path}`, title: route.title, access: routeAccess(route) };
+  return {
+    routeId: route.id, method: route.method, path: `/v3${route.path}`, title: route.title, access: routeAccess(route),
+    ...(route.source === 'webapp' ? { source: 'webapp (used by the Shopmonkey web app, not published on shopmonkey.dev)' } : {}),
+  };
 }
 
 const asRecord = (v: unknown): Record<string, unknown> | undefined =>
@@ -119,6 +122,7 @@ export const definitions: Tool[] = [
         resource: { type: 'string', description: 'Docs resource page, e.g. order, inspection, inventory_part, timesheet' },
         method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
         access: { type: 'string', enum: ['read', 'write'] },
+        includeWebApp: { type: 'boolean', description: 'Also list the few routes the Shopmonkey web app uses that are not published (part returns, purchase order details)' },
         limit: { type: 'integer', minimum: 1, maximum: 400, description: 'Default 50' },
         skip: { type: 'integer', minimum: 0, description: 'Default 0' },
       },
@@ -178,6 +182,7 @@ export const handlers: ToolHandlerMap = {
       resource: args.resource === undefined ? undefined : String(args.resource),
       method: args.method === undefined ? undefined : String(args.method),
       access: args.access === 'read' || args.access === 'write' ? args.access : undefined,
+      includeWebApp: args.includeWebApp === true,
     });
     return ok({ catalog: coverageSummary(), total: found.length, skip, routes: found.slice(skip, skip + limit).map(summary) });
   },
