@@ -5,8 +5,9 @@ finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v
 
 ## Run 9: the whole suite on v4.0.1 (SDK v2), 9:02 to 9:09 PM CT
 
-The full runner through the deployed server, Google sign-in, from the cloud workspace, calls 1.2 s apart, minutes after
-the v4.0.1 deploy (commit b6073be).
+The full runner through the deployed server, Google sign-in, from the cloud workspace, run in Node by
+`scripts/live-acceptance/drive-node.mjs` with `GAP_MS=1200` (calls 1.2 s apart), right after the v4.0.1 deploy (commit
+b6073be, live at 9:02 PM CT).
 
 | Check | Result |
 |---|---|
@@ -14,14 +15,16 @@ the v4.0.1 deploy (commit b6073be).
 | Protocol 2026-07-28 on the same endpoint | `tools/list` 164 tools and `tools/call server_status` (version 4.0.1), no initialize, per-request envelope: pass |
 | `tools/list` | 164 tools |
 | Read tools with no arguments | 28 of 28 pass |
-| All 146 read routes | 115 pass; 12 reached (11 features off in this account, the known `core_charge` timeout); 16 no record; 2 not found (built-in role, probe webhook id); 1 refused by the MCP's own plate check |
-| Extras | 12 of 12 pass (help center EN and ES, article read, web-app routes listed, PO route without `externalNumber`, include with lines, orderby, part-return read, `server_status`, both 2026-07-28 calls); 4 of 4 bad bodies refused before Shopmonkey |
+| All 146 read routes | 115 pass; 12 reached (9 shared-inventory and transfer features off in this account, 2 TPI scan reads answering 403 `API-472811`, which means a feature or a permission the key lacks, and the known `core_charge` timeout); 16 no record; 2 not found (built-in role, probe webhook id); 1 refused by the MCP's own plate check |
+| Extras | 12 of 12 pass (help center table of contents, search in English and Spanish, one article read, web-app routes listed, PO route without `externalNumber`, include with lines, orderby, part-return read, `server_status`, both 2026-07-28 calls); 4 of 4 bad requests refused before Shopmonkey (empty and null return bodies, `externalNumber`, a malformed `include` key) |
+| Undocumented body field | Refused |
 | Write chain on test records | 48 of 48 pass; 17 of 17 confirm gates held first |
 | Cleanup | order, customer, vehicle, webhook and inspection all gone (404) |
 | `keyRefused` | stayed false through the TPI scan 403s: the 4.0.1 rule held live |
 
 Claude's own Shopmonkey connector (added in Claude's settings) called `server_status` on the same deployment at
-9:04 PM CT: 164 tools, 678 web-app routes, key not refused, no cool-down. That is the Claude client receipt.
+9:04 PM CT (`startedAt` 03:02:02 UTC, `uptimeSeconds` 163): 164 tools registered and listed, 678 web-app routes
+(351 reads), 140 never called, `keyRefused` false, no cool-down. That is the Claude client receipt.
 
 ## Run 8: the web app's own read routes (v3.7.0), 8:50 to 8:58 PM CT
 
