@@ -28,10 +28,11 @@ apart).
 | `GET /vehicle/vin/:vin`, `lookup_vehicle_by_vin` | Pass (3.2.1 fix): "Shopmonkey accepted the VIN" |
 | `GET /purchase_order/cart/order` | Pass with `provider: ["PartsTech"]` |
 | `POST /inventory_part/sku_exists`, `POST /inventory_tire/sku_exists` | Pass (3.2.1 fix): no part or tire with that SKU |
-| `GET /workflow/core_charge` | Timed out at Shopmonkey again (30 s, three tries), as in every run: a provider problem with this route on this account |
+| `GET /workflow/core_charge` | Timed out at Shopmonkey again (30 s, three tries), as in every run: a provider problem with this route on this account. Run 5 found that it also refuses every filter key |
 
-`GET /vehicle/license_plate/:region/:plate` was not repeated: none of the 15 newest orders' vehicles has a plate
-on file. It passed in run 1.
+`GET /vehicle/license_plate/:region/:plate` was not repeated here: none of the 15 newest orders' vehicles has a plate
+on file. Run 5 showed that a plate on file is not needed (the route validates any value) and that the read failed on
+3.3.1; fixed in 3.3.2.
 
 With runs 1 to 4, every documented read route has answered; the ones that do not pass are features switched off in
 this account, records the account does not have, or the core-charge route that Shopmonkey itself does not answer.
@@ -242,7 +243,7 @@ No route answered `Route ... not found`: every documented read route exists.
 | `GET /vehicle/:parentId/owners` | Pass |  |
 | `GET /vehicle/:parentId/tire_pressure_log` | Pass |  |
 | `GET /vehicle/:region/:vehicleGroup/:year/:makeId/:modelId/:submodelId?` | Pass | with vehicleGroup LightDuty (probe) |
-| `GET /vehicle/license_plate/:region/:plate` | Pass |  |
+| `GET /vehicle/license_plate/:region/:plate` | Pass | as recorded on 3.0.1; run 5 found 3.3.1 reports the validator's empty success as a failure (fixed in 3.3.2) |
 | `GET /vehicle/makes/:region/:vehicleGroup/:year` | Pass | with vehicleGroup LightDuty (probe) |
 | `GET /vehicle/models/:region/:vehicleGroup/:year/:makeId` | Pass | with vehicleGroup LightDuty (probe) |
 | `GET /vehicle/submodels/:region/:vehicleGroup/:year/:makeId/:modelId` | Pass | with vehicleGroup LightDuty (probe) |

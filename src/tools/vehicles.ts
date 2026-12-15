@@ -139,7 +139,7 @@ export const handlers: ToolHandlerMap = {
   async lookup_vehicle_by_plate(args) {
     if (!args.region) return { content: [{ type: 'text', text: 'Error: region is required' }], isError: true };
     if (!args.plate) return { content: [{ type: 'text', text: 'Error: plate is required' }], isError: true };
-    const region = String(args.region).toUpperCase().split('-')[0];
+    const region = String(args.region).trim().toUpperCase().split('-')[0];
     if (!(PLATE_REGIONS as readonly string[]).includes(region)) {
       return { content: [{ type: 'text', text: `Error: region must be one of ${PLATE_REGIONS.join(', ')}` }], isError: true };
     }

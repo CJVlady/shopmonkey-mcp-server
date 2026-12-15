@@ -52,8 +52,8 @@ that terminates TLS, and set `MCP_AUTH_TOKEN` so the bearer check is active.
 ### Flat Vehicle Listing
 
 **Status:** Not available — by API design
-**Reason:** Shopmonkey does not expose `GET /v3/vehicle` (flat list). Vehicles are queried through customer relationships or VIN/plate lookups.
-**Alternative:** Use `list_vehicles_for_customer` (by customer ID), `lookup_vehicle_by_vin`, or `lookup_vehicle_by_plate`.
+**Reason:** Shopmonkey does not expose `GET /v3/vehicle` (flat list). Vehicles are queried through customer relationships, orders or the vehicle id (the VIN and plate routes only validate a value; they do not search vehicles).
+**Alternative:** Use `list_vehicles_for_customer` (by customer ID), `GET /vehicle/:id`, or the vehicle on an order.
 
 ### Customer Email & Phone — Sub-resource Operations
 
