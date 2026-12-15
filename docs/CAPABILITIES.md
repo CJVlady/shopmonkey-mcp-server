@@ -51,6 +51,10 @@ The web app calls 1165 routes; 344 of them are published. The other 821 were fou
 | Writes (exports, PDFs, validations, audiences and previews included, and the outside plate/VIN lookup that may be billed) | 327 | `execute_api_write` | always `confirm: true`; `get_api_route` names the stronger reason (money, deletes, messages, vendor orders, accounting) where the census found one |
 | Never called by an agent | 140 + `POST /user/password` | refused, nothing sent | API keys, sign-in, MFA and passwords, billing and plan purchases, payout accounts and instant payouts, card readers, payment processing settings, third-party credentials and connect/disconnect, bulk import, deleting company data, the customer portal |
 
+Live (run 8, 2026-12-15): of the 351 reads, 89 answered with data and 79 more are served to the API key (they answered
+with a parameter or feature message of their own); 85 answer 403 because the app serves them only to a signed-in user;
+4 are not found; 94 were not called for lack of an id. `get_api_route` shows each route's result as `live`.
+
 Their query keys (any plain name) and bodies pass through as given: Shopmonkey publishes no contract for them.
 `get_api_route` shows the body fields the app's code was seen sending (`bodySeen`), how sure the census is of the method
 (`certainty`) and, after a live probe, what the route answered (`live`). Areas: settings, reports, accounting, payments,

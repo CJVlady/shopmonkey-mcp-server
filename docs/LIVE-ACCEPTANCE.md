@@ -3,6 +3,25 @@
 Account: Northwest Motors (Shopmonkey, plan Clever). Run from CJ's signed-in Chrome on the MacBook on 2026-12-14,
 finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v3.0.1.
 
+## Run 8: the web app's own read routes (v3.7.0), 8:50 to 8:58 PM CT
+
+Through the deployed server, Google sign-in, from the cloud workspace, calls 1.2 s apart, reads only (the answers' shapes
+were kept, never their data). The routes come from the census of the web app's code (build 5fea45ca); ids for by-id
+routes came from the list routes the census names.
+
+| Result | Routes | What it means |
+|---|---:|---|
+| Answered with data | 89 | e.g. billing plans and add-ons, audit-log filters and `POST /audit_log/search`, deleted-record lists, inventory batches, cash drawers, customer credits, transactions and warranties, payment disputes, integration status (PartsTech, Nexpart, RepairLink, ALLDATA, Carfax), release notes, webhook logs, `POST /vehicle/search`, `POST /vendor/search` |
+| Served, answered with a refusal of its own | 79 | a required parameter not sent, QuickBooks Online or BackOffice not connected, or no record for the id tried: the route is open to the API key |
+| Refused to the API key (403) | 85 | the app serves these only to a user signed in to the app: marketing campaigns and segments, chatbot and AI assistant, company and location-group settings, EDS, parts of MOTOR, some reports |
+| Route not found | 4 | two MOTOR taxonomy calls, the company image and the location logo |
+| Not called | 94 | no id to call them with (QuickBooks references, HQ records, a few nested lists) |
+| Customer portal | 19 | refused by the server by design; nothing sent |
+
+So 168 of the 257 app-only reads that were called are open to the API key. The 85 that answer 403 stay reachable only in
+the signed-in app (route 2 of the operator skill, with the owner present). Each route's result is in
+`src/catalog/webapp-census.generated.ts` (`live`), shown by `get_api_route`.
+
 ## Run 7: the whole end-to-end suite again on v3.5.1, 8:15 to 8:22 PM CT
 
 The full runner (`scripts/live-acceptance`, extras phase added) through the deployed server, Google sign-in, from the

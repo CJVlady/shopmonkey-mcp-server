@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client, InMemoryTransport, LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS, type JSONRPCMessage } from '@modelcontextprotocol/client';
 import { createServer } from '../server.js';
 import { resetRateLimitCoolDown, authFailureMessage } from '../client.js';
-import { resetCallStatus } from '../status.js';
+import { recordFailure, recordSuccess, resetCallStatus } from '../status.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string };
@@ -158,6 +158,43 @@ test('keyRefused survives later unrelated failures and clears only on a success'
   const healed = await status();
   assert.equal(healed.shopmonkey.keyRefused, false);
   assert.equal(healed.shopmonkey.lastKeyRefusal, null);
+});
+
+test('a 403 API-472811 on a web-app route says to use the app and does not flag the key; on a route that worked before it does', async () => {
+  process.env.MCP_ENABLE_WRITES = 'true';
+  replies = [{ status: 403, body: { success: false, code: 'API-472811', message: 'Forbidden: Access denied to this resource' } }];
+  const app = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /chatbot' } });
+  assert.equal(app.isError, true);
+  assert.match(text(app), /web-app route for the API key/);
+  assert.match(text(app), /signed in to the Shopmonkey app/);
+  assert.equal((await status()).shopmonkey.keyRefused, false, 'an app-only route refused to a key is not a broken key');
+
+  // A published route that is not core and never worked here (a feature the account lacks): not a broken key either.
+  replies = [{ status: 403, body: { success: false, code: 'API-472811', message: 'Forbidden' } }];
+  await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /tpi_scan' } });
+  assert.equal((await status()).shopmonkey.keyRefused, false);
+
+  // The same published route after it worked once: now the role lost a permission.
+  replies = [
+    { status: 200, body: { success: true, data: [] } },
+    { status: 403, body: { success: false, code: 'API-472811', message: 'Forbidden' } },
+  ];
+  await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /tpi_scan' } });
+  await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /tpi_scan' } });
+  const s = await status();
+  assert.equal(s.shopmonkey.keyRefused, true);
+  assert.equal(s.shopmonkey.lastKeyRefusal.route, 'GET /tpi_scan');
+});
+
+test('a first 403 API-472811 on a core route flags the key; a success on one unknown path vouches for no other', async () => {
+  replies = [{ status: 403, body: { success: false, code: 'API-472811', message: 'Forbidden' } }];
+  await client.callTool({ name: 'get_order', arguments: { id: 'o1' } });
+  assert.equal((await status()).shopmonkey.keyRefused, true, 'GET /order/:id is core');
+
+  resetCallStatus();
+  recordSuccess('GET', '/v3/not_in_any_catalog');
+  recordFailure('GET', '/v3/another_unknown_path', 403, 'API-472811');
+  assert.equal((await status()).shopmonkey.keyRefused, false, 'unknown paths share a label; one success proves nothing for another');
 });
 
 test('any other 403 names both causes: a feature the account lacks or a missing role permission', async () => {
