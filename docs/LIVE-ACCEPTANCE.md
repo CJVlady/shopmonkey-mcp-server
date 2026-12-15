@@ -6,7 +6,8 @@ finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v
 ## Run 10: v4.2.0 with purchase-order receiving and returns, 10:11 to 10:18 PM CT
 
 The full runner through the deployed server (commit a8e7f56, live at 10:07 PM CT), Google sign-in, run in Node by
-`scripts/live-acceptance/drive-node.mjs` with `GAP_MS=1200`. Another client was using the same server during the run.
+`scripts/live-acceptance/drive-node.mjs` with `GAP_MS=1200` (MCP calls 1.2 s apart; one MCP call can make several
+Shopmonkey calls, and a refused one is tried up to three times).
 
 | Check | Result |
 |---|---|
@@ -15,8 +16,8 @@ The full runner through the deployed server (commit a8e7f56, live at 10:07 PM CT
 | Protocol 2026-07-28 | `tools/list` 167 and `tools/call server_status` (4.2.0): pass |
 | Prompts and resources | `prompts/list` lists the five prompts; `prompts/get board_review` returns its message; `resources/list` and `resources/read shopmonkey://catalog/summary`: pass |
 | Read tools with no arguments | 28 of 28 pass |
-| All 146 read routes | 112 pass; 13 reached (the same 12 as run 9, plus `GET /brand` refused once by Shopmonkey's rate limit: "the request was not run", so the two brand and canned-service detail reads after it had no id and were skipped); 18 no record; 2 not found; 1 refused by the plate check |
-| Extras | 16 of 16 pass; 4 of 4 bad requests refused before Shopmonkey; an undocumented body field refused |
+| All 146 read routes | 112 answered (17 of them with an empty list or no data); 13 reached (the same 12 as run 9, plus `GET /brand`, refused by Shopmonkey's rate limit after 3 attempts: "the request was not run", so `GET /brand/:id` had no id and was skipped); 18 no record (one more than run 9: `GET /canned_service/:id`, because the account has no canned services now; the app's deleted-by list names CJ Vlady and Service Department, not this run); 2 not found; 1 refused by the plate check |
+| Extras | 16 of 16 pass (the 10 of run 9, the 2 protocol 2026-07-28 calls and the 4 prompt and resource checks shown above); 4 of 4 bad requests refused before Shopmonkey; an undocumented body field refused |
 | Write chain on test records | 62 of 62 pass; 20 of 20 confirm gates held first |
 | Purchase order on the test part line | Manual draft PO created under a real vendor (note "MCP acceptance"); `receive_purchase_order` received 2 of 2 with invoice MCP-ACC-1: status Fulfilled, answer verified with no differences, read back with its number, note and vendor unchanged (no rename, unlike run 6) |
 | Part return and core return on the test line | Each created with `create_part_return`, moved to Returned, then Refunded with credit memo MCP-ACC-CM-1 and method Credit through `update_part_return`, read back, and deleted with `delete_part_return` after its confirm gate. Shopmonkey left `vendorId` empty on both: the test line had only a PO link, no vendor of its own, and Shopmonkey does not take the vendor from the PO |

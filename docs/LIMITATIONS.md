@@ -83,8 +83,10 @@ Use `fields` to interpret each tuple in `rows`. Check the scope, observed count,
 
 ### Live acceptance
 
-The 2026-12-14 run against the Northwest Motors account is in [LIVE-ACCEPTANCE.md](./LIVE-ACCEPTANCE.md): every
-documented read route answered and 49 write routes passed on test records. In that account, shared inventory,
+The runs against the Northwest Motors account are in [LIVE-ACCEPTANCE.md](./LIVE-ACCEPTANCE.md): the first, on
+Dec 14, answered every documented read route and passed 49 write routes on test records; the latest, run 10 on 4.2.0
+(Dec 14, 10:11 to 10:18 PM CT), passed 62 of 62 write steps through the deployed server, purchase-order receiving and
+part and core returns included, and removed every test record. In that account, shared inventory,
 inventory transfers and TPI scans are off, so their routes answer with a coded refusal;
 `GET /message_template/:id` answers 404 for listed ids, and `GET /workflow/core_charge` fails at Shopmonkey:
 unfiltered it times out and every filter key is refused (run 5, 2026-12-15).
@@ -140,7 +142,7 @@ switch, the argument check, the confirm gates, never-routes and scope. A prompt 
 it can still call any listed tool, under those same gates. `lookup_vehicle_by_vin` and `lookup_vehicle_by_plate` call GET
 validators yet are classed as writes by their names (hidden while writes are off), so their `readOnlyHint` is false.
 
-### Receiving purchase orders and running returns (web-app routes, not yet run live)
+### Receiving purchase orders and running returns (web-app routes, run live on test records)
 
 Shopmonkey publishes no route for either. Since 4.2.0 the MCP sends what the web app sends (build 8fd85031, read from
 its code; the findings are summarised in the CHANGELOG):
@@ -159,8 +161,9 @@ its code; the findings are summarised in the CHANGELOG):
   `verified` and any `differences`, because Shopmonkey ignores what it does not take without an error.
 - **Returns.** `create_part_return` starts a part or core return from an order line (`POST /part_return` with
   `partId`, `partReturnPartType: PartReturn`, `returnType` PartReturn or CoreReturn), after reading the line: the
-  quantity cannot exceed it and the line needs a vendor or a PO link, because Shopmonkey takes the return's vendor
-  from the line (the body has no vendor). A part return is worth the line cost times the quantity unless
+  quantity cannot exceed it and the line needs a vendor or a PO link. The body has no vendor: Shopmonkey takes the
+  return's vendor from the line's own vendor only, so a line with just a PO link gets a return with no vendor (run 10);
+  the tool warns when that will happen, and the line's vendor should be set first when returns are grouped by vendor. A part return is worth the line cost times the quantity unless
   `amountCents` is given; a core return needs `amountCents`. `update_part_return` moves it to Returned and Refunded
   with the credit memo number and method; `delete_part_return` removes it (`confirm: true`). Returns from a PO line or
   from stock go through `execute_api_write` with `POST /part_return` and its field list.
@@ -174,8 +177,10 @@ received quantity, changing a PO's status other than by receiving, and relinking
 app; the accounting sync the app may start after a save (QuickBooks, BackOffice) is not started by the tool. Two saves
 at once lose one: Shopmonkey offers no conditional PUT, so a change made in the app between the tool's read and its
 write is overwritten for the fields the tool sends. Pass `expectedUpdatedDate` (from a dry run or a read) to have the
-tool refuse when the PO changed since; the window that remains is the moment between its own read and write. None of these routes has run
-against a live account yet; the live plan in `scripts/live-acceptance` runs them on test records.
+tool refuse when the PO changed since; the window that remains is the moment between its own read and write. Run 10
+(Dec 14, 10:11 to 10:18 PM CT) ran them on test records: a draft PO created, received in full (Fulfilled, number,
+note and vendor unchanged) and deleted, and a part return and a core return taken to Refunded and deleted. They have
+not yet been used on the shop's own purchase orders or returns.
 
 ### Confirmation and scope on the catalog tools
 
@@ -287,10 +292,3 @@ These are not limitations but important conventions to be aware of:
 - **Updates use PUT, not PATCH** — The server sends only the fields you provide. The API merges the update; fields not included in the request retain their current values.
 - **Order status values are PascalCase** — Valid values: `Estimate`, `RepairOrder`, `Invoice` (not snake_case).
 - **Search replaces list for some resources** — Customers and vehicles use `POST .../search` endpoints instead of `GET` list endpoints.
-
-### Part returns and the vendor
-
-`create_part_return` sends what the web app sends: the order line, the type and the quantity. Shopmonkey fills the
-return's vendor from the line's own vendor. A line that is linked to a purchase order but has no vendor of its own
-(a part added by hand, then put on a manual PO) gets a return with no vendor (run 10, 2026-12-15); the tool warns when
-that will happen. Set the vendor on the line first when the return should be grouped by vendor.

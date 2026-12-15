@@ -281,7 +281,7 @@
     let mcVersion = null; try { mcVersion = JSON.parse(mcText).version; } catch { /* not JSON */ }
     rows.push({ key: 'protocol 2026-07-28: tools/call', verdict: mcVersion ? 'PASS' : 'FAIL', check: { http: mc.http, version: mcVersion, error: mc.msg && mc.msg.error && String(mc.msg.error.message).slice(0, 200) } });
 
-    // Prompts and resources (4.1.0+): listed, readable, and no Shopmonkey call behind them.
+    // Prompts and resources (4.1.0+): listed and readable.
     const pl = await rpc('prompts/list', {});
     const prompts = pl.msg && pl.msg.result && pl.msg.result.prompts;
     rows.push({ key: 'prompts/list', verdict: Array.isArray(prompts) && prompts.length >= 5 ? 'PASS' : 'FAIL', check: { names: Array.isArray(prompts) ? prompts.map((p) => p.name) : null } });
@@ -362,6 +362,10 @@
     E.phase = 'write chain';
     await writeAll();
     E.writeTally = tally(E.writes);
+    // A step can pass at the tool and still fail its read-back check: list those apart, so 100% never hides one.
+    E.checkFailures = [...E.writes, ...(E.extras || [])]
+      .map((r) => ({ key: r.key, failed: r.check && typeof r.check === 'object' ? Object.entries(r.check).filter(([, v]) => v === false).map(([k]) => k) : (typeof r.check === 'string' ? [r.check] : []) }))
+      .filter((r) => r.failed.length);
     E.gates = E.writes.filter((r) => r.gate).map((r) => ({ key: r.key, gate: r.gate }));
 
     E.phase = 'cleanup check';
