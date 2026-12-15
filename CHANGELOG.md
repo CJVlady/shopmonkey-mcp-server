@@ -24,11 +24,17 @@ because the previous route returned 404 and no working call could break.
 - Owner approval for risky writes. Deletions, payments and refunds, customer messages, appointments, webhooks, user
   and role changes and every web-app write used to run on `confirm: true`, a flag the model sets. On a client that can
   show the owner a form (a 2026-07-28 request that declares elicitation: Claude in chat, Claude Code) the flag no
-  longer counts: the server answers `input_required` with an Approve / Reject form that shows the exact action (every
-  argument, cents also in dollars) and runs it only on approve. The approval is signed (HMAC, key derived from
-  `OAUTH_SIGNING_SECRET`), bound to the signed-in account and client, valid 10 minutes, tied to the exact tool and
-  arguments, and used once (the nonce is kept on the volume). A forged or expired approval is refused before the tool
-  runs. Clients that cannot show a form (2025-era connections, scheduled runs, ChatGPT today) keep the confirm flag.
+  longer counts: the server answers `input_required` with an Approve / Reject form that shows the exact action and
+  runs it only on approve (`create_payment` included). Every argument is shown (pathParams, query and body fields one
+  level down), record IDs, routes, amounts and destinations first; keys and values are JSON, so argument text cannot
+  add lines; each value is cut to 240 characters, and an action whose form would still pass 3,000 characters is
+  refused, never shown in part; cents also show in dollars. Arguments are checked before the owner is asked. The
+  approval is signed (HMAC; the key is derived from `OAUTH_SIGNING_SECRET` while the journal is durable, else random
+  per process), bound to the signed-in account and the registered client id, valid 10 minutes, tied to the exact tool
+  and arguments, and used once (the nonce is kept on the volume). A forged, expired or other caller's approval is
+  refused before the tool runs. Clients that cannot show a form (2025-era connections, scheduled runs, ChatGPT today)
+  keep the confirm flag; a client that auto-accepts forms defeats the check, which only proves that an honest client
+  asked a person.
 - The write journal records how each gated action was allowed: `approval` is `form`, `declined` or `confirm_flag`,
   and the round that showed the form is journaled as `approval_requested`. A 4.4.0 journal file gets the column in
   place.

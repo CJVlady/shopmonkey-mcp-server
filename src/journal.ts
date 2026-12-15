@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 // reports it), the record IDs among the tool's arguments, and each Shopmonkey write the call made (method, route
 // template, path with IDs only, status). Never kept: argument values other than IDs, bodies, results, error text.
 
-export interface Caller { subject: string; client: string | null }
+export interface Caller { subject: string; client: string | null; clientId?: string | null }
 export interface UpstreamWrite {
   method: string;
   route: string;

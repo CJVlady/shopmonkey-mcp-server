@@ -35,7 +35,8 @@ export const definitions: Tool[] = [
       + 'been applied, read the record before retrying), verified when the tool reports it, the record IDs among its arguments, each '
       + 'Shopmonkey write it made and any failed call (method, route, path with IDs only, status, code), and how a gated action was allowed '
       + '(approval: form when the owner approved it in the server\'s form, declined, or confirm_flag when the caller set confirm: true; '
-      + 'approval_requested is the round that showed the owner the form). No argument values, bodies or '
+      + 'approval_requested is the round that showed the owner the form; confirm is what the caller sent, which a form-capable client\'s '
+      + 'approval replaces). No argument values, bodies or '
       + 'results are kept. Kept 400 days on the server volume. Answers from the server alone, without calling Shopmonkey.',
     inputSchema: {
       type: 'object',

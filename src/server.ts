@@ -95,7 +95,8 @@ export function argumentError(tool: Tool, input: Record<string, unknown>): strin
     }
   }
   const required = (schema.required ?? []) as string[];
-  const missing = required.find(name => input[name] === undefined);
+  // A missing confirm is left to the confirm gates, which refuse with the approval marker (src/approval.ts).
+  const missing = required.find(name => name !== 'confirm' && input[name] === undefined);
   if (missing !== undefined) return `${tool.name} needs the argument "${missing}" (required: ${required.join(', ')})`;
   return undefined;
 }
@@ -145,7 +146,7 @@ export function createServer(): Server {
   const server = new Server(
     { name: 'shopmonkey-mcp-server', title: 'Shopmonkey', version: pkg.version },
     // requestState carries an owner-approval round (src/approval.ts): signed, bound to the caller, ten minutes.
-    { capabilities: { tools: {}, prompts: {}, resources: {} }, instructions: INSTRUCTIONS, requestState: { verify: approvalCodec.verify } }
+    { capabilities: { tools: {}, prompts: {}, resources: {} }, instructions: INSTRUCTIONS, requestState: { verify: (state, ctx) => approvalCodec().verify(state, ctx) } }
   );
 
   // The definitions are plain JSON Schema (see Tool in types/tools.ts); the cast on listedDefinitions only restates
@@ -176,11 +177,12 @@ export function createServer(): Server {
     const forms = formsAvailable(ctx);
     const state = forms ? ctx.mcpReq.requestState<ApprovalState>() : undefined;
     const gated = async (): Promise<CallToolResult> => {
+      // Arguments first: the owner is never asked to approve a call that could not run.
+      const invalid = argumentError(definitionsByName.get(name)!, input);
+      if (invalid) return { content: [{ type: 'text', text: `Error: ${invalid}` }], isError: true };
       if (LEGACY_CONFIRM.has(name) && input.confirm !== true) {
         return approvalRequired(`${name} deletes data, can notify a customer or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.`);
       }
-      const invalid = argumentError(definitionsByName.get(name)!, input);
-      if (invalid) return { content: [{ type: 'text', text: `Error: ${invalid}` }], isError: true };
       // A tolerated confirm: true on a tool that takes none goes no further than this check.
       if (LEGACY_CONFIRM.has(name) || !('confirm' in (definitionsByName.get(name)!.inputSchema.properties ?? {}))) delete input.confirm;
       return await handler(input) as CallToolResult;
@@ -204,7 +206,8 @@ export function createServer(): Server {
         // A gate refused before anything was sent: ask the owner instead of the model.
         if (isApprovalRefusal(first)) {
           const text = (first.content as Array<{ text?: string }>)[0]?.text ?? '';
-          return approvalForm(name, toolTitle(name), input, text, ctx);
+          const form = await approvalForm(name, toolTitle(name), input, text, ctx);
+          return form ?? { content: [{ type: 'text', text: 'Error: this action is too large to show the owner in full, so it was not sent. Split it into smaller calls.' }], isError: true };
         }
         return first;
       }

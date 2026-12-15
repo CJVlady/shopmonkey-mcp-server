@@ -32,7 +32,7 @@ function checkAuth(req: IncomingMessage, res: ServerResponse): Caller | null {
     const caller = accessTokenCaller(presented);
     if (caller) return caller;
     if (STATIC_TOKEN && presented.length === STATIC_TOKEN.length && timingSafeEqual(
-      Buffer.from(presented, 'utf8'), Buffer.from(STATIC_TOKEN, 'utf8'))) return { subject: 'static token', client: null };
+      Buffer.from(presented, 'utf8'), Buffer.from(STATIC_TOKEN, 'utf8'))) return { subject: 'static token', client: null, clientId: null };
   }
   unauthorized(res);
   return null;

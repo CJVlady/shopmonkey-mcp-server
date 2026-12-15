@@ -269,11 +269,11 @@ export function verifyAccessToken(token: string): boolean {
 }
 
 /** Who an access token speaks for, for the write journal: the signed-in account and the client's registered name. */
-export function accessTokenCaller(token: string): { subject: string; client: string | null } | null {
+export function accessTokenCaller(token: string): { subject: string; client: string | null; clientId: string | null } | null {
   const t = verify<AccessToken>(token);
   if (!t || t.t !== 'access' || t.aud !== EXTERNAL_URL) return null;
   const client = typeof t.cid === 'string' ? readClient(t.cid) : null;
-  return { subject: String(t.sub ?? 'owner').slice(0, 120), client: client?.name ?? null };
+  return { subject: String(t.sub ?? 'owner').slice(0, 120), client: client?.name ?? null, clientId: typeof t.cid === 'string' ? t.cid : null };
 }
 
 /** 401 carrying the pointer Claude follows to discover how to authenticate. */

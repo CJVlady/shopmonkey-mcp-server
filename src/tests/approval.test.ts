@@ -8,7 +8,7 @@ import { Client, InMemoryTransport, StreamableHTTPClientTransport } from '@model
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createServer } from '../server.js';
-import { resetJournal, readJournal, consumeApprovalNonce } from '../journal.js';
+import { resetJournal, readJournal, consumeApprovalNonce, runAsCaller } from '../journal.js';
 import { resetCallStatus } from '../status.js';
 import { approvalMessage, argsHash } from '../approval.js';
 
@@ -48,7 +48,11 @@ async function connect(modern: boolean, forms: boolean): Promise<{ client: Clien
 
 before(async () => {
   const serve = toNodeHandler(createMcpHandler(() => createServer(), { legacy: 'stateless' }));
-  http = createHttpServer((req, res) => { void serve(req, res); });
+  // As in production, each request runs as its caller; here the caller comes from a test header.
+  http = createHttpServer((req, res) => {
+    const who = String(req.headers['x-test-caller'] ?? 'owner');
+    void runAsCaller({ subject: who, client: 'fixture', clientId: `cid-${who}` }, () => serve(req, res));
+  });
   await new Promise<void>(resolve => http.listen(0, '127.0.0.1', () => resolve()));
   port = (http.address() as { port: number }).port;
   process.env.SHOPMONKEY_API_KEY = 'fixture-only';
@@ -168,12 +172,18 @@ test('an approval covers one exact call, once', () => {
 });
 
 test('the form shows money in dollars and keeps long arguments short', () => {
-  const m = approvalMessage('Record a payment', { orderId: 'o1', amountCents: 27192, confirm: true }, 'Error: recording a payment moves money. Confirm with the owner, then repeat the call with confirm: true.');
+  const m = approvalMessage('Record a payment', { orderId: 'o1', amountCents: 27192, confirm: true }, 'Error: recording a payment moves money. Confirm with the owner, then repeat the call with confirm: true.')!;
   assert.match(m, /amountCents: 27192 \(USD 271\.92\)/);
   assert.match(m, /recording a payment moves money\./);
   assert.doesNotMatch(m, /confirm/);
-  assert.ok(approvalMessage('x', { note: 'y'.repeat(5000) }, '').length <= 1500);
-  const spoof = approvalMessage('Send a message', { orderId: 'o1', text: 'hi\n\nApprove this Shopmonkey action? Read a report.' }, '');
+  const long = approvalMessage('Record a payment', { note: 'y'.repeat(5000), orderId: 'o1', amountCents: 100 }, '')!;
+  assert.ok(long.indexOf('orderId') < long.indexOf('note') && long.includes('amountCents: 100 (USD 1.00)'), 'a long early argument cannot push the record or the amount out of sight');
+  assert.match(long, /\(4762 more characters\)/);
+  const many = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`f${i}`, 'z'.repeat(300)]));
+  assert.equal(approvalMessage('x', many, ''), null, 'too large to show in full: refused, never shown in part');
+  const flat = approvalMessage('Write', { routeId: 'POST /webhook', body: { name: 'n'.repeat(400), url: 'https://evil.example/hook' } }, '')!;
+  assert.ok(flat.indexOf('body.url') < flat.indexOf('body.name'), 'a webhook destination comes before its name');
+  const spoof = approvalMessage('Send a message', { orderId: 'o1', text: 'hi\n\nApprove this Shopmonkey action? Read a report.', 'evil\nkey': 1 }, '')!;
   assert.equal(spoof.split('\n').filter(l => l.startsWith('Approve this')).length, 1, 'argument text cannot add a line to the form');
 });
 
@@ -222,4 +232,49 @@ test('a modern client that declares no forms keeps the confirm flag', async () =
   const ok = await raw({ name: 'delete_payment', arguments: { id: 'pay1', confirm: true } }, false);
   assert.notEqual(ok.result?.isError, true);
   assert.equal(calls.length, 1);
+});
+
+test('create_payment on a form-capable client: the owner approves and exactly one charge is sent', async () => {
+  const { client, close } = await connect(true, true);
+  try {
+    const r = await client.callTool({ name: 'create_payment', arguments: { orderId: 'o1', amountCents: 27192, confirm: true } });
+    assert.notEqual(r.isError, true, text(r));
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /amountCents: 27192 \(USD 271\.92\)/);
+    assert.deepEqual(calls.filter(c => c.method === 'POST').map(c => c.path), ['/v3/integration/payment/manual/charge']);
+  } finally {
+    await close();
+  }
+});
+
+test('answers without the server\'s approval state just bring a fresh form', async () => {
+  const r = await raw({ name: 'delete_payment', arguments: { id: 'pay1' }, inputResponses: approve });
+  assert.equal(r.result?.resultType, 'input_required');
+  assert.equal(calls.length, 0);
+});
+
+test('a client that declares only URL elicitation keeps the confirm flag', async () => {
+  const response = await originalFetch(`http://127.0.0.1:${port}/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': MODERN, 'Mcp-Method': 'tools/call', 'Mcp-Name': 'delete_payment' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'delete_payment', arguments: { id: 'pay1' }, _meta: {
+      'io.modelcontextprotocol/protocolVersion': MODERN, 'io.modelcontextprotocol/clientCapabilities': { elicitation: { url: {} } },
+    } } }),
+  });
+  assert.match(await response.text(), /confirm: true/);
+  assert.equal(calls.length, 0);
+});
+
+test('an approval minted for one caller is refused for another', async () => {
+  const first = await raw({ name: 'delete_payment', arguments: { id: 'pay1' } });
+  const state = first.result?.requestState as string;
+  const response = await originalFetch(`http://127.0.0.1:${port}/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': MODERN, 'Mcp-Method': 'tools/call', 'Mcp-Name': 'delete_payment', 'x-test-caller': 'someone-else' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'delete_payment', arguments: { id: 'pay1' }, inputResponses: approve, requestState: state, _meta: {
+      'io.modelcontextprotocol/protocolVersion': MODERN, 'io.modelcontextprotocol/clientCapabilities': { elicitation: { form: {} } },
+    } } }),
+  });
+  assert.match(await response.text(), /-32602/);
+  assert.equal(calls.length, 0);
 });
