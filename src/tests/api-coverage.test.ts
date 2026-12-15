@@ -635,6 +635,25 @@ test('census: every app-only route is either usable or refused, none shadows a d
     assert.ok(neverReason({ routeId: id }), id);
   }
   assert.ok(neverReason({ method: 'post', path: '/v3/integration/payment/payout' }), 'by method and path');
+  assert.ok(neverReason({ routeId: '', method: 'POST', path: '/user/password' }), 'an empty routeId falls back to method and path');
+  // Exports, PDFs, validations, audiences and previews are writes behind confirm, not reads.
+  for (const r of WEBAPP_CENSUS.filter(x => x.method === 'POST' && routeAccess(x) === 'read')) {
+    assert.doesNotMatch(`${r.path} ${r.title}`, /\/(export|pdf|validation|audience|preview)$|^export\b|file download|validat|audience|preview|print|\/async/i, r.id);
+  }
+});
+
+test('a documented never route is refused however it is spelled, and an empty routeId is refused', async () => {
+  for (const args of [
+    { routeId: 'POST /user/password' },
+    { method: 'post', path: '/v3/user/password/' },
+  ]) {
+    const r = await client.callTool({ name: 'execute_api_write', arguments: { ...args, body: { password: 'x' }, confirm: true } });
+    assert.equal(r.isError, true, JSON.stringify(args));
+    assert.match(text(r), /never called by an agent/);
+  }
+  const empty = await client.callTool({ name: 'execute_api_write', arguments: { routeId: '', method: 'POST', path: '/user/password', body: { password: 'x' }, confirm: true } });
+  assert.equal(empty.isError, true);
+  assert.equal(calls.length, 0, 'nothing reached Shopmonkey');
 });
 
 test('census: a read passes any plainly named query through, a write is gated, a never route sends nothing', async () => {

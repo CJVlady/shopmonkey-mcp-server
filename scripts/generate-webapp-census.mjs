@@ -6,8 +6,9 @@
 // Rules (the census marks never_automate, confirm_first and post_used_as_read; see its summary.md):
 // - never_automate, and every customer-portal route (the customer's side of an estimate, invoice, payment or
 //   appointment), go to WEBAPP_NEVER: a call is refused with the reason and nothing is sent.
-// - GET is a read. A POST the app uses only to read (search, report, chart, availability, validation) is a read
-//   unless it is async, saves something or the census asks for a human yes.
+// - GET is a read. A POST the app uses only to read (search, report, chart, availability) is a read unless it is
+//   async, saves something, exports or prints a file, validates, builds an audience or previews (those may do more
+//   than read), or the census asks for a human yes.
 // - Every other route is a write, and every web-app write needs confirm: true (its contract is read from the app,
 //   not published).
 // - Routes already curated in webapp-routes.ts keep their curated entry.
@@ -23,7 +24,9 @@ const curated = new Set([...readFileSync(new URL('../src/catalog/webapp-routes.t
 
 const PORTAL = /(^|\/)[a-z_]*_shared(\/|$)|(^|\/)shared(\/|$)/;
 const PORTAL_REASON = "customer portal: the customer's side of an estimate, invoice, payment or appointment";
-const SAVES = /\/(async)(\/|$)|\/scheduled_job(\/test)?$|\/view_user_preset$|\/email(\/|$)/;
+const SAVES = /\/(async)(\/|$)|\/scheduled_job(\/test)?$|\/view_user_preset$|\/email(\/|$)|\/(export|pdf|validation|audience|preview)$/;
+// Exports, PDFs, validations (a phone check can text), audiences and previews may do more than read: owner's yes.
+const NOT_JUST_READ = /^export\b|file download|\bpdf\b|validat|audience|preview|print/i;
 
 const routes = [];
 const never = {};
@@ -32,7 +35,7 @@ for (const r of census.routes) {
   const id = `${r.method} ${r.path}`;
   if (curated.has(id)) continue;
   if (r.never_automate || PORTAL.test(r.path)) { never[id] = r.never_automate || PORTAL_REASON; continue; }
-  const postRead = r.method === 'POST' && r.post_used_as_read && !r.confirm_first && !SAVES.test(r.path);
+  const postRead = r.method === 'POST' && r.post_used_as_read && !r.confirm_first && !SAVES.test(r.path) && !NOT_JUST_READ.test(String(r.purpose || ''));
   const access = r.method === 'GET' || postRead ? 'read' : 'write';
   const pathParams = [...r.path.matchAll(/:([A-Za-z0-9_]+)/g)].map((m) => ({ name: m[1], type: 'string', required: true }));
   const seen = (r.body_fields || []).filter((f) => /^[A-Za-z0-9_]+$/.test(f));

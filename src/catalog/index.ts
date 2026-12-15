@@ -62,8 +62,9 @@ const DOCUMENTED_NEVER: Record<string, string> = {
  * third-party credentials, the customer portal...), or undefined. Such calls are refused before anything is sent.
  */
 export function neverReason(ref: { routeId?: unknown; method?: unknown; path?: unknown }): string | undefined {
+  // The same order as findRoute: a non-empty routeId first, else method and path.
   let id: string | undefined;
-  if (typeof ref.routeId === 'string') id = ref.routeId.trim();
+  if (typeof ref.routeId === 'string' && ref.routeId.trim()) id = ref.routeId.trim();
   else if (typeof ref.method === 'string' && typeof ref.path === 'string') id = `${ref.method.toUpperCase()} ${normalizePath(ref.path)}`;
   if (!id) return undefined;
   const direct = DOCUMENTED_NEVER[id] ?? WEBAPP_NEVER[id];
@@ -87,7 +88,7 @@ function normalizePath(path: string): string {
 
 /** Finds a route by catalog id, or by method plus the documented path template (with or without /v3). */
 export function findRoute(ref: { routeId?: unknown; method?: unknown; path?: unknown }): RouteSpec | undefined {
-  if (typeof ref.routeId === 'string' && ref.routeId) return byId.get(ref.routeId);
+  if (typeof ref.routeId === 'string' && ref.routeId.trim()) return byId.get(ref.routeId.trim());
   if (typeof ref.method !== 'string' || typeof ref.path !== 'string') return undefined;
   const method = ref.method.toUpperCase();
   const template = normalizePath(ref.path);

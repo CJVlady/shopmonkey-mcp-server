@@ -166,7 +166,9 @@ export const definitions: Tool[] = [
 ];
 
 function resolve(args: Record<string, unknown>): RouteSpec | ToolResponse {
-  if (args.routeId === undefined && (args.method === undefined || args.path === undefined)) {
+  const hasId = typeof args.routeId === 'string' && args.routeId.trim() !== '';
+  if (args.routeId !== undefined && !hasId) return fail('routeId must be a non-empty route id such as "GET /order"; or give method and path without it');
+  if (!hasId && (args.method === undefined || args.path === undefined)) {
     return fail('give routeId, or method and path');
   }
   const never = neverReason(args);

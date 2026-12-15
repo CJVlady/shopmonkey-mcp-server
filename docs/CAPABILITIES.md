@@ -47,8 +47,8 @@ The web app calls 1165 routes; 344 of them are published. The other 821 were fou
 
 | Kind | Routes | Through | Gate |
 |---|---:|---|---|
-| Reads (GETs, and POSTs the app uses only to read: searches, reports, charts, availability) | 400 | `get_api_data` | none |
-| Writes | 278 | `execute_api_write` | always `confirm: true`; `get_api_route` names the stronger reason (money, deletes, messages, vendor orders, accounting) where the census found one |
+| Reads (GETs, and POSTs the app uses only to read: searches, reports, charts, availability) | 352 | `get_api_data` | none |
+| Writes (exports, PDFs, validations, audiences and previews included) | 326 | `execute_api_write` | always `confirm: true`; `get_api_route` names the stronger reason (money, deletes, messages, vendor orders, accounting) where the census found one |
 | Never called by an agent | 140 + `POST /user/password` | refused, nothing sent | API keys, sign-in, MFA and passwords, billing and plan purchases, payout accounts and instant payouts, card readers, payment processing settings, third-party credentials and connect/disconnect, bulk import, deleting company data, the customer portal |
 
 Their query keys (any plain name) and bodies pass through as given: Shopmonkey publishes no contract for them.
