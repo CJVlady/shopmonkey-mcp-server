@@ -25,6 +25,7 @@ import * as scopedApi from './tools/scoped-api.js';
 import * as api from './tools/api.js';
 import * as routeTools from './tools/route-tools.js';
 import * as helpCenter from './tools/help-center.js';
+import * as status from './tools/status.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -47,6 +48,7 @@ const toolModules = [
   api,
   routeTools,
   helpCenter,
+  status,
 ];
 
 // Legacy tools that delete data, can notify a customer or send shop events to an outside URL need confirm: true, like the
@@ -74,7 +76,33 @@ const withConfirm = (tool: Tool): Tool => {
 };
 
 const allDefinitions = toolModules.flatMap(m => m.definitions).map(withConfirm);
-const isRead = (name: string): boolean => /^(get_|list_|search_|report_)/.test(name);
+const definitionsByName = new Map(allDefinitions.map(t => [t.name, t]));
+
+/**
+ * Checks a call's top-level arguments against the tool's inputSchema before the handler runs: a missing required
+ * argument is refused, and so is an argument the schema does not list when it sets additionalProperties: false.
+ * Without this a misspelled filter (search_api_routes({ query }) instead of { text }) is silently ignored and the
+ * call answers as if no filter was given.
+ */
+export function argumentError(tool: Tool, input: Record<string, unknown>): string | undefined {
+  const schema = tool.inputSchema;
+  const properties = Object.keys(schema.properties ?? {});
+  if (schema.additionalProperties === false) {
+    // confirm: true is harmless on a tool that needs none (clients that always send it keep working).
+    const unknown = Object.keys(input).find(name => !properties.includes(name) && !(name === 'confirm' && input.confirm === true));
+    if (unknown !== undefined) {
+      return `${tool.name} has no argument "${unknown}" (allowed: ${properties.length ? properties.join(', ') : 'none'})`;
+    }
+  }
+  const required = (schema.required ?? []) as string[];
+  const missing = required.find(name => input[name] === undefined);
+  if (missing !== undefined) return `${tool.name} needs the argument "${missing}" (required: ${required.join(', ')})`;
+  return undefined;
+}
+
+// server_status reads only this process's memory, so it is a read tool despite its name.
+const READ_TOOLS = new Set(['server_status']);
+const isRead = (name: string): boolean => /^(get_|list_|search_|report_)/.test(name) || READ_TOOLS.has(name);
 const writesEnabled = (): boolean => process.env.MCP_ENABLE_WRITES === 'true';
 const scopedNames = new Set(scopedApi.definitions.map(t => t.name));
 const scopeConfigured = (): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(process.env.SHOPMONKEY_COMPANY_ID ?? '') && /^[A-Za-z0-9_-]{1,128}$/.test(process.env.SHOPMONKEY_LOCATION_ID ?? '');
@@ -86,6 +114,14 @@ const toolAvailable = (name: string): boolean =>
   (!scopedNames.has(name) || scopeConfigured())
   && (!routeToolNames.has(name) || !compactProfile())
   && (writesEnabled() || isRead(name));
+
+status.setServerSettings(() => ({
+  version: pkg.version,
+  writesEnabled: writesEnabled(),
+  scopeConfigured: scopeConfigured(),
+  toolProfile: compactProfile() ? 'compact' : 'full',
+  tools: { registered: allDefinitions.length, listed: allDefinitions.filter(t => toolAvailable(t.name)).length },
+}));
 
 const allHandlers: ToolHandlerMap = {};
 for (const mod of toolModules) {
@@ -121,15 +157,15 @@ export function createServer(): Server {
     }
 
     const input = (args ?? {}) as Record<string, unknown>;
-    if (LEGACY_CONFIRM.has(name)) {
-      if (input.confirm !== true) {
-        return {
-          content: [{ type: 'text', text: `Error: ${name} deletes data, can notify a customer or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.` }],
-          isError: true,
-        };
-      }
-      delete input.confirm;
+    if (LEGACY_CONFIRM.has(name) && input.confirm !== true) {
+      return {
+        content: [{ type: 'text', text: `Error: ${name} deletes data, can notify a customer or sends shop events outside. Confirm with the owner, then repeat the call with confirm: true.` }],
+        isError: true,
+      };
     }
+    const invalid = argumentError(definitionsByName.get(name)!, input);
+    if (invalid) return { content: [{ type: 'text', text: `Error: ${invalid}` }], isError: true };
+    if (LEGACY_CONFIRM.has(name)) delete input.confirm;
 
     try {
       return await handler(input);

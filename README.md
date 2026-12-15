@@ -10,9 +10,10 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that wr
 
 - **Every documented Shopmonkey v3 route (390 of 390)** reachable through four catalog tools (`search_api_routes`, `get_api_route`, `get_api_data`, `execute_api_write`); path, query and top-level body fields are checked against the published contract before sending, and a test calls every route through the MCP protocol
 - Deletions, payments, customer messages, appointments and webhook registrations need `confirm: true`, in the catalog, workflow and legacy tools alike; with `SHOPMONKEY_COMPANY_ID`/`SHOPMONKEY_LOCATION_ID` set, records from another company or location are withheld
-- **69 typed shop workflow tools** (estimate lines, approvals, inspections, time clock, parts, purchasing, messages) on top of **70 legacy tools** and **17 scoped read tools**, plus **3 help center tools** that search and read Shopmonkey's official help center (support.shopmonkey.io) live — 163 in all
+- **69 typed shop workflow tools** (estimate lines, approvals, inspections, time clock, parts, purchasing, messages) on top of **70 legacy tools** and **17 scoped read tools**, plus the **4 catalog tools** (search, describe, read and write any route), **3 help center tools** that search and read Shopmonkey's official help center (support.shopmonkey.io) live and `server_status` — 164 in all
 - **Live-tested on the Northwest Motors account** (2026-12-14): every documented read route answered and 49 write routes passed on test records; then end to end through the deployed server with Google sign-in, 48 of 48 write steps passed, 17 of 17 confirm gates held, and every test record was removed — see [docs/LIVE-ACCEPTANCE.md](docs/LIVE-ACCEPTANCE.md)
-- **59 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 76 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 65 workflow tools and keeps full coverage. Fixture-tested and live-tested (see docs/LIVE-ACCEPTANCE.md)
+- **61 read-only tools** by default (`MCP_ENABLE_WRITES=false`), 78 with `SHOPMONKEY_COMPANY_ID` and `SHOPMONKEY_LOCATION_ID` set; `SHOPMONKEY_TOOL_PROFILE=compact` drops the 69 workflow tools and keeps full coverage. Fixture-tested and live-tested (see docs/LIVE-ACCEPTANCE.md)
+- **Self-monitoring** — `server_status` reports version, uptime, the last Shopmonkey success and failure (status and error code only) and any 429 cool-down without calling Shopmonkey; GitHub Actions probe `/ready` and `/health` every 30 minutes and watch the Shopmonkey web app for changed `/v3` paths weekly, each keeping one issue open while something is wrong
 - **Dual transport** — stdio for local/desktop use, Streamable HTTP for cloud deployment
 - Shopmonkey API key authentication (Bearer token to Shopmonkey REST API)
 - Automatic retry with exponential backoff on rate limits (429) and server errors (5xx) for reads; a write is retried only after a 429, which Shopmonkey sends before running the request, never after a 5xx or a network failure
@@ -205,7 +206,7 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 | `list_workflow_statuses` | Get pipeline/workflow stages |
 | `list_locations` | List shop locations |
 
-### Full API coverage (4 tools) and shop workflow tools (65 tools)
+### Full API coverage (4 tools) and shop workflow tools (69 tools)
 
 | Tool | Description |
 |------|-------------|
@@ -216,7 +217,13 @@ For cloud deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 The 69 workflow tools (`add_labor_to_service`, `add_part_to_service`, `create_order_authorization`, `move_order`,
 `get_order_pdf`, `create_inspection`, `clock_in`, `clock_out`, `search_inventory_parts`, `search_purchase_orders`,
-`send_message`, `record_refund` and more) are listed with their routes in [docs/CAPABILITIES.md](docs/CAPABILITIES.md#shop-workflow-tools-65-tools).
+`send_message`, `record_refund` and more) are listed with their routes in [docs/CAPABILITIES.md](docs/CAPABILITIES.md#shop-workflow-tools-69-tools).
+
+### Server status (1 tool)
+
+| Tool | Description |
+|------|-------------|
+| `server_status` | Version, uptime, catalog and tool counts, the time and route of the last successful Shopmonkey call and of the last failure (HTTP status and error code only), an active 429 cool-down and until when, whether writes are enabled, and `keyRefused` when the API key was refused since the last success. Never calls Shopmonkey; listed in read-only mode |
 
 ## MCP Client Configuration
 
@@ -315,6 +322,8 @@ npm test             # Run test suite (requires build first)
 npm run catalog:update  # Regenerate src/catalog/routes.generated.ts from shopmonkey.dev
 npm run catalog:check   # Exit 1 when the published API differs from the committed catalog
 npm run smoke:live      # Read-only live check; run inside the deployed service (railway ssh), never via GitHub
+npm run webapp:update   # Regenerate src/catalog/webapp-paths.baseline.txt from app.shopmonkey.cloud
+npm run webapp:check    # Exit 1 when the web app's /v3 paths differ from the baseline
 ```
 
 The test suite covers API mappings, MCP protocol behavior, OAuth security and restart persistence, HTTP hardening, error paths and transport validation.
@@ -329,6 +338,8 @@ The server handles common API scenarios:
 - **Request timeout** — 30-second abort with clear error message
 - **Network failures** — Retry with backoff, readable error messages
 - **API errors** — Surfaces Shopmonkey error codes (`API-xxxxx`, `ORM-xxxxx`) and human-readable `message` field
+- **Refused key (401, 403)** — Says what it means and how to fix it: a 401 means the key is invalid, revoked or expired; a 403 `API-472811` means the key owner's role lost a permission; either way an admin creates a new key while signed in as an active admin, sets `SHOPMONKEY_API_KEY` and restarts. Other 403s name both causes (a feature the account lacks, or a missing role permission). `server_status` shows `keyRefused` until a call succeeds again
+- **Wrong arguments** — A call with an argument the tool does not list (where its schema closes the list) or without a required one is refused before anything runs, naming the allowed or required arguments
 
 ## API Reference
 

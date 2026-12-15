@@ -4,7 +4,7 @@ The Shopmonkey MCP server is a TypeScript application that exposes the [Shopmonk
 
 ## Technology Stack
 
-- **TypeScript 5.8+** with strict mode
+- **TypeScript 7** with strict mode (`types: ["node"]` in tsconfig, since TypeScript 6+ no longer loads `@types/*` on its own)
 - **Node.js 24** (ESM with Node16 module resolution and built-in SQLite)
 - **[@modelcontextprotocol/sdk](https://www.npmjs.com/package/@modelcontextprotocol/sdk)** — MCP server framework
 - **dotenv** — environment variable loading
@@ -28,11 +28,11 @@ flowchart TB
 
     subgraph Core
         SRV["server.ts<br/>createServer()"]
-        REG["Tool Registry<br/>163 tools (70 legacy + 17 scoped + 4 catalog + 69 workflow + 3 help center), collision-detected"]
+        REG["Tool Registry<br/>164 tools (70 legacy + 17 scoped + 4 catalog + 69 workflow + 3 help center + server_status), collision-detected, arguments checked"]
         CLIENT["client.ts<br/>HTTP client + resilience"]
     end
 
-    subgraph Tool Modules ["15 Tool Modules (src/tools/)"]
+    subgraph Tool Modules ["17 Tool Modules (src/tools/)"]
         APIX["api — catalog tools (every route)"]
         RTE["route-tools — 69 workflow tools"]
         SCP[scoped-api]
@@ -48,6 +48,8 @@ flowchart TB
         WF[workflow]
         WH[webhooks]
         RPT[reports]
+        HLP[help-center]
+        STAT["status — server_status (memory only)"]
     end
 
     API["Shopmonkey REST API v3<br/>api.shopmonkey.cloud"]
@@ -86,10 +88,10 @@ The server supports two transports from a single codebase, sharing one tool regi
 
 `src/server.ts` is the transport-agnostic core. It:
 
-1. Imports all 11 tool modules
+1. Imports all 17 tool modules
 2. Flattens their `definitions` arrays into a master tool list
 3. Merges their `handlers` maps with collision detection (logs a warning and overwrites on duplicates)
-4. Creates an MCP `Server` instance with `ListTools` and `CallTool` request handlers
+4. Creates an MCP `Server` instance with `ListTools` and `CallTool` request handlers; `CallTool` checks the arguments against the tool's `inputSchema` (missing required argument, or an unlisted one where `additionalProperties` is false) before the handler runs
 5. Returns the server for the caller to connect to any transport
 
 This design means tool registration code exists in exactly one place. Adding a new tool module requires only adding an import and pushing it into the `toolModules` array.
@@ -128,6 +130,20 @@ The centralized HTTP client provides resilience for all Shopmonkey API calls:
 | **Rate limiting** | Descriptive error message with retry-after value on 429 exhaustion |
 | **Error surfaces** | Shopmonkey error codes (`API-xxxxx`, `ORM-xxxxx`) and `message` field propagated to the LLM |
 
+## Self-monitoring
+
+- `src/status.ts` keeps the last successful and the last failed Shopmonkey call: time, documented route template and
+  read/write class, plus HTTP status and error code for the failure. `client.ts` records every call; nothing from a
+  request or answer body, no record ID and no key is kept.
+- `server_status` (`src/tools/status.ts`) returns that, the 429 cool-down from `client.ts`, version, uptime, catalog
+  and tool counts and the write switch. It never calls Shopmonkey.
+- A 401 or 403 from Shopmonkey becomes an error that names the cause and the fix (`authFailureMessage` in
+  `client.ts`); a 403 `API-472811` means the key owner's role lost a permission.
+- Outside the process: `uptime.yml` (every 30 minutes, `/ready` and `/health`), `api-drift.yml` (weekly,
+  shopmonkey.dev against the catalog), `webapp-drift.yml` (weekly, the web app's `/v3` paths against
+  `src/catalog/webapp-paths.baseline.txt`) and Dependabot (weekly npm and Actions updates). Railway restarts the
+  service on a crash (`ON_FAILURE`, 10 tries).
+
 ## Error Propagation
 
 ```
@@ -157,8 +173,11 @@ shopmonkey-mcp-server/
 │   ├── http.ts               # HTTP entry point (auth, health, shutdown)
 │   ├── server.ts             # Shared server factory (createServer)
 │   ├── client.ts             # Shopmonkey API HTTP client
+│   ├── status.ts             # Last Shopmonkey success and failure, for server_status
 │   ├── catalog/
 │   │   ├── routes.generated.ts  # 390 documented routes (generated from shopmonkey.dev)
+│   │   ├── webapp-routes.ts  # 4 routes read from the web app's code
+│   │   ├── webapp-paths.baseline.txt  # /v3 paths in the web app's code (scripts/webapp-drift.mjs)
 │   │   ├── index.ts          # Route lookup, access class, request validation, confirmation rules
 │   │   └── types.ts
 │   ├── types/
@@ -179,7 +198,9 @@ shopmonkey-mcp-server/
 │   │   ├── labels.ts         # 3 tools
 │   │   ├── scoped-api.ts     # 17 scoped read tools
 │   │   ├── api.ts            # 4 catalog tools: every documented route
-│   │   └── route-tools.ts    # 69 workflow tools built from the catalog
+│   │   ├── route-tools.ts    # 69 workflow tools built from the catalog
+│   │   ├── help-center.ts    # 3 help center tools
+│   │   └── status.ts         # server_status
 │   └── tests/
 │       ├── api-coverage.test.ts  # every catalog route through MCP
 │       ├── mock-api.test.ts
@@ -193,9 +214,12 @@ shopmonkey-mcp-server/
 │       └── client.test.ts
 ├── docs/                     # Client & community documentation
 ├── dist/                     # Compiled JavaScript (gitignored)
-├── scripts/                  # generate-api-catalog.mjs, live-smoke.mjs
+├── scripts/                  # generate-api-catalog.mjs, webapp-drift.mjs, live-smoke.mjs
 ├── .github/workflows/ci.yml  # Build + test on push/PR
 ├── .github/workflows/api-drift.yml  # Weekly check against shopmonkey.dev
+├── .github/workflows/webapp-drift.yml  # Weekly check of the web app's /v3 paths
+├── .github/workflows/uptime.yml  # /ready and /health every 30 minutes
+├── .github/dependabot.yml    # Weekly npm and Actions updates
 ├── package.json
 ├── tsconfig.json
 └── README.md

@@ -325,7 +325,7 @@ for (const [name, routeId] of NAMED_ROUTES) {
 test('named tools reject arguments outside their contract', async () => {
   const result = await client.callTool({ name: 'clock_out', arguments: { id: 't', userId: 'u' } });
   assert.equal(result.isError, true);
-  assert.match(text(result), /unknown argument/);
+  assert.match(text(result), /clock_out has no argument "userId" \(allowed: /);
   assert.equal(calls.length, 0);
 });
 
@@ -465,7 +465,7 @@ test('docs/CAPABILITIES.md documents every tool the server can list', async () =
   try {
     const capabilities = readFileSync(join(SRC, '..', 'docs', 'CAPABILITIES.md'), 'utf8');
     const tools = (await client.listTools()).tools.map(t => t.name);
-    assert.equal(tools.length, 163);
+    assert.equal(tools.length, 164);
     const missing = tools.filter(name => !capabilities.includes('`' + name + '`'));
     assert.deepEqual(missing, []);
   } finally {
