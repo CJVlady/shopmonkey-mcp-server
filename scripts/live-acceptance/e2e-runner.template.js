@@ -186,10 +186,51 @@
     }
   }
 
+  // ---- extras: help center, catalog, include and orderby, web-app routes, refusals that never reach Shopmonkey ----
+  async function extras(names) {
+    const rows = E.extras = [];
+    const check = async (key, name, args, expect, judge) => {
+      if (!names.includes(name)) { rows.push({ key, verdict: 'SKIPPED', reason: 'tool not listed' }); return undefined; }
+      const out = await tool(name, args);
+      const row = { key, tool: name, verdict: out.verdict };
+      // A refusal counts only when the server's own validator stopped it ("does not match the documented ..."), before any call.
+      if (expect === 'refused') row.verdict = out.verdict === 'REFUSED' ? 'PASS (refused locally)' : 'FAIL (' + out.verdict + ')';
+      if (out.reason) row.reason = out.reason;
+      if (out.verdict === 'PASS' && judge) { try { row.check = judge(out.parsed); } catch (e) { row.check = 'judge failed: ' + String(e).slice(0, 80); } }
+      rows.push(row);
+      return out.parsed;
+    };
+    const arr = (p) => (p && (p.results || p.articles || p.data || p.sections || p.categories)) || [];
+    await check('help: table of contents', 'list_help_center', {}, 'pass', (p) => ({ items: JSON.stringify(p).length > 500 }));
+    const found = await check('help: search EN', 'search_help_center', { query: 'core charge return' }, 'pass', (p) => ({ hits: arr(p).length }));
+    await check('help: search ES', 'search_help_center', { query: 'orden de reparacion', language: 'es' }, 'pass', (p) => ({ hits: arr(p).length }));
+    const first = arr(found)[0];
+    if (first && first.id) await check('help: read article', 'get_help_article', { id: String(first.id) }, 'pass', (p) => ({ chars: JSON.stringify(p).length }));
+    await check('catalog: web-app routes listed', 'search_api_routes', { text: 'part_return', includeWebApp: true }, 'pass',
+      (p) => ({ webApp: JSON.stringify(p).includes('webapp') || JSON.stringify(p).includes('web app') }));
+    await check('catalog: PO route fields', 'get_api_route', { routeId: 'PUT /purchase_order/:id' }, 'pass',
+      (p) => ({ noExternalNumber: !JSON.stringify(p).includes('"externalNumber"') }));
+    await check('include: orders with lines', 'get_api_data', { routeId: 'GET /order', query: { limit: 2, include: { services: { include: { labors: true, parts: true, fees: true } }, customer: true, vehicle: true } } }, 'pass',
+      (p) => { const o = Array.isArray(p.data) ? p.data[0] : undefined; return { orders: Array.isArray(p.data) ? p.data.length : 0, servicesIncluded: Boolean(o && Array.isArray(o.services)), labors: Boolean(o && (o.services || []).some((s) => Array.isArray(s.labors))) }; });
+    await check('orderby object', 'get_api_data', { routeId: 'GET /order', query: { limit: 1, orderby: { createdDate: 'desc' } } }, 'pass', (p) => ({ rows: Array.isArray(p.data) ? p.data.length : 0 }));
+    const returnId = take('POST /part_return/search', (d) => (Array.isArray(d) ? d : d.data || [])[0].id);
+    if (returnId) await check('web app: read a part return', 'get_part_return', { id: returnId }, 'pass', (p) => ({ status: Boolean(p.data && p.data.status) }));
+    else rows.push({ key: 'web app: read a part return', verdict: 'SKIPPED', reason: 'no part return in the search answer' });
+    const poId = take('GET /purchase_order', (d) => (Array.isArray(d) ? d : [])[0].id);
+    // Refusals: these must stop in the server's validator and never reach Shopmonkey.
+    await check('refuse: return update with empty body', 'update_part_return', { id: returnId || 'x', body: {} }, 'refused');
+    await check('refuse: return update with null', 'update_part_return', { id: returnId || 'x', body: { note: null } }, 'refused');
+    await check('refuse: PO externalNumber', 'update_purchase_order', { id: poId || 'x', body: { externalNumber: 'X1' } }, 'refused');
+    await check('refuse: unknown include key', 'get_api_data', { routeId: 'GET /order', query: { limit: 1, include: { 'bad key!': true } } }, 'refused');
+    await check('server status', 'server_status', {}, 'pass', (p) => ({ version: p && p.version, lastSuccess: Boolean(p && (p.lastSuccess || p.upstream)) }));
+  }
+
   async function run() {
     E.phase = 'initialize';
-    const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'nwm-e2e-browser', version: '1' } });
-    E.initialize = { http: init.http, server: init.msg && init.msg.result && init.msg.result.serverInfo };
+    // Ask for the newest protocol; the server answers with the newest one it speaks.
+    const init = await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'nwm-e2e-browser', version: '1' } });
+    const initResult = init.msg && init.msg.result;
+    E.initialize = { http: init.http, server: initResult && initResult.serverInfo, protocolVersion: initResult && initResult.protocolVersion };
 
     E.phase = 'tools/list';
     const tools = [];
@@ -233,6 +274,10 @@
     await readAll(READS.filter((x) => x.phase === 2 && !firstWave.includes(x.id)));
     E.reads = Object.fromEntries(Object.entries(res).map(([id, r]) => [id, { verdict: r.verdict, tool: r.tool, kind: r.kind, reason: r.reason, withheld: r.withheld }]));
     E.readTally = tally(Object.values(res));
+
+    E.phase = 'extras';
+    await extras(names);
+    E.extrasTally = tally(E.extras);
 
     E.phase = 'validation';
     const refused = await tool('execute_api_write', { routeId: 'POST /customer', body: { firstName: 'E2E', lastName: 'Refused', notADocumentedField: 1 } });

@@ -3,6 +3,26 @@
 Account: Northwest Motors (Shopmonkey, plan Clever). Run from CJ's signed-in Chrome on the MacBook on 2026-12-14,
 finished by 3:27 PM CT, against `master` at 8e9ba76 (v3.0.0) plus the fixes in v3.0.1.
 
+## Run 7: the whole end-to-end suite again on v3.5.1, 8:15 to 8:22 PM CT
+
+The full runner (`scripts/live-acceptance`, extras phase added) through the deployed server, Google sign-in, from the
+cloud workspace, calls 1.2 s apart. One sign-in, one token, seven minutes.
+
+| Check | Result |
+|---|---|
+| `initialize` | Server 3.5.1, protocol `2025-11-25` (the newest the SDK speaks; the runner asked for it) |
+| `tools/list` | 163 tools; write tools, the 4 catalog tools and 3 scoped report tools listed |
+| Read tools with no arguments | 28 of 28 pass |
+| All 146 read routes | 115 pass. 12 reached: 11 features off in this account (shared inventory, inventory transfers, TPI scans) and the known provider timeout on `GET /workflow/core_charge`. 16 no record to read, 2 not found (a built-in role, the probe webhook id), 1 refused by the MCP's own check (no plate on the sampled vehicle; the plate route passed in run 5) |
+| Help center | Table of contents, search in English and Spanish (10 hits each), one article read in full |
+| `include` and `orderby` | Orders with services, labor and part lines, customer and vehicle in one call; `orderby` as an object |
+| Web-app read | `get_part_return` on the first return from `POST /part_return/search`: pass |
+| Validator refusals (never sent to Shopmonkey) | 4 of 4: empty body and a null on `update_part_return`, `externalNumber` on `update_purchase_order`, a malformed `include` key |
+| Undocumented body field | Refused |
+| Write chain on test records | 48 of 48 pass; 17 steps that need `confirm` were refused without it first; services read back with every changed line; pricing totals returned |
+| Cleanup | Test order, customer, vehicle, webhook and inspection all gone (404) |
+| Found | `search_api_routes` ignored a misspelled argument (`query` instead of `text`) and listed all 394 routes. Fixed in 3.6.0: every tool now refuses arguments its schema does not list |
+
 ## Run 6: web-app routes and include (v3.5.0), 7:37 PM CT
 
 Through the deployed server, Google sign-in, from the cloud workspace (calls 1.2 s apart).
