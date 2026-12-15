@@ -163,7 +163,9 @@ its code; the findings are summarised in the CHANGELOG):
   `partId`, `partReturnPartType: PartReturn`, `returnType` PartReturn or CoreReturn), after reading the line: the
   quantity cannot exceed it and the line needs a vendor or a PO link. The body has no vendor: Shopmonkey takes the
   return's vendor from the line's own vendor only, so a line with just a PO link gets a return with no vendor (run 10);
-  the tool warns when that will happen, and the line's vendor should be set first when returns are grouped by vendor. A part return is worth the line cost times the quantity unless
+  the tool warns when that will happen, and since 4.5.2 the return's note names the vendor, PO, vendor order, credit and
+  invoice (taken from the PO), so pickup lists and credits can still be grouped by vendor; the line's vendor should
+  still be set when the return screen itself must show it. A part return is worth the line cost times the quantity unless
   `amountCents` is given; a core return needs `amountCents`. `update_part_return` moves it to Returned and Refunded
   with the credit memo number and method; `delete_part_return` removes it (`confirm: true`). Returns from a PO line or
   from stock go through `execute_api_write` with `POST /part_return` and its field list.

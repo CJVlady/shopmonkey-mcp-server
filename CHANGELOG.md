@@ -18,6 +18,16 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.5.2] — 2026-12-15
+
+### Changed
+- `create_part_return` writes who the return goes back to into the return's note, first line:
+  `Vendor <name>; PO <number> (vendor order <number>); credit USD <amount>; invoice <number>`, then the caller's note.
+  Shopmonkey's return has no vendor field and leaves the vendor empty when the part line only links to a PO (seen live
+  on 2026-12-14), so the vendor comes from the PO (`GET /purchase_order_part/:id`, then `GET /purchase_order/:id`) or,
+  for a line with its own vendor, from `GET /vendor/:id`. A lookup that fails leaves a gap and a warning; it never
+  blocks the return. The answer adds `vendor`, `purchaseOrder` and `vendorOrder`.
+
 ## [4.5.1] — 2026-12-15
 
 ### Changed

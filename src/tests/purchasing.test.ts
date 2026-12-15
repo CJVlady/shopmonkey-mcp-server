@@ -318,20 +318,24 @@ test('the generic PUT /purchase_order/:id still refuses lines and status; receiv
 // ── returns ─────────────────────────────────────────────────────────────────
 
 const noReturns = { body: { success: true, data: [], meta: { total: 0, hasMore: false } } };
+// The return's note names the vendor and PO: the PO line, then its PO, are read before the create.
+const poLine = { body: { success: true, data: { id: 'pl1', purchaseOrderId: 'po1' } } };
+const poForReturn = { body: { success: true, data: { id: 'po1', number: '9421', vendor: { name: 'TireHub' }, providerData: { smPayload: { order: { poNumber: '5704' } } } } } };
 const orderParts = (overrides: Record<string, unknown> = {}) => ({ body: { success: true, data: [
   { id: 'op0', name: 'Other', quantity: 1, wholesaleCostCents: 100, vendorId: 'v1' },
   { id: 'op1', name: 'Alternator', partNumber: 'ALT-1', quantity: 2, wholesaleCostCents: 1500, vendorId: 'v1', purchaseOrderPartId: 'pl1', ...overrides },
 ] } });
 
 test('a part return is created from the order line as the app does: link, kind, the line cost, Not Ready', async () => {
-  replies = [orderParts(), noReturns, { body: { success: true, data: { id: 'r1', status: 'NotReady', vendorId: 'v1' } } }];
-  const r = await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1, reason: 'Wrong Part', referenceId: 'RA-1' } });
+  replies = [orderParts(), noReturns, poLine, poForReturn, { body: { success: true, data: { id: 'r1', status: 'NotReady', vendorId: 'v1' } } }];
+  const r = await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1, reason: 'Wrong Part', referenceId: 'RA-1', vendorInvoiceNumber: '63371484' } });
   assert.notEqual(r.isError, true, text(r));
-  assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), ['GET /v3/order/o1/part', 'POST /v3/part_return/search', 'POST /v3/part_return']);
+  assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), ['GET /v3/order/o1/part', 'POST /v3/part_return/search', 'GET /v3/purchase_order_part/pl1', 'GET /v3/purchase_order/po1', 'POST /v3/part_return']);
   assert.deepEqual(calls[1].body, { where: { partId: { in: ['op1'] } } }, 'the search the order screen makes');
-  assert.deepEqual(calls[2].body, {
+  assert.deepEqual(calls[4].body, {
     partId: 'op1', partReturnPartType: 'PartReturn', returnType: 'PartReturn', quantity: 1, amountCents: 1500, status: 'NotReady',
-    reason: 'Wrong Part', referenceId: 'RA-1',
+    note: 'Vendor TireHub; PO 9421 (vendor order 5704); credit USD 15.00; invoice 63371484',
+    reason: 'Wrong Part', referenceId: 'RA-1', vendorInvoiceNumber: '63371484',
   });
   const out = JSON.parse(text(r));
   assert.equal(out.from.vendorId, 'v1');
@@ -340,10 +344,10 @@ test('a part return is created from the order line as the app does: link, kind, 
 });
 
 test('a core return needs its deposit amount, takes no reason, and can start Ready', async () => {
-  replies = [orderParts(), noReturns, { body: { success: true, data: { id: 'r2' } } }];
+  replies = [orderParts(), noReturns, poLine, poForReturn, { body: { success: true, data: { id: 'r2' } } }];
   const r = await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Core', quantity: 1, amountCents: 2200, status: 'Ready', note: 'core tag 7' } });
   assert.notEqual(r.isError, true, text(r));
-  assert.deepEqual(calls[2].body, { partId: 'op1', partReturnPartType: 'PartReturn', returnType: 'CoreReturn', quantity: 1, amountCents: 2200, status: 'Ready', note: 'core tag 7' });
+  assert.deepEqual(calls[4].body, { partId: 'op1', partReturnPartType: 'PartReturn', returnType: 'CoreReturn', quantity: 1, amountCents: 2200, status: 'Ready', note: 'Vendor TireHub; PO 9421 (vendor order 5704); credit USD 22.00\ncore tag 7' });
 
   calls = [];
   const noAmount = await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Core', quantity: 1 } });
@@ -370,9 +374,24 @@ test('a return is refused for an unknown line, more than the line holds, or a li
     assert.deepEqual(calls.map(c => c.method), ['GET']);
   }
   calls = [];
-  replies = [orderParts({ vendorId: null }), noReturns, { body: { success: true, data: { id: 'r3', vendorId: null } } }];
+  replies = [orderParts({ vendorId: null }), noReturns, poLine, poForReturn, { body: { success: true, data: { id: 'r3', vendorId: null } } }];
   const viaPo = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
   assert.match(viaPo.warning, /only a PO link/);
+  assert.equal(viaPo.vendor, 'TireHub', 'the vendor Shopmonkey leaves empty comes from the PO');
+  assert.match((calls[4].body as { note: string }).note, /^Vendor TireHub; PO 9421/);
+
+  // A line with its own vendor and no PO: the vendor is read by id. A lookup that fails never blocks the return.
+  calls = [];
+  replies = [orderParts({ purchaseOrderPartId: null }), noReturns, { body: { success: true, data: { id: 'v1', name: "O'Reilly" } } }, { body: { success: true, data: { id: 'r4' } } }];
+  const direct = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
+  assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), ['GET /v3/order/o1/part', 'POST /v3/part_return/search', 'GET /v3/vendor/v1', 'POST /v3/part_return']);
+  assert.equal(direct.vendor, "O'Reilly");
+  calls = [];
+  replies = [orderParts({ vendorId: null }), noReturns, { status: 404, body: { success: false, message: 'not found' } }, { body: { success: true, data: { id: 'r5' } } }];
+  const gap = JSON.parse(text(await client.callTool({ name: 'create_part_return', arguments: { orderId: 'o1', partId: 'op1', type: 'Part', quantity: 1 } })));
+  assert.equal(gap.executed, true);
+  assert.match(gap.warning, /PO line could not be read/);
+  assert.match((calls[3].body as { note: string }).note, /^Vendor unknown; credit USD 15\.00$/);
 
   // One return per line, as on the order screen: a second create (or a retry) is refused after the search.
   calls = [];
