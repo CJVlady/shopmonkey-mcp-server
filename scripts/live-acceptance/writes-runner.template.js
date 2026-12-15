@@ -57,6 +57,8 @@
     vars.now = new Date().toISOString();
     window.__w.pre = { me: Boolean(vars.meId), label: Boolean(vars.labelId), statuses: sts.length };
     for (const s of PLAN) {
+      // The purchasing chain goes through the MCP tools (they read before they write): runner-e2e.js runs it.
+      if (s.e2eOnly) { out.push({ key: s.key, verdict: 'SKIPPED', reason: 'MCP tool chain: runner-e2e.js only' }); continue; }
       const path = subst(s.path), query = subst(s.query), body = s.body === undefined ? undefined : subst(s.body);
       const hasUndef = v => v === undefined || (Array.isArray(v) ? v.some(hasUndef) : (v && typeof v === 'object' ? Object.values(v).some(hasUndef) : false));
       if (hasUndef(path) || (s.body !== undefined && hasUndef(body))) { out.push({ key: s.key, verdict: 'SKIPPED' }); continue; }

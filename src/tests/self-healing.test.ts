@@ -75,8 +75,8 @@ test('server_status reports version, uptime, catalog counts and the write switch
   assert.ok(!Number.isNaN(Date.parse(s.startedAt)));
   assert.equal(s.catalog.documentedRoutes, 390);
   assert.equal(s.catalog.documentedReads + s.catalog.documentedWrites, 390);
-  assert.equal(s.catalog.webAppRoutes, 4);
-  assert.deepEqual(s.catalog.tools, { registered: 164, listed: 63 });
+  assert.equal(s.catalog.webAppRoutes, 7);
+  assert.deepEqual(s.catalog.tools, { registered: 167, listed: 63 });
   assert.equal(s.writesEnabled, false);
   assert.equal(s.scopeConfigured, false);
   assert.equal(s.toolProfile, 'full');
@@ -89,7 +89,7 @@ test('server_status reports version, uptime, catalog counts and the write switch
   process.env.MCP_ENABLE_WRITES = 'true';
   const w = await status();
   assert.equal(w.writesEnabled, true);
-  assert.deepEqual(w.catalog.tools, { registered: 164, listed: 164 - 17 });
+  assert.deepEqual(w.catalog.tools, { registered: 167, listed: 167 - 17 });
 });
 
 test('server_status records the route template of the last success, never the record ID or the body', async () => {

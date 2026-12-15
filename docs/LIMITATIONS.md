@@ -120,7 +120,7 @@ table and fails on any other undocumented route; a path assembled some other way
 
 ### The web app's own routes (census)
 
-The 672 app-only routes in `src/catalog/webapp-census.generated.ts` come from reading the web app's code, not from a
+The 669 app-only routes in `src/catalog/webapp-census.generated.ts` come from reading the web app's code, not from a
 published contract, so the server cannot check their query keys or body fields: it passes them through as given and
 gates every write behind `confirm: true`. A route answering `Route ... not found` with the API key means Shopmonkey
 serves it only to a signed-in web session; the live probe records which ones (`live` in `get_api_route`). The census
@@ -139,6 +139,43 @@ prompts tell the client model how to behave; the server does not rely on them. W
 switch, the argument check, the confirm gates, never-routes and scope. A prompt says "read only", but a model that ignores
 it can still call any listed tool, under those same gates. `lookup_vehicle_by_vin` and `lookup_vehicle_by_plate` call GET
 validators yet are classed as writes by their names (hidden while writes are off), so their `readOnlyHint` is false.
+
+### Receiving purchase orders and running returns (web-app routes, not yet run live)
+
+Shopmonkey publishes no route for either. Since 4.2.0 the MCP sends what the web app sends (build 8fd85031, read from
+its code; the findings are summarised in the CHANGELOG):
+
+- **Receiving.** `receive_purchase_order` reads the PO, sets `receivedQuantity` (the total received, not the change)
+  on the named lines and saves the PO form whole with `PUT /purchase_order/:id`, as the app's Save does. Every other
+  value goes back as read; `externalNumber` is never sent (the app fills it from the shown number, and any other
+  value renames the PO) and a field that reads null is left out, which a PUT keeps. The status follows the app's
+  rule: everything received is Fulfilled, otherwise Received. A partial receive is a line with less received than
+  ordered. Refused before anything is written: unknown or cancelled lines, more than ordered, a lower received
+  quantity than before (stock may already be used), cancelled POs and provider drafts not yet placed (PartsTech,
+  Nexpart...). A manual draft can be received only in full, straight to Fulfilled, as the app's status menu does; a
+  partial receive on a draft is refused. Cancelled lines count as zero in the Fulfilled check. `dryRun: true` returns
+  the exact body and the PO's `updatedDate` and sends nothing. The tool compares Shopmonkey's answer with what it sent
+  and with the PO as read (quantities, status, number, note, invoice number, vendor, unnamed lines) and reports
+  `verified` and any `differences`, because Shopmonkey ignores what it does not take without an error.
+- **Returns.** `create_part_return` starts a part or core return from an order line (`POST /part_return` with
+  `partId`, `partReturnPartType: PartReturn`, `returnType` PartReturn or CoreReturn), after reading the line: the
+  quantity cannot exceed it and the line needs a vendor or a PO link, because Shopmonkey takes the return's vendor
+  from the line (the body has no vendor). A part return is worth the line cost times the quantity unless
+  `amountCents` is given; a core return needs `amountCents`. `update_part_return` moves it to Returned and Refunded
+  with the credit memo number and method; `delete_part_return` removes it (`confirm: true`). Returns from a PO line or
+  from stock go through `execute_api_write` with `POST /part_return` and its field list.
+- **Draft POs.** `POST /purchase_order` creates a manual draft (vendor, order, note, lines). It places nothing with a
+  vendor, so it needs no `confirm`, like the shop's own rule for draft POs.
+
+Still not possible through the MCP: placing an order with a vendor (PartsTech, Nexpart, RepairLink, Turn14 routes stay
+behind `confirm: true` as census writes and are not exercised), cancelling or re-quantifying PO lines, lowering a
+received quantity, changing a PO's status other than by receiving, and relinking PO lines (`PUT
+/purchase_order/:id/link`, a census write). Receiving a line linked to inventory raises stock and its cost, as in the
+app; the accounting sync the app may start after a save (QuickBooks, BackOffice) is not started by the tool. Two saves
+at once lose one: Shopmonkey offers no conditional PUT, so a change made in the app between the tool's read and its
+write is overwritten for the fields the tool sends. Pass `expectedUpdatedDate` (from a dry run or a read) to have the
+tool refuse when the PO changed since; the window that remains is the moment between its own read and write. None of these routes has run
+against a live account yet; the live plan in `scripts/live-acceptance` runs them on test records.
 
 ### Confirmation and scope on the catalog tools
 

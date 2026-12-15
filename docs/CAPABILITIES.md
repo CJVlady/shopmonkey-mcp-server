@@ -30,25 +30,30 @@ protocol and checks the exact method, path, query and body that reach the API.
 
 Routes are named `"<METHOD> <path>"`, for example `"POST /order/:orderId/service/:serviceId/labor"`.
 
-### Web app routes, curated (4, not published)
-Shopmonkey publishes no route to move a part or core return along or to put the vendor's invoice number on a purchase
-order, although its own web app does both on the same API. These routes were read from the web app's code
-(`src/catalog/webapp-routes.ts`) and go through the same validator, accepting only the fields listed there:
+### Web app routes, curated (7, not published)
+Shopmonkey publishes no route to create, move along or delete a part or core return, to create or receive a purchase
+order, or to put the vendor's invoice number on one, although its own web app does all of that on the same API. These
+routes were read from the web app's code (`src/catalog/webapp-routes.ts`) and go through the same validator, accepting
+only the fields listed there:
 `GET /part_return/:id`, `PUT /part_return/:id` (status, credit invoice #, credit method, amounts, dates, reason, note),
+`POST /part_return` (the app's return form plus one link: an order line, a PO line or a stock item; no vendor, Shopmonkey
+takes it from the line), `DELETE /part_return/:id` (`confirm: true`), `POST /purchase_order` (a manual draft PO:
+vendor, order, note, lines; it places no vendor order),
 `PUT /purchase_order/:id` (vendor invoice # and note only; never lines, status or the vendor order # field, which Shopmonkey shows as the PO number) and `POST /message/internal` (a
 staff-only note on an order; unlike `POST /message` it never reaches the customer, so it needs no `confirm`). They refuse
 an empty change and null values. `search_api_routes` lists them
-with `includeWebApp: true`; each answer marks them `source: webapp`. Receiving a purchase order is not among them: the web
-app does it by saving the whole purchase order, which is too broad to expose safely.
+with `includeWebApp: true`; each answer marks them `source: webapp`. Receiving a purchase order goes only through
+`receive_purchase_order`: the app saves the whole purchase order to do it, so the tool reads the PO, changes only the
+received quantities of the named lines and sends everything else back as read.
 
-### The rest of the web app (672 routes from the census, 154 refused)
+### The rest of the web app (669 routes from the census, 154 refused)
 The web app calls 1172 routes; 344 of them are published. The other 828 were found by reading the app's code as text
 (build 8fd85031, `scripts/webapp-census`, never run) and are listed in `src/catalog/webapp-census.generated.ts`:
 
 | Kind | Routes | Through | Gate |
 |---|---:|---|---|
 | Reads (GETs, and POSTs the app uses only to read: searches, reports, charts, availability) | 344 | `get_api_data` | none |
-| Writes (exports, PDFs, validations, audiences and previews included, and the outside plate/VIN lookup that may be billed) | 328 | `execute_api_write` | always `confirm: true`; `get_api_route` names the stronger reason (money, deletes, messages, vendor orders, accounting) where the census found one |
+| Writes (exports, PDFs, validations, audiences and previews included, and the outside plate/VIN lookup that may be billed) | 325 | `execute_api_write` | always `confirm: true`; `get_api_route` names the stronger reason (money, deletes, messages, vendor orders, accounting) where the census found one |
 | Never called by an agent | 153 + `POST /user/password` | refused, nothing sent | API keys, sign-in, MFA and passwords, billing and plan purchases, payout accounts and instant payouts, card readers, payment processing settings, third-party credentials and connect/disconnect, bulk import and data loads, Shopmonkey staff and internal tools (`/internal/`, except the app's own config and per-user store), including a user's MFA and lockout, deleting company data, the customer portal (every path segment that is `shared`, ends in `_shared` or starts with `shared_`) |
 
 Live (run 8, 2026-12-15, on build 5fea45ca; kept for the routes build 8fd85031 still calls): of the 344 reads, 88 answered
@@ -80,8 +85,8 @@ Every tool carries a `title` ("Add labor to a service") and all four MCP hints, 
 | Hint | True for |
 |---|---|
 | `readOnlyHint` | Reads: `get_`, `list_`, `search_`, `report_` tools and `server_status` (the tools listed while writes are off) |
-| `destructiveHint` | Exactly the tools behind a confirm gate: deletions, money, customer messages, appointments, webhooks, user and role changes, the legacy tools in `LEGACY_CONFIRM`, every named tool whose route `needsConfirmation`, and `execute_api_write` (it can reach any write). Additive writes (create, add, update) are false |
-| `idempotentHint` | Reads, PUT updates and deletions (repeating one leaves the same state); false for creates, adds and other POST writes, and for `execute_api_write` |
+| `destructiveHint` | Exactly the tools behind a confirm gate: deletions, money, customer messages, appointments, webhooks, user and role changes, the legacy tools in `LEGACY_CONFIRM`, every named tool whose route `needsConfirmation`, and `execute_api_write` (it can reach any write); also `receive_purchase_order`, which saves a whole PO and raises stock (`WHOLE_RECORD_SAVES`). Additive writes (create, add, update) are false |
+| `idempotentHint` | Reads, PUT updates and deletions (repeating one leaves the same state), and `receive_purchase_order` (absolute totals); false for creates, adds and other POST writes, and for `execute_api_write` |
 | `openWorldHint` | Every tool that reaches Shopmonkey or its help center; false for `search_api_routes`, `get_api_route` and `server_status`, which answer from this process |
 
 `lookup_vehicle_by_vin` and `lookup_vehicle_by_plate` call GET validators but keep the write class their names give them
@@ -128,7 +133,7 @@ No API key is needed and nothing is written. Each tool takes `language`: `en` (d
 
 [KNOWLEDGE-BASE-COVERAGE.md](./KNOWLEDGE-BASE-COVERAGE.md) maps each help center section to the API routes behind it, and lists the features that the published API does not reach.
 
-## Shop workflow tools (69 tools)
+## Shop workflow tools (72 tools)
 
 Typed one-route tools for the daily work of a service writer, parts person and technicians. Each schema is
 built from the catalog and each call goes through the same validated executor. `SHOPMONKEY_TOOL_PROFILE=compact`
@@ -193,7 +198,10 @@ Path parameters are top-level arguments; body fields go inside `body`, query par
 | `search_part_returns` | `POST /v3/part_return/search` | read |
 | `get_part_return` | `GET /v3/part_return/:id` (web app route) | read |
 | `update_part_return` | `PUT /v3/part_return/:id` (web app route) | write |
+| `delete_part_return` | `DELETE /v3/part_return/:id` (web app route; `confirm: true`) | write |
 | `update_purchase_order` | `PUT /v3/purchase_order/:id` (web app route: vendor invoice #, note) | write |
+| `receive_purchase_order` | `GET` then `PUT /v3/purchase_order/:id` (web app route: the PO form saved whole, received quantities of the named lines changed) | write |
+| `create_part_return` | `GET /v3/order/:orderId/part` then `POST /v3/part_return` (web app route: part or core return from an order line) | write |
 | `add_internal_note` | `POST /v3/message/internal` (web app route: staff-only note on an order) | write |
 | `add_customer_email` | `POST /v3/customer/:id/email` | write |
 | `update_customer_email` | `PUT /v3/customer/:id/email/:emailId` | write |
@@ -423,8 +431,8 @@ Listed in read-only mode.
 | Labels | 3 | Core MCP |
 | Workflow & Locations | 2 | Core MCP |
 | Scoped reads (company + location checked) | 17 | Core MCP |
-| Full API coverage | 4 | Core MCP — every documented route, and 672 of the web app's own routes |
-| Shop workflow tools | 69 | Core MCP (4 use web app routes, see below) |
+| Full API coverage | 4 | Core MCP — every documented route, and 669 of the web app's own routes |
+| Shop workflow tools | 72 | Core MCP (7 use web app routes, see above) |
 | Help center | 3 | Shopmonkey's own documentation, live |
 | Server status | 1 | Operations — no Shopmonkey call |
-| **Total** | **164** | |
+| **Total** | **167** | |
