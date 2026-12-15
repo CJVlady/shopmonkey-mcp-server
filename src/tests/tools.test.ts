@@ -26,13 +26,13 @@ const toolModules = [
   { name: 'workflow', mod: workflow, expectedTools: 2 },
   { name: 'webhooks', mod: webhooks, expectedTools: 5 },
   { name: 'reports', mod: reports, expectedTools: 3 },
-  { name: 'labels', mod: labels, expectedTools: 3 },
+  { name: 'labels', mod: labels, expectedTools: 4 },
 ];
 
 describe('Tool registration', () => {
-  it('has 70 total tool definitions', () => {
+  it('has 71 total tool definitions', () => {
     const total = toolModules.reduce((sum, m) => sum + m.mod.definitions.length, 0);
-    assert.equal(total, 70);
+    assert.equal(total, 71);
   });
 
   for (const { name, mod, expectedTools } of toolModules) {

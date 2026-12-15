@@ -10,6 +10,13 @@ const ENTITY_TYPES = [
   'Order', 'Part', 'Service', 'Subcontract', 'Vehicle',
 ];
 
+/**
+ * The labels agents put on orders. Only these come off without the owner's form (the owner's standing yes, 2026-12-15):
+ * the name is read from Shopmonkey, never taken from the caller, so a label a person typed stays behind the gate of
+ * DELETE /label/:id/assign.
+ */
+const AGENT_LABEL = /^(🤖|AI: |WAIT: )/u;
+
 export const definitions: Tool[] = [
   {
     name: 'list_labels',
@@ -41,6 +48,21 @@ export const definitions: Tool[] = [
         entityId: { type: 'string', description: 'The ID of the entity to assign the label to' },
       },
       required: ['labelId', 'entity', 'entityId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'remove_ai_label',
+    description: 'Take an agent label off one order when its reason is gone: only labels whose name starts with 🤖, "AI: " or "WAIT: ". '
+      + 'The server reads the name from Shopmonkey and refuses any other label; a label a person typed stays. Removes it from this order '
+      + 'only, the label itself is not deleted. Reads the order back: verified is true when the label is gone.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        labelId: { type: 'string', description: 'The ID of the label to take off' },
+        orderId: { type: 'string', description: 'The ID (not the number) of the order' },
+      },
+      required: ['labelId', 'orderId'],
       additionalProperties: false,
     },
   },
@@ -77,5 +99,26 @@ export const handlers: ToolHandlerMap = {
       { entity: String(args.entity), entityId: String(args.entityId) }
     );
     return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+  },
+
+  async remove_ai_label(args) {
+    if (!args.labelId) return { content: [{ type: 'text', text: 'Error: labelId is required' }], isError: true };
+    if (!args.orderId) return { content: [{ type: 'text', text: 'Error: orderId is required' }], isError: true };
+    const labelId = String(args.labelId);
+    const orderId = String(args.orderId);
+
+    const label = await shopmonkeyRequest<Label>('GET', `/label/${sanitizePathParam(labelId)}`);
+    if (label?.id !== labelId || typeof label.name !== 'string' || !AGENT_LABEL.test(label.name)) {
+      return { content: [{ type: 'text', text: 'Error: this is not an agent label (its name must start with 🤖, "AI: " or "WAIT: "), so nothing was changed. A person takes off a label a person typed.' }], isError: true };
+    }
+    const path = `/order/${sanitizePathParam(orderId)}`;
+    const has = (order: { labels?: Array<{ id: string }> }) => Array.isArray(order?.labels) ? order.labels.some(l => l.id === labelId) : null;
+    const before = has(await shopmonkeyRequest('GET', path));
+    if (before === false) {
+      return { content: [{ type: 'text', text: JSON.stringify({ removed: false, verified: true, label: label.name, orderId, note: 'The order does not carry this label.' }, null, 2) }] };
+    }
+    await shopmonkeyRequest('DELETE', `/label/${sanitizePathParam(labelId)}/assign`, { entity: 'Order', entityId: orderId });
+    const after = has(await shopmonkeyRequest('GET', path));
+    return { content: [{ type: 'text', text: JSON.stringify({ removed: true, verified: after === false, label: label.name, orderId }, null, 2) }] };
   },
 };

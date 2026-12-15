@@ -18,6 +18,15 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.8.0] — 2026-12-15
+
+### Added
+- **`remove_ai_label`**: takes a label off one order without the owner form, only when its name starts with 🤖, `AI: ` or
+  `WAIT: `. The server reads the name from Shopmonkey, refuses every other label (a person's words, `TYPE:`) before any
+  write, and reads the order back (`verified`). The owner gave a standing yes for agent labels on 2026-12-15: a
+  scheduled run cannot answer a form, so labels agents set could never come off. `DELETE /label/:id/assign` through
+  `execute_api_write` keeps its gate.
+
 ## [4.7.0] — 2026-12-15
 
 ### Added

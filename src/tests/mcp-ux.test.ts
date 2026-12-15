@@ -81,7 +81,7 @@ test('initialize carries the operating guide, and it names only tools and prompt
 
 test('every tool has a readable title and all four hints', async () => {
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 168);
+  assert.equal(tools.length, 169);
   const titles = new Set<string>();
   for (const t of tools) {
     assert.ok(t.title && /^[A-Z]/.test(t.title) && !t.title.includes('_') && t.title !== t.name, `${t.name}: "${t.title}"`);
@@ -119,7 +119,7 @@ test('hints by class: reads, gated writes, additive writes, idempotent writes, l
   expect('update_appointment', false, true, true);
   // Additive writes
   for (const name of ['create_order', 'add_labor_to_service', 'add_service_to_order', 'clock_in', 'add_internal_note', 'calculate_order_pricing']) expect(name, false, false, false);
-  for (const name of ['update_order', 'update_service_labor', 'move_order', 'update_part_return', 'update_purchase_order', 'assign_label', 'clock_out']) expect(name, false, false, true);
+  for (const name of ['update_order', 'update_service_labor', 'move_order', 'update_part_return', 'update_purchase_order', 'assign_label', 'remove_ai_label', 'clock_out']) expect(name, false, false, true);
 });
 
 test('destructiveHint is the confirm gate plus whole-record saves, and named tools follow their route', async () => {
@@ -226,7 +226,7 @@ test('the catalog summary counts routes and tools, without calling Shopmonkey', 
   assert.equal(summary.webApp.curated, 7);
   assert.deepEqual(summary.webApp.census, { build: '8fd85031', routes: WEBAPP_CENSUS.length, reads: censusReads, writes: WEBAPP_CENSUS.length - censusReads });
   assert.deepEqual(summary.never, { routes: Object.keys(WEBAPP_NEVER).length + 1, documented: 1, webApp: Object.keys(WEBAPP_NEVER).length });
-  assert.deepEqual({ ...summary.tools, hash: undefined }, { registered: 168, listed: 168, hash: undefined });
+  assert.deepEqual({ ...summary.tools, hash: undefined }, { registered: 169, listed: 169, hash: undefined });
   assert.match(summary.tools.hash, /^[0-9a-f]{12}$/);
   process.env.MCP_ENABLE_WRITES = 'false';
   const readOnly = JSON.parse(textOf(await client.readResource({ uri: 'shopmonkey://catalog/summary' })));

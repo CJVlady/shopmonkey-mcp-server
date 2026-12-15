@@ -88,7 +88,7 @@ describe('MCP Protocol — stdio entry', () => {
 });
 
 describe('MCP Protocol — Tool Count Verification', () => {
-  it('server registers exactly 70 tools (verified via direct import)', async () => {
+  it('server registers exactly 71 tools (verified via direct import)', async () => {
     const modules = await Promise.all([
       import('../tools/orders.js'),
       import('../tools/customers.js'),
@@ -105,7 +105,7 @@ describe('MCP Protocol — Tool Count Verification', () => {
     ]);
 
     const allDefinitions = modules.flatMap(m => m.definitions);
-    assert.equal(allDefinitions.length, 70);
+    assert.equal(allDefinitions.length, 71);
 
     // Verify no duplicates
     const names = allDefinitions.map(d => d.name);
@@ -215,7 +215,7 @@ describe('Private v3 release metadata', () => {
       homepage: string;
       engines: { node: string };
     };
-    assert.equal(pkg.version, '4.7.0');
+    assert.equal(pkg.version, '4.8.0');
     assert.equal(pkg.repository.url, 'https://github.com/CJVlady/shopmonkey-mcp-server.git');
     assert.equal(pkg.bugs.url, 'https://github.com/CJVlady/shopmonkey-mcp-server/issues');
     assert.equal(pkg.homepage, 'https://github.com/CJVlady/shopmonkey-mcp-server#readme');
@@ -226,7 +226,7 @@ describe('Private v3 release metadata', () => {
     const root = join(__dirname, '..', '..');
     const readme = readFileSync(join(root, 'README.md'), 'utf8');
     assert.match(readme, /\*\*Every documented Shopmonkey v3 route \(390 of 390\)\*\*/);
-    assert.match(readme, /\*\*70 legacy tools\*\*/);
+    assert.match(readme, /\*\*71 legacy tools\*\*/);
     assert.match(readme, /\*\*64 read-only tools\*\* by default/);
   });
 });
