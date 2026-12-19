@@ -200,9 +200,20 @@ export function vehicleSearch(args: Record<string, unknown>): { where: Row; toke
   // Shopmonkey; every word is checked on each row below, in any order.
   if (tokens.length) where.computed_ymm = { contains: [...tokens].sort((a, b) => b.length - a.length)[0] };
   if (!Object.keys(where).length && !plate) return { error: 'give at least one of vin, unit, licensePlate or text' };
-  // A plate with another filter is checked here only; a plate alone is sent upper-cased (contains is case-sensitive).
-  if (!Object.keys(where).length) where.licensePlate = { contains: String(args.licensePlate).trim().toUpperCase() };
+  // A plate with another filter is checked here only. A plate alone needs a candidate filter that cannot miss a plate
+  // stored with other spacing, dashes or case: the last 3 characters of its longest digit run (else letter run).
+  if (!Object.keys(where).length) where.licensePlate = { contains: plateProbe(plate) };
   return { where, tokens };
+}
+
+/**
+ * A piece of a normalized plate that every stored form of it contains: digits have no case, and 3 characters of one
+ * run are rarely split by a space or dash. Letters are sent upper case (most plates are stored that way).
+ */
+export function plateProbe(plate: string): string {
+  const runs = (re: RegExp) => (plate.match(re) ?? []).sort((a, b) => b.length - a.length);
+  const run = runs(/[0-9]+/g)[0] ?? runs(/[A-Z]+/g)[0] ?? plate;
+  return run.slice(-3);
 }
 
 /** Whether a search row really matches what was asked (a dropped filter would otherwise pass every vehicle). */

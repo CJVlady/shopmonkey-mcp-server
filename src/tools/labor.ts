@@ -1,5 +1,5 @@
 import type { Tool } from '../types/tools.js';
-import { shopmonkeyRequest, sanitizePathParam, getDefaultLocationId } from '../client.js';
+import { shopmonkeyRequest, sanitizePathParam, getDefaultLocationId, fetchAllRecords } from '../client.js';
 import { listTimeWindow } from './time-window.js';
 import { readOrderServices } from './services.js';
 import type { User } from '../types/shopmonkey.js';
@@ -73,6 +73,9 @@ export const definitions: Tool[] = [
     inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The user/technician ID' } }, required: ['id'], additionalProperties: false },
   },
 ];
+
+/** list_users with active reads at most this many users before it filters (a shop has a few dozen). */
+const USER_SCAN = 1000;
 
 /** A user's `meta` is Shopmonkey's request trail (IP address, map position, session and request IDs): not shop data. */
 function withoutSignInMeta<T>(user: T): T {
@@ -212,23 +215,22 @@ export const handlers: ToolHandlerMap = {
 
   async list_users(args) {
     const params: Record<string, string> = {};
-    const byActive = typeof args.active === 'boolean';
     if (args.locationId !== undefined) params.locationId = String(args.locationId);
-    // A shop has a few dozen users: with the active filter, read them all and page here, so skip counts matching users.
-    if (byActive) params.limit = '100';
-    else {
-      if (args.limit !== undefined) params.limit = String(args.limit);
-      if (args.skip !== undefined) params.skip = String(args.skip);
-    }
     applyDefaultLocation(params);
-
-    const data = await shopmonkeyRequest<User[]>('GET', '/user', undefined, params);
-    let rows = Array.isArray(data) ? data.map(withoutSignInMeta) : data;
-    if (byActive && Array.isArray(rows)) {
+    if (typeof args.active === 'boolean') {
+      // Shopmonkey has no active filter on GET /user: read every page, then filter and page here, so skip counts
+      // matching users and none past the first page is missed.
+      const { records, truncated } = await fetchAllRecords<User>('/user', params, { maxRecords: USER_SCAN });
+      if (truncated) return { content: [{ type: 'text', text: `Error: the shop has more than ${USER_SCAN} users; list them without active and page with skip` }], isError: true };
       const skip = args.skip === undefined ? 0 : Number(args.skip);
       const limit = args.limit === undefined ? 25 : Number(args.limit);
-      rows = rows.filter(u => (u as { active?: unknown }).active === args.active).slice(skip, skip + limit);
+      const rows = records.filter(u => (u as { active?: unknown }).active === args.active).slice(skip, skip + limit).map(withoutSignInMeta);
+      return { content: [{ type: 'text', text: JSON.stringify(rows) }] };
     }
+    if (args.limit !== undefined) params.limit = String(args.limit);
+    if (args.skip !== undefined) params.skip = String(args.skip);
+    const data = await shopmonkeyRequest<User[]>('GET', '/user', undefined, params);
+    const rows = Array.isArray(data) ? data.map(withoutSignInMeta) : data;
     return { content: [{ type: 'text', text: JSON.stringify(rows) }] };
   },
 

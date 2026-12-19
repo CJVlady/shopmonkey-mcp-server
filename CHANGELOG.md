@@ -29,8 +29,9 @@ Faster, smarter, more reliable: each change answers something the write journal 
   not in the shop. Checked live 2026-12-19: Shopmonkey applies an exact value and `{"contains": ...}` (case-sensitive),
   and silently drops an operator it does not know (`{"like": ...}` returned all 4,557 vehicles). So the tool sends only
   those two forms, matches words against the lower-case `computed_ymm`, checks every row again, and says so when rows
-  that miss the filter come back. Compact rows (owner, order count, last service); deleted and other-company vehicles
-  are left out.
+  that miss the filter come back. A plate alone is probed with the last 3 characters of its longest digit run, which
+  every stored spelling contains (spaces, dashes, case), then matched with both sides normalized. Compact rows (owner,
+  order count, last service); deleted and other-company vehicles are left out.
 - `assign_label` takes `entityIds` (up to 50) to label many records of one type in one call, with a result per record.
 - `create_vehicle` / `update_vehicle`: `unit` (stock number), `submodel`, `engine`, `transmission`, `drivetype`,
   `bodyStyle`, `licensePlateState`, `note`, `name`, `externalId`, `mileageUnit`; `create_vehicle` also takes
@@ -38,7 +39,8 @@ Faster, smarter, more reliable: each change answers something the write journal 
   `dueDate`, `purchaseOrderNumber`; `update_order` also `completedDate` and `archived`. In the journal's last 200 write
   calls, 30 (15%) went around these tools through `execute_api_write` (PUT /vehicle/:id 14, PUT /order/:id 10,
   POST /vehicle 3, POST /order 3) because these fields were missing.
-- `list_users` takes `active` (true: the current team only; the shop has 7 active users among 23).
+- `list_users` takes `active` (true: the current team only; the shop has 7 active users among 23). Shopmonkey has no
+  such filter, so the tool reads every page first, then filters and pages, and `skip` counts matching users.
 
 ### Changed
 - **Compact answers**: every tool answers one-line JSON instead of indented JSON: 32% fewer characters on a real answer

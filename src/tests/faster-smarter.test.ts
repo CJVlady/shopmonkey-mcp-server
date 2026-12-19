@@ -199,6 +199,17 @@ describe('search_vehicles', () => {
     assert.equal(out.vehicles[0].owner, 'Northwest Motors Inc.');
   });
 
+  it('a plate alone is probed with a piece every stored spelling contains, then matched normalized', async () => {
+    const stored = { ...crv, licensePlate: 'ab 123' };
+    mock([ok([stored, { ...crv, id: 'v4', licensePlate: 'XY1234' }], { hasMore: false, total: 2 })]);
+    const out = JSON.parse(textOf(await vehicles.handlers.search_vehicles({ licensePlate: 'AB-123' })));
+    assert.deepEqual(sent[0].body?.where, { licensePlate: { contains: '123' } });
+    assert.equal(out.found, 1);
+    assert.equal(out.vehicles[0].licensePlate, 'ab 123');
+    assert.equal(vehicles.plateProbe('ABC'), 'ABC');
+    assert.equal(vehicles.plateProbe('7XYZ1234'), '234');
+  });
+
   it('refuses an empty search or a malformed VIN before any call', async () => {
     mock([]);
     assert.equal((await vehicles.handlers.search_vehicles({})).isError, true);
@@ -217,7 +228,15 @@ describe('list_users', () => {
     ])]);
     const rows = JSON.parse(textOf(await labor.handlers.list_users({ active: true })));
     assert.deepEqual(rows, [{ id: 'u1', firstName: 'CJ', active: true }]);
-    assert.equal(new URL(sent[0].url).searchParams.get('limit'), '100');
+  });
+
+  it('active reads every page before it filters, so a user past the first 100 is found (fails on one page)', async () => {
+    const page1 = Array.from({ length: 100 }, (_, i) => ({ id: `old-${i}`, active: false }));
+    mock([ok(page1, { hasMore: true }), ok([{ id: 'u-late', active: true }], { hasMore: false })]);
+    const rows = JSON.parse(textOf(await labor.handlers.list_users({ active: true })));
+    assert.deepEqual(rows, [{ id: 'u-late', active: true }]);
+    assert.equal(sent.length, 2);
+    assert.equal(new URL(sent[1].url).searchParams.get('skip'), '100');
   });
 
   it('without active, rows keep their order and lose only meta', async () => {
