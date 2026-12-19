@@ -1,5 +1,5 @@
 import type { ToolAnnotations } from '@modelcontextprotocol/server';
-import { findRoute, needsConfirmation, type RouteSpec } from './catalog/index.js';
+import { findRoute, routeMayNeedConfirm, type RouteSpec } from './catalog/index.js';
 import { NAMED_ROUTES } from './tools/route-tools.js';
 import type { Tool } from './types/tools.js';
 
@@ -42,7 +42,7 @@ export function isDestructiveTool(tool: Pick<Tool, 'name' | 'inputSchema'>): boo
   if (tool.name === 'execute_api_write' || LEGACY_CONFIRM.has(tool.name) || WHOLE_RECORD_SAVES.has(tool.name)) return true;
   const route = namedRoutes.get(tool.name);
   // The same test route-tools.ts uses to give a named tool its confirm argument.
-  if (route) return needsConfirmation(route, { action: 'delete' });
+  if (route) return routeMayNeedConfirm(route);
   // Legacy tools with a gate of their own (create_payment).
   return 'confirm' in (tool.inputSchema.properties ?? {});
 }

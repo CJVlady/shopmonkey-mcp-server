@@ -114,7 +114,7 @@ export const handlers: ToolHandlerMap = {
     if (args.skip !== undefined) body.skip = Number(args.skip);
 
     const data = await shopmonkeyRequest<Payment[]>('POST', '/integration/payment/search', body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async get_payment(args) {
@@ -125,7 +125,7 @@ export const handlers: ToolHandlerMap = {
     });
     const payment = Array.isArray(data) ? data[0] : undefined;
     if (!payment) return { content: [{ type: 'text', text: 'Error: payment not found' }], isError: true };
-    return { content: [{ type: 'text', text: JSON.stringify(payment, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(payment) }] };
   },
 
   async create_payment(args) {
@@ -154,7 +154,7 @@ export const handlers: ToolHandlerMap = {
     const note = args.note ?? args.notes;
     if (note !== undefined) body.note = String(note);
     const data = await shopmonkeyRequest<Payment>('POST', '/integration/payment/manual/charge', body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async record_internal_payment(args) {
@@ -177,6 +177,6 @@ export const handlers: ToolHandlerMap = {
     const after = await shopmonkeyRequest<InvoiceRead>('GET', `/order/${orderId}`).catch(() => undefined);
     return { content: [{ type: 'text', text: JSON.stringify({
       recorded: true, verified: after?.paid === true && after.remainingCostCents === 0, paymentId: payment?.id, orderId, number: order.number, amountCents,
-    }, null, 2) }] };
+    }) }] };
   },
 };

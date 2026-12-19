@@ -13,7 +13,7 @@ import type { ToolHandlerMap, ToolResponse } from '../types/tools.js';
 // and each request is checked against the documented parameters and body fields
 // before it is sent — Shopmonkey itself accepts unknown fields and ignores them.
 
-const ok = (value: unknown): ToolResponse => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
+const ok = (value: unknown): ToolResponse => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 const fail = (text: string): ToolResponse => ({ content: [{ type: 'text', text: `Error: ${text}` }], isError: true });
 
 function summary(route: RouteSpec) {

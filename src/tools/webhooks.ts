@@ -107,13 +107,13 @@ export const handlers: ToolHandlerMap = {
     if (args.limit !== undefined) params.limit = String(args.limit);
     if (args.skip !== undefined) params.skip = String(args.skip);
     const data = await shopmonkeyRequest<Webhook[]>('GET', '/webhook', undefined, params);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async get_webhook(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const data = await shopmonkeyRequest<Webhook>('GET', `/webhook/${sanitizePathParam(String(args.id))}`);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async create_webhook(args) {
@@ -125,7 +125,7 @@ export const handlers: ToolHandlerMap = {
     if (!args.triggers) return { content: [{ type: 'text', text: 'Error: triggers is required' }], isError: true };
     const body = pickFields(args, WEBHOOK_FIELDS);
     const data = await shopmonkeyRequest<Webhook>('POST', '/webhook', body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async update_webhook(args) {
@@ -135,7 +135,7 @@ export const handlers: ToolHandlerMap = {
     }
     const body = pickFields(args, WEBHOOK_FIELDS);
     const data = await shopmonkeyRequest<Webhook>('PUT', `/webhook/${sanitizePathParam(String(args.id))}`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async delete_webhook(args) {

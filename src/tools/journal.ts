@@ -72,6 +72,6 @@ export const handlers: ToolHandlerMap = {
       journal: { durable: status.durable, rows: status.rows, retentionDays: status.retentionDays },
       matched, returned: rows.length,
       rows: rows.map(r => ({ ...r, atCT: `${CT.format(new Date(r.at))} CT` })),
-    }, null, 2) }] };
+    }) }] };
   },
 };

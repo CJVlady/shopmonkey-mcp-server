@@ -1,5 +1,6 @@
 import type { Tool } from '../types/tools.js';
-import { shopmonkeyRequest, sanitizePathParam } from '../client.js';
+import { shopmonkeyRequest, sanitizePathParam, ShopmonkeyRequestError } from '../client.js';
+import { markLastUpstreamNoop } from '../journal.js';
 import type { Label } from '../types/shopmonkey.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 
@@ -16,6 +17,14 @@ const ENTITY_TYPES = [
  * DELETE /label/:id/assign.
  */
 const AGENT_LABEL = /^(🤖|AI: |WAIT: )/u;
+
+/** Shopmonkey answers 400 API-1168a0 "This label is already assigned" when the record already carries the label. */
+export function isAlreadyAssigned(error: unknown): boolean {
+  return error instanceof ShopmonkeyRequestError && error.status === 400
+    && (error.code === 'API-1168a0' || /already assigned/i.test(error.message));
+}
+
+const MAX_BULK = 50;
 
 export const definitions: Tool[] = [
   {
@@ -39,15 +48,18 @@ export const definitions: Tool[] = [
   },
   {
     name: 'assign_label',
-    description: 'Assign an existing label (found via list_labels) to an entity such as an Order or Customer.',
+    description: 'Assign an existing label (found via list_labels) to an entity such as an Order or Customer. '
+      + 'A label the record already carries counts as done (alreadyAssigned: true), not as an error. '
+      + `Pass entityIds (up to ${MAX_BULK}) instead of entityId to label many records of the same entity type in one call.`,
     inputSchema: {
       type: 'object' as const,
       properties: {
         labelId: { type: 'string', description: 'The ID of the label to assign' },
         entity: { type: 'string', enum: ENTITY_TYPES, description: 'The type of entity to assign the label to (e.g. "Order")' },
         entityId: { type: 'string', description: 'The ID of the entity to assign the label to' },
+        entityIds: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_BULK, description: `Several entity IDs of the same type (up to ${MAX_BULK}); use instead of entityId` },
       },
-      required: ['labelId', 'entity', 'entityId'],
+      required: ['labelId', 'entity'],
       additionalProperties: false,
     },
   },
@@ -79,26 +91,51 @@ export const handlers: ToolHandlerMap = {
     if (args.skip !== undefined) params.skip = String(args.skip);
 
     const data = await shopmonkeyRequest<Label[]>('GET', '/label', undefined, params);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async get_label(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const data = await shopmonkeyRequest<Label>('GET', `/label/${sanitizePathParam(String(args.id))}`);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async assign_label(args) {
     if (!args.labelId) return { content: [{ type: 'text', text: 'Error: labelId is required' }], isError: true };
     if (!args.entity) return { content: [{ type: 'text', text: 'Error: entity is required' }], isError: true };
-    if (!args.entityId) return { content: [{ type: 'text', text: 'Error: entityId is required' }], isError: true };
+    const many = Array.isArray(args.entityIds);
+    if (many === (args.entityId !== undefined)) {
+      return { content: [{ type: 'text', text: 'Error: pass exactly one of entityId or entityIds' }], isError: true };
+    }
+    const ids = (many ? (args.entityIds as unknown[]) : [args.entityId]).map(v => String(v ?? ''));
+    if (ids.length === 0 || ids.length > MAX_BULK || ids.some(id => !id)) {
+      return { content: [{ type: 'text', text: `Error: give 1 to ${MAX_BULK} non-empty entity IDs` }], isError: true };
+    }
+    if (new Set(ids).size !== ids.length) return { content: [{ type: 'text', text: 'Error: entityIds has duplicates' }], isError: true };
 
-    const data = await shopmonkeyRequest<{ id: string }>(
-      'PUT',
-      `/label/${sanitizePathParam(String(args.labelId))}/assign`,
-      { entity: String(args.entity), entityId: String(args.entityId) }
-    );
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    const path = `/label/${sanitizePathParam(String(args.labelId))}/assign`;
+    const entity = String(args.entity);
+    const results: Array<{ entityId: string; assigned: boolean; alreadyAssigned?: true; error?: string }> = [];
+    for (const entityId of ids) {
+      try {
+        await shopmonkeyRequest<{ id: string }>('PUT', path, { entity, entityId });
+        results.push({ entityId, assigned: true });
+      } catch (error) {
+        if (isAlreadyAssigned(error)) {
+          markLastUpstreamNoop();
+          results.push({ entityId, assigned: true, alreadyAssigned: true });
+        } else if (!many) {
+          throw error;
+        } else {
+          results.push({ entityId, assigned: false, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+    }
+    const failed = results.filter(r => !r.assigned).length;
+    const text = many
+      ? JSON.stringify({ labelId: args.labelId, entity, assigned: results.length - failed, failed, results })
+      : JSON.stringify({ labelId: args.labelId, entity, ...results[0] });
+    return { content: [{ type: 'text', text }], ...(failed ? { isError: true } : {}) };
   },
 
   async remove_ai_label(args) {
@@ -115,10 +152,10 @@ export const handlers: ToolHandlerMap = {
     const has = (order: { labels?: Array<{ id: string }> }) => Array.isArray(order?.labels) ? order.labels.some(l => l.id === labelId) : null;
     const before = has(await shopmonkeyRequest('GET', path));
     if (before === false) {
-      return { content: [{ type: 'text', text: JSON.stringify({ removed: false, verified: true, label: label.name, orderId, note: 'The order does not carry this label.' }, null, 2) }] };
+      return { content: [{ type: 'text', text: JSON.stringify({ removed: false, verified: true, label: label.name, orderId, note: 'The order does not carry this label.' }) }] };
     }
     await shopmonkeyRequest('DELETE', `/label/${sanitizePathParam(labelId)}/assign`, { entity: 'Order', entityId: orderId });
     const after = has(await shopmonkeyRequest('GET', path));
-    return { content: [{ type: 'text', text: JSON.stringify({ removed: true, verified: after === false, label: label.name, orderId }, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify({ removed: true, verified: after === false, label: label.name, orderId }) }] };
   },
 };

@@ -91,5 +91,5 @@ export const definitions: Tool[] = [
 ];
 
 export const handlers: ToolHandlerMap = {
-  server_status: async () => ({ content: [{ type: 'text', text: JSON.stringify(statusSnapshot(), null, 2) }] }),
+  server_status: async () => ({ content: [{ type: 'text', text: JSON.stringify(statusSnapshot()) }] }),
 };

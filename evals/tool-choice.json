@@ -17,6 +17,8 @@
     { "id": "customer-email", "task": "Is there a customer with the email ana@example.com?", "expect": ["search_customers_by_email", "search_customers"] },
     { "id": "vehicle-history", "task": "Show all past orders for vehicle v_88.", "expect": ["list_vehicle_orders"] },
     { "id": "vin-check", "task": "Decode VIN 1HGCM82633A004352 for me.", "expect": ["lookup_vehicle_by_vin"] },
+    { "id": "vehicle-in-shop", "task": "Do we already have the 2008 BMW 528i with VIN ending CT00918 in Shopmonkey?", "expect": ["search_vehicles"] },
+    { "id": "vehicle-by-stock", "task": "Which car is stock number 6255?", "expect": ["search_vehicles"] },
     { "id": "internal-note", "task": "Add an internal note to order 7f3c2a saying the starter is backordered until Friday.", "expect": ["add_internal_note"] },
     { "id": "label", "task": "Tag order 7f3c2a with the WAIT: Parts label.", "expect": ["assign_label", "list_labels"] },
     { "id": "move-column", "task": "Move order 7f3c2a to Ready For Repair.", "expect": ["move_order", "list_workflow_statuses"] },

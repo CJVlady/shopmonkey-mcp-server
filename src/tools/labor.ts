@@ -1,5 +1,5 @@
 import type { Tool } from '../types/tools.js';
-import { shopmonkeyRequest, sanitizePathParam, getDefaultLocationId } from '../client.js';
+import { shopmonkeyRequest, sanitizePathParam, getDefaultLocationId, fetchAllRecords } from '../client.js';
 import { listTimeWindow } from './time-window.js';
 import { readOrderServices } from './services.js';
 import type { User } from '../types/shopmonkey.js';
@@ -54,10 +54,12 @@ export const definitions: Tool[] = [
   },
   {
     name: 'list_users',
-    description: 'List shop users and technicians from Shopmonkey.',
+    description: 'List shop users and technicians from Shopmonkey. Pass active: true for the current team only (deactivated '
+      + 'users stay in the list otherwise). Each user\'s sign-in metadata (IP address, location, session) is left out.',
     inputSchema: {
       type: 'object' as const,
       properties: {
+        active: { type: 'boolean', description: 'true: only active users; false: only deactivated users; omit for all' },
         locationId: { type: 'string', description: 'Filter by location ID. Defaults to SHOPMONKEY_LOCATION_ID env var if set.' },
         limit: { type: 'number', description: 'Maximum number of results to return (default: 25)' },
         skip: { type: 'number', description: 'Number of records to skip for pagination (default: 0)' },
@@ -71,6 +73,16 @@ export const definitions: Tool[] = [
     inputSchema: { type: 'object' as const, properties: { id: { type: 'string', description: 'The user/technician ID' } }, required: ['id'], additionalProperties: false },
   },
 ];
+
+/** list_users with active reads at most this many users before it filters (a shop has a few dozen). */
+const USER_SCAN = 1000;
+
+/** A user's `meta` is Shopmonkey's request trail (IP address, map position, session and request IDs): not shop data. */
+function withoutSignInMeta<T>(user: T): T {
+  if (!user || typeof user !== 'object') return user;
+  const { meta: _meta, ...rest } = user as Record<string, unknown>;
+  return rest as T;
+}
 
 function applyDefaultLocation(params: Record<string, string>): void {
   if (!params.locationId) {
@@ -94,7 +106,7 @@ export const handlers: ToolHandlerMap = {
       return { content: [{ type: 'text', text: 'Error: labor unavailable or inconsistent for the requested order and service' }], isError: true };
     }
     const data = service.labors;
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
   async assign_technician(args) {
     if (!args.orderId) return { content: [{ type: 'text', text: 'Error: orderId is required' }], isError: true };
@@ -120,7 +132,7 @@ export const handlers: ToolHandlerMap = {
     // order has no labor on it.
     const services = await shopmonkeyRequest<unknown[]>('GET', `/order/${orderId}/service`);
     if (!Array.isArray(services)) {
-      return { content: [{ type: 'text', text: JSON.stringify({ error: 'unexpected response listing services' }, null, 2) }], isError: true };
+      return { content: [{ type: 'text', text: JSON.stringify({ error: 'unexpected response listing services' }) }], isError: true };
     }
 
     const targets: { laborId: string; serviceId: string; name: string }[] = [];
@@ -144,7 +156,7 @@ export const handlers: ToolHandlerMap = {
           detail: requested
             ? 'None of the given laborIds were found on this order. Labor ids are per-order; check them with list_services / list_labor.'
             : 'This order has no labor line items yet. Add a service with labor before assigning a technician.',
-        }, null, 2) }],
+        }) }],
         isError: true,
       };
     }
@@ -192,29 +204,39 @@ export const handlers: ToolHandlerMap = {
         confirmed,
         allConfirmed: confirmed === targets.length,
         results,
-      }, null, 2) }],
+      }) }],
       isError: confirmed === 0,
     };
   },
   async list_timeclock(args) {
     const data = await listTimeWindow(args);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async list_users(args) {
     const params: Record<string, string> = {};
     if (args.locationId !== undefined) params.locationId = String(args.locationId);
+    applyDefaultLocation(params);
+    if (typeof args.active === 'boolean') {
+      // Shopmonkey has no active filter on GET /user: read every page, then filter and page here, so skip counts
+      // matching users and none past the first page is missed.
+      const { records, truncated } = await fetchAllRecords<User>('/user', params, { maxRecords: USER_SCAN });
+      if (truncated) return { content: [{ type: 'text', text: `Error: the shop has more than ${USER_SCAN} users; list them without active and page with skip` }], isError: true };
+      const skip = args.skip === undefined ? 0 : Number(args.skip);
+      const limit = args.limit === undefined ? 25 : Number(args.limit);
+      const rows = records.filter(u => (u as { active?: unknown }).active === args.active).slice(skip, skip + limit).map(withoutSignInMeta);
+      return { content: [{ type: 'text', text: JSON.stringify(rows) }] };
+    }
     if (args.limit !== undefined) params.limit = String(args.limit);
     if (args.skip !== undefined) params.skip = String(args.skip);
-    applyDefaultLocation(params);
-
     const data = await shopmonkeyRequest<User[]>('GET', '/user', undefined, params);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    const rows = Array.isArray(data) ? data.map(withoutSignInMeta) : data;
+    return { content: [{ type: 'text', text: JSON.stringify(rows) }] };
   },
 
   async get_user(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const data = await shopmonkeyRequest<User>('GET', `/user/${sanitizePathParam(String(args.id))}`);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 };

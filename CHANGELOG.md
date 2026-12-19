@@ -18,6 +18,52 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.11.0] — 2026-12-19
+
+Faster, smarter, more reliable: each change answers something the write journal or a live session showed.
+
+### Added
+- **`search_vehicles`**: finds vehicles already in the shop by VIN (all 17 characters or at least the last 6), unit /
+  stock number, plate, or year-make-model words in any order (POST /vehicle/search). Until now an agent had to guess
+  the web app's search body through `get_api_data`; one PO check on 2026-12-16 took 3 such searches to show a VIN was
+  not in the shop. Checked live 2026-12-19: Shopmonkey applies an exact value and `{"contains": ...}` (case-sensitive),
+  and silently drops an operator it does not know (`{"like": ...}` returned all 4,557 vehicles). So the tool sends only
+  those two forms, matches words against the lower-case `computed_ymm`, checks every row again, and says so when rows
+  that miss the filter come back. A plate alone is probed with the last 3 characters of its longest digit run, which
+  every stored spelling contains (spaces, dashes, case), then matched with both sides normalized. Compact rows (owner,
+  order count, last service); deleted vehicles, and those of another company or not linked to the configured location
+  (`locationIds`), are left out and counted.
+- `assign_label` takes `entityIds` (up to 50) to label many records of one type in one call, with a result per record.
+- `create_vehicle` / `update_vehicle`: `unit` (stock number), `submodel`, `engine`, `transmission`, `drivetype`,
+  `bodyStyle`, `licensePlateState`, `note`, `name`, `externalId`, `mileageUnit`; `create_vehicle` also takes
+  `locationId` and defaults it to `SHOPMONKEY_LOCATION_ID`. `create_order` / `update_order`: `serviceWriterId`,
+  `dueDate`, `purchaseOrderNumber`; `update_order` also `completedDate` and `archived`. In the journal's last 200 write
+  calls, 30 (15%) went around these tools through `execute_api_write` (PUT /vehicle/:id 14, PUT /order/:id 10,
+  POST /vehicle 3, POST /order 3) because these fields were missing.
+- `list_users` takes `active` (true: the current team only; the shop has 7 active users among 23). Shopmonkey has no
+  such filter, so the tool reads every page first, then filters and pages, and `skip` counts matching users.
+
+### Changed
+- **Compact answers**: every tool answers one-line JSON instead of indented JSON: 32% fewer characters on a real answer
+  (a 200-row write journal: 148,659 → 100,818), so answers arrive and are read faster and long lists fit the context.
+- `assign_label`: a label the record already carries (400 API-1168a0 "This label is already assigned") is an answer,
+  `alreadyAssigned: true`, not an error. It was 12 of the last 200 write calls (6%), each journaled as `upstream_error`;
+  the journal now marks such a call `no_write` (a new `noop` flag on the upstream row). Other errors are unchanged.
+- `update_vehicle` reads the answer back like `update_order`: `applied`, `ignored` and `allApplied`, with the record
+  under `vehicle`; a call with nothing to change is refused before anything is sent.
+- `update_order` compares `dueDate` and `completedDate` as instants, so Shopmonkey's own date form does not read as
+  "ignored".
+- `list_users` leaves out each user's `meta` (Shopmonkey's sign-in trail: IP address, map position, session and request
+  IDs): not shop data, and staff location should not travel with every user list.
+- The server instructions name `search_vehicles` for finding a car.
+
+### Security
+- **A soft delete needs the owner.** A write whose body sets `deleted: true` (PUT /order/:id, PUT /vehicle/:id,
+  PUT /customer/:id...) removes the record from the app like a DELETE, but the confirm gate looked only at the method and
+  path, so `execute_api_write` sent it without the owner. It is now gated like a DELETE (owner form, or `confirm: true`
+  after the owner's yes). `update_inventory_part`, the one named tool whose body has `deleted`, takes `confirm` and is
+  marked destructive. Nothing in the journal shows such a call was made.
+
 ## [4.10.0] — 2026-12-15
 
 ### Added

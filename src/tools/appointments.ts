@@ -94,7 +94,7 @@ export const handlers: ToolHandlerMap = {
       if (locationId) where.locationId = locationId;
 
       const found = await shopmonkeyRequest<Appointment[]>('POST', '/appointment/search', { where, limit });
-      return { content: [{ type: 'text', text: JSON.stringify(found, null, 2) }] };
+      return { content: [{ type: 'text', text: JSON.stringify(found) }] };
     }
 
     const params: Record<string, string> = {};
@@ -105,13 +105,13 @@ export const handlers: ToolHandlerMap = {
     applyDefaultLocation(params);
 
     const data = await shopmonkeyRequest<Appointment[]>('GET', '/appointment', undefined, params);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async get_appointment(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const data = await shopmonkeyRequest<Appointment>('GET', `/appointment/${sanitizePathParam(String(args.id))}`);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async create_appointment(args) {
@@ -121,13 +121,13 @@ export const handlers: ToolHandlerMap = {
       if (defaultId) body.locationId = defaultId;
     }
     const data = await shopmonkeyRequest<Appointment>('POST', '/appointment', body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async update_appointment(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const body = pickFields(args, UPDATE_FIELDS);
     const data = await shopmonkeyRequest<Appointment>('PUT', `/appointment/${sanitizePathParam(String(args.id))}`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 };

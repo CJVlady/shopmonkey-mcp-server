@@ -23,6 +23,8 @@ export interface UpstreamWrite {
   code: string | null;
   /** read for a failed read inside a write call (only failed reads are kept); write otherwise. */
   access: 'read' | 'write';
+  /** The tool found the change already in place (e.g. a label already on the record): nothing was written or lost. */
+  noop?: boolean;
 }
 export type Outcome = 'written' | 'no_write' | 'refused' | 'upstream_error' | 'uncertain' | 'partial' | 'exception' | 'approval_requested';
 /** How a gated action was allowed: the owner's answer to the server's form, or the confirm flag the model set. */
@@ -189,12 +191,23 @@ function verifiedOf(result: { content?: unknown; isError?: unknown }): boolean |
 /** A write with no answer, or a 5xx after it, may have been applied: the record must be read before anyone retries. */
 const isUncertain = (u: UpstreamWrite) => u.access === 'write' && !u.ok && (u.code === 'uncertain' || u.code === 'timeout' || u.code === 'network' || u.status === null);
 
-export function outcomeOf(isError: boolean, upstream: UpstreamWrite[]): Outcome {
+export function outcomeOf(isError: boolean, all: UpstreamWrite[]): Outcome {
+  const upstream = all.filter(u => !u.noop);
   const done = upstream.filter(u => u.ok).length;
   if (upstream.some(isUncertain)) return 'uncertain';
   if (!isError) return done ? 'written' : upstream.length ? 'upstream_error' : 'no_write';
   if (done) return 'partial';
   return upstream.length ? 'upstream_error' : 'refused';
+}
+
+/**
+ * Marks the latest upstream write of this call as a no-op: Shopmonkey refused it because the record already holds the
+ * change (a label already assigned). The journal keeps the row, and outcomeOf counts it as neither written nor failed.
+ */
+export function markLastUpstreamNoop(): void {
+  const ctx = callStore.getStore();
+  const last = ctx?.upstream[ctx.upstream.length - 1];
+  if (last && !last.ok) last.noop = true;
 }
 
 /** Runs one write-capable tool call and journals it, whatever happens. A journal failure never changes the result. */

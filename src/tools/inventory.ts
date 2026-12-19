@@ -61,13 +61,13 @@ export const handlers: ToolHandlerMap = {
     if (locationId) body.where = { locationId };
 
     const data = await shopmonkeyRequest<InventoryPart[]>('POST', '/inventory_part/search', body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async get_inventory_part(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const data = await shopmonkeyRequest<InventoryPart>('GET', `/inventory_part/${sanitizePathParam(String(args.id))}`);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async list_inventory_tires(args) {
@@ -78,7 +78,7 @@ export const handlers: ToolHandlerMap = {
     if (locationId) body.where = { locationId };
 
     const data = await shopmonkeyRequest<InventoryTire[]>('POST', '/inventory_tire/search', body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async search_parts(args) {
@@ -99,6 +99,6 @@ export const handlers: ToolHandlerMap = {
         .toLowerCase();
       return tokens.length > 0 && tokens.every((token) => haystack.includes(token));
     });
-    return { content: [{ type: 'text', text: JSON.stringify(matches.slice(skip, skip + limit), null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(matches.slice(skip, skip + limit)) }] };
   },
 };

@@ -8,7 +8,7 @@ import { INSTRUCTIONS } from '../instructions.js';
 import { WHOLE_RECORD_SAVES, toolTitle } from '../tool-meta.js';
 import { NAMED_ROUTES } from '../tools/route-tools.js';
 import { handlers as catalogTools } from '../tools/api.js';
-import { ROUTES, WEBAPP_CENSUS, WEBAPP_NEVER, findRoute, needsConfirmation, neverRoutes } from '../catalog/index.js';
+import { ROUTES, WEBAPP_CENSUS, WEBAPP_NEVER, findRoute, needsConfirmation, neverRoutes, routeMayNeedConfirm } from '../catalog/index.js';
 
 const originalFetch = globalThis.fetch;
 let fetches = 0;
@@ -81,7 +81,7 @@ test('initialize carries the operating guide, and it names only tools and prompt
 
 test('every tool has a readable title and all four hints', async () => {
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 171);
+  assert.equal(tools.length, 172);
   const titles = new Set<string>();
   for (const t of tools) {
     assert.ok(t.title && /^[A-Z]/.test(t.title) && !t.title.includes('_') && t.title !== t.name, `${t.name}: "${t.title}"`);
@@ -136,7 +136,7 @@ test('destructiveHint is the confirm gate plus whole-record saves, and named too
     const route = findRoute({ routeId })!;
     const t = tools.find(x => x.name === name)!;
     if (t.annotations?.readOnlyHint) continue;
-    assert.equal(t.annotations?.destructiveHint, needsConfirmation(route, { action: 'delete' }), name);
+    assert.equal(t.annotations?.destructiveHint, routeMayNeedConfirm(route), name);
     assert.equal(t.annotations?.idempotentHint, route.method === 'PUT' || route.method === 'DELETE', name);
   }
 });
@@ -226,7 +226,7 @@ test('the catalog summary counts routes and tools, without calling Shopmonkey', 
   assert.equal(summary.webApp.curated, 7);
   assert.deepEqual(summary.webApp.census, { build: '8fd85031', routes: WEBAPP_CENSUS.length, reads: censusReads, writes: WEBAPP_CENSUS.length - censusReads });
   assert.deepEqual(summary.never, { routes: Object.keys(WEBAPP_NEVER).length + 1, documented: 1, webApp: Object.keys(WEBAPP_NEVER).length });
-  assert.deepEqual({ ...summary.tools, hash: undefined }, { registered: 171, listed: 171, hash: undefined });
+  assert.deepEqual({ ...summary.tools, hash: undefined }, { registered: 172, listed: 172, hash: undefined });
   assert.match(summary.tools.hash, /^[0-9a-f]{12}$/);
   process.env.MCP_ENABLE_WRITES = 'false';
   const readOnly = JSON.parse(textOf(await client.readResource({ uri: 'shopmonkey://catalog/summary' })));
