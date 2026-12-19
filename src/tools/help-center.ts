@@ -55,7 +55,7 @@ export function htmlToText(html: string): string {
 }
 
 function ok(value: unknown): ToolResponse {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
+  return { content: [{ type: 'text', text: JSON.stringify(value) }] };
 }
 function fail(message: string): ToolResponse {
   return { content: [{ type: 'text', text: `Error: ${message}` }], isError: true };

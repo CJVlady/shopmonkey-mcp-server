@@ -52,7 +52,7 @@ function catalogSummary(tools: ToolCounts) {
 }
 
 const json = (uri: string, value: unknown): ReadResourceResult => ({
-  contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(value, null, 2) }],
+  contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(value) }],
 });
 
 /** resources/read. Throws ResourceNotFoundError (JSON-RPC -32602) for a URI this server does not serve. */

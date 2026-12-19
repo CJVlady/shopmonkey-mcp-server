@@ -324,7 +324,7 @@ export const handlers: ToolHandlerMap = {
       return { content: [{ type: 'text', text: 'Error: incomplete or inconsistent service data. Verify order, location and service IDs in Shopmonkey.' }], isError: true };
     }
     const page = data.sort(byServicePosition).slice(skip, skip + limit);
-    return { content: [{ type: 'text', text: JSON.stringify(page, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(page) }] };
   },
 
   async add_service_to_order(args) {
@@ -339,7 +339,7 @@ export const handlers: ToolHandlerMap = {
       `/order/${sanitizePathParam(String(args.orderId))}/service`,
       [body] as unknown as Record<string, unknown>
     );
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async list_canned_services(args) {
@@ -350,13 +350,13 @@ export const handlers: ToolHandlerMap = {
     applyDefaultLocation(params);
 
     const data = await shopmonkeyRequest<CannedService[]>('GET', '/canned_service', undefined, params);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async get_canned_service(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const data = await shopmonkeyRequest<CannedService>('GET', `/canned_service/${sanitizePathParam(String(args.id))}`);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   // ── Task 12: Canned service CRUD ──────────────────────────────────────────
@@ -368,14 +368,14 @@ export const handlers: ToolHandlerMap = {
       if (defaultId) body.locationId = defaultId;
     }
     const data = await shopmonkeyRequest<CannedService>('POST', '/canned_service', body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async update_canned_service(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const body = pickFields(args, CANNED_UPDATE_FIELDS);
     const data = await shopmonkeyRequest<CannedService>('PUT', `/canned_service/${sanitizePathParam(String(args.id))}`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async delete_canned_service(args) {
@@ -392,7 +392,7 @@ export const handlers: ToolHandlerMap = {
     if (unknown) return unknown;
     const body = pickFields(args, LINE_FIELDS.fee);
     const data = await shopmonkeyRequest<CannedServiceFee>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/fee`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async update_canned_service_fee(args) {
@@ -402,7 +402,7 @@ export const handlers: ToolHandlerMap = {
     if (unknown) return unknown;
     const body = pickFields(args, LINE_UPDATE_FIELDS.fee);
     const data = await shopmonkeyRequest<CannedServiceFee>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/fee/${sanitizePathParam(String(args.itemId))}`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async remove_canned_service_fee(args) {
@@ -419,7 +419,7 @@ export const handlers: ToolHandlerMap = {
     if (unknown) return unknown;
     const body = pickFields(args, LINE_FIELDS.labor);
     const data = await shopmonkeyRequest<CannedServiceLabor>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/labor`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async update_canned_service_labor(args) {
@@ -429,7 +429,7 @@ export const handlers: ToolHandlerMap = {
     if (unknown) return unknown;
     const body = pickFields(args, LINE_UPDATE_FIELDS.labor);
     const data = await shopmonkeyRequest<CannedServiceLabor>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/labor/${sanitizePathParam(String(args.itemId))}`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async remove_canned_service_labor(args) {
@@ -446,7 +446,7 @@ export const handlers: ToolHandlerMap = {
     if (unknown) return unknown;
     const body = pickFields(args, LINE_FIELDS.part);
     const data = await shopmonkeyRequest<CannedServicePart>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/part`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async update_canned_service_part(args) {
@@ -456,7 +456,7 @@ export const handlers: ToolHandlerMap = {
     if (unknown) return unknown;
     const body = pickFields(args, LINE_UPDATE_FIELDS.part);
     const data = await shopmonkeyRequest<CannedServicePart>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/part/${sanitizePathParam(String(args.itemId))}`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async remove_canned_service_part(args) {
@@ -473,7 +473,7 @@ export const handlers: ToolHandlerMap = {
     if (unknown) return unknown;
     const body = pickFields(args, LINE_FIELDS.subcontract);
     const data = await shopmonkeyRequest<CannedServiceSubcontract>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/subcontract`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async update_canned_service_subcontract(args) {
@@ -483,7 +483,7 @@ export const handlers: ToolHandlerMap = {
     if (unknown) return unknown;
     const body = pickFields(args, LINE_UPDATE_FIELDS.subcontract);
     const data = await shopmonkeyRequest<CannedServiceSubcontract>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/subcontract/${sanitizePathParam(String(args.itemId))}`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async remove_canned_service_subcontract(args) {
@@ -500,7 +500,7 @@ export const handlers: ToolHandlerMap = {
     if (unknown) return unknown;
     const body = pickFields(args, LINE_FIELDS.tire);
     const data = await shopmonkeyRequest<CannedServiceTire>('POST', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/tire`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async update_canned_service_tire(args) {
@@ -510,7 +510,7 @@ export const handlers: ToolHandlerMap = {
     if (unknown) return unknown;
     const body = pickFields(args, LINE_UPDATE_FIELDS.tire);
     const data = await shopmonkeyRequest<CannedServiceTire>('PUT', `/canned_service/${sanitizePathParam(String(args.cannedServiceId))}/tire/${sanitizePathParam(String(args.itemId))}`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async remove_canned_service_tire(args) {
@@ -527,7 +527,7 @@ export const handlers: ToolHandlerMap = {
     if (args.limit !== undefined) params.limit = String(args.limit);
     if (args.skip !== undefined) params.skip = String(args.skip);
     const data = await shopmonkeyRequest<DeferredService[]>('GET', `/customer/${sanitizePathParam(String(args.customerId))}/deferred_service`, undefined, params);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 };
 

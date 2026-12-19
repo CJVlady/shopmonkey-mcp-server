@@ -67,6 +67,9 @@ export const definitions: Tool[] = [
         name: { type: 'string', description: 'Order title shown on the work order (e.g. "Front brake job")' },
         complaint: { type: 'string', description: "Customer's stated concern. This is the order-level note field — what the customer told you." },
         recommendation: { type: 'string', description: 'Shop recommendation / suggested approach, stored alongside the complaint.' },
+        serviceWriterId: { type: 'string', description: 'User ID of the service writer (from list_users)' },
+        dueDate: { type: 'string', description: 'When the work is promised, ISO 8601 (e.g. 2026-12-20T17:00:00Z)' },
+        purchaseOrderNumber: { type: 'string', description: "The customer's or fleet's PO number printed on the order" },
       },
       additionalProperties: false,
     },
@@ -101,6 +104,11 @@ export const definitions: Tool[] = [
         name: { type: 'string', description: 'New order title' },
         complaint: { type: 'string', description: "Customer's stated concern. This is the order-level note field — what the customer told you." },
         recommendation: { type: 'string', description: 'Shop recommendation / suggested approach, stored alongside the complaint.' },
+        serviceWriterId: { type: 'string', description: 'User ID of the service writer (from list_users)' },
+        dueDate: { type: 'string', description: 'When the work is promised, ISO 8601 (e.g. 2026-12-20T17:00:00Z)' },
+        completedDate: { type: 'string', description: 'When the work was completed, ISO 8601' },
+        purchaseOrderNumber: { type: 'string', description: "The customer's or fleet's PO number printed on the order" },
+        archived: { type: 'boolean', description: 'true archives the order (paid and closed), false brings it back to the board' },
       },
       required: ['id'],
       additionalProperties: false,
@@ -108,18 +116,30 @@ export const definitions: Tool[] = [
   },
 ];
 
-const UPDATE_FIELDS = ['status', 'customerId', 'vehicleId', 'name', 'complaint', 'recommendation'];
-const CREATE_FIELDS = ['customerId', 'vehicleId', 'status', 'locationId', 'name', 'complaint', 'recommendation'];
+const UPDATE_FIELDS = ['status', 'customerId', 'vehicleId', 'name', 'complaint', 'recommendation',
+  'serviceWriterId', 'dueDate', 'completedDate', 'purchaseOrderNumber', 'archived'];
+const CREATE_FIELDS = ['customerId', 'vehicleId', 'status', 'locationId', 'name', 'complaint', 'recommendation',
+  'serviceWriterId', 'dueDate', 'purchaseOrderNumber'];
 
 /** Fields whose stored value should be compared against what was sent. */
-const VERIFIED_FIELDS = ['status', 'name', 'complaint', 'recommendation', 'customerId', 'vehicleId'];
+const VERIFIED_FIELDS = ['status', 'name', 'complaint', 'recommendation', 'customerId', 'vehicleId',
+  'serviceWriterId', 'dueDate', 'completedDate', 'purchaseOrderNumber', 'archived'];
+/** Shopmonkey stores dates in its own ISO form (milliseconds, Z): these compare as instants. */
+const DATE_FIELDS = new Set(['dueDate', 'completedDate']);
+
+function sameValue(key: string, sent: unknown, stored: unknown): boolean {
+  if (stored === sent) return true;
+  if (!DATE_FIELDS.has(key) || typeof sent !== 'string' || typeof stored !== 'string') return false;
+  const a = Date.parse(sent), b = Date.parse(stored);
+  return Number.isFinite(a) && a === b;
+}
 
 function diffApplied(sent: Record<string, unknown>, stored: Record<string, unknown>) {
   const applied: string[] = [];
   const ignored: Record<string, unknown> = {};
   for (const key of VERIFIED_FIELDS) {
     if (!(key in sent)) continue;
-    if (stored[key] === sent[key]) applied.push(key);
+    if (sameValue(key, sent[key], stored[key])) applied.push(key);
     else ignored[key] = { requested: sent[key], stored: stored[key] ?? null };
   }
   return { applied, ignored };
@@ -128,13 +148,13 @@ function diffApplied(sent: Record<string, unknown>, stored: Record<string, unkno
 export const handlers: ToolHandlerMap = {
   async list_orders(args) {
     const { rows } = await orderWindow(args);
-    return { content: [{ type: 'text', text: JSON.stringify(rows, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(rows) }] };
   },
 
   async get_order(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const data = await shopmonkeyRequest<Order>('GET', `/order/${sanitizePathParam(String(args.id))}`);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async get_order_file(args) {
@@ -185,7 +205,7 @@ export const handlers: ToolHandlerMap = {
         correctedAfterCreate: corrections,
         stillNotApplied: Object.keys(ignored).length > 0 ? ignored : undefined,
         order,
-      }, null, 2) }],
+      }) }],
     };
   },
 
@@ -207,7 +227,7 @@ export const handlers: ToolHandlerMap = {
         ignored: Object.keys(ignored).length > 0 ? ignored : undefined,
         allApplied: Object.keys(ignored).length === 0,
         order,
-      }, null, 2) }],
+      }) }],
       isError: applied.length === 0,
     };
   },
@@ -248,7 +268,7 @@ export const handlers: ToolHandlerMap = {
         ignored: Object.keys(ignored).length > 0 ? ignored : undefined,
         allApplied: Object.keys(ignored).length === 0,
         service: found ?? null,
-      }, null, 2) }],
+      }) }],
       isError: applied.length === 0,
     };
   },

@@ -130,7 +130,7 @@ export const handlers: ToolHandlerMap = {
       truncated,
     };
 
-    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(result) }] };
   },
 
   async report_appointment_summary(args) {
@@ -175,7 +175,7 @@ export const handlers: ToolHandlerMap = {
       truncated,
     };
 
-    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(result) }] };
   },
 
   async report_open_estimates(args) {
@@ -213,6 +213,6 @@ export const handlers: ToolHandlerMap = {
       orders: openEstimates,
     };
 
-    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(result) }] };
   },
 };

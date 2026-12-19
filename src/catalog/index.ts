@@ -39,11 +39,11 @@ export function isSafeReadRequest(method: string, concretePath: string): boolean
  * statements), anything that can reach a customer (messages, appointments) and webhook registrations,
  * which send shop events to an outside URL. Everything else is already gated by MCP_ENABLE_WRITES.
  */
-export function needsConfirmation(route: RouteSpec, pathParams: Record<string, unknown> = {}, _body?: unknown): boolean {
+export function needsConfirmation(route: RouteSpec, pathParams: Record<string, unknown> = {}, body?: unknown): boolean {
   if (routeAccess(route) === 'read') return false;
   // Web-app writes found by the census: their contract is read from the app's code, not published.
   if (route.source === 'webapp-census') return true;
-  if (isDestructive(route, pathParams)) return true;
+  if (isDestructive(route, pathParams) || softDeletes(body)) return true;
   // Appointment writes can text or email the customer, and whether Shopmonkey notifies by default when the
   // flags are left out is not documented, so every appointment create and change is confirmed.
   // A staff-only internal note (POST /message/internal) never reaches the customer.
@@ -81,6 +81,25 @@ export function neverReason(ref: { routeId?: unknown; method?: unknown; path?: u
 }
 
 /** DELETE, and the PATCH `/:action` soft-delete routes when the action is `delete`. */
+/**
+ * A write whose body sets `deleted: true` (PUT /order/:id, PUT /vehicle/:id, PUT /customer/:id...) removes the record
+ * from the app like a DELETE does, so it needs the owner's yes too. Shopmonkey documents `deleted` on most record
+ * updates; a body that leaves it out or sets it false is an ordinary update.
+ */
+export function softDeletes(body: unknown): boolean {
+  const rows = Array.isArray(body) ? body : [body];
+  return rows.some(b => b !== null && typeof b === 'object' && (b as Record<string, unknown>).deleted === true);
+}
+
+/**
+ * True when a named tool for this route needs a confirm argument: the route deletes, moves money or messages a customer
+ * by itself, or its documented body has a `deleted` field that can soft-delete the record.
+ */
+export function routeMayNeedConfirm(route: RouteSpec): boolean {
+  if (needsConfirmation(route, { action: 'delete' }, { sendConfirmation: true })) return true;
+  return route.method !== 'GET' && routeAccess(route) === 'write' && route.body?.fields.some(f => f.name === 'deleted') === true;
+}
+
 export function isDestructive(route: RouteSpec, pathParams: Record<string, unknown> = {}): boolean {
   if (route.method === 'DELETE') return true;
   return route.method === 'PATCH' && route.path.endsWith('/:action') && pathParams.action === 'delete';

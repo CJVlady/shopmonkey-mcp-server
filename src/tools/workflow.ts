@@ -43,7 +43,7 @@ export const handlers: ToolHandlerMap = {
     applyDefaultLocation(params);
 
     const data = await shopmonkeyRequest<WorkflowStatus[]>('GET', '/workflow_status', undefined, params);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async list_locations(args) {
@@ -52,6 +52,6 @@ export const handlers: ToolHandlerMap = {
     if (args.skip !== undefined) params.skip = String(args.skip);
 
     const data = await shopmonkeyRequest<Location[]>('GET', '/location', undefined, params);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 };

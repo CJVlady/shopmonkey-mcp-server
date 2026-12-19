@@ -109,7 +109,7 @@ function applyDefaultLocation(body: Record<string, unknown>): void {
 }
 
 function jsonResult(payload: unknown): { content: { type: 'text'; text: string }[] } {
-  return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };
+  return { content: [{ type: 'text', text: JSON.stringify(payload) }] };
 }
 
 /**
@@ -299,31 +299,31 @@ export const handlers: ToolHandlerMap = {
   async search_customers_by_email(args) {
     if (!args.email) return { content: [{ type: 'text', text: 'Error: email is required' }], isError: true };
     const data = await shopmonkeyRequest<Customer[]>('POST', '/customer/email/search', { emails: [String(args.email)] });
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async search_customers_by_phone(args) {
     if (!args.phoneNumber) return { content: [{ type: 'text', text: 'Error: phoneNumber is required' }], isError: true };
     const data = await shopmonkeyRequest<Customer[]>('POST', '/customer/phone_number/search', { phoneNumbers: [{ number: String(args.phoneNumber) }] });
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async get_customer(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const data = await shopmonkeyRequest<Customer>('GET', `/customer/${sanitizePathParam(String(args.id))}`);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async create_customer(args) {
     const body = pickFields(args, ALLOWED_FIELDS);
     const data = await shopmonkeyRequest<Customer>('POST', '/customer', body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 
   async update_customer(args) {
     if (!args.id) return { content: [{ type: 'text', text: 'Error: id is required' }], isError: true };
     const body = pickFields(args, ALLOWED_FIELDS);
     const data = await shopmonkeyRequest<Customer>('PUT', `/customer/${sanitizePathParam(String(args.id))}`, body);
-    return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   },
 };

@@ -141,9 +141,10 @@ describe('update_vehicle', () => {
 
   it('rejects unknown fields (pickFields security)', async () => {
     setupMock(mockSuccess({ id: 'veh-1' }));
-    await vehicles.handlers.update_vehicle({ id: 'veh-1', hackerField: 'bad' });
+    await vehicles.handlers.update_vehicle({ id: 'veh-1', hackerField: 'bad', color: 'Blue' });
     const body = JSON.parse(capturedRequests[0].body!);
     assert.equal(body.hackerField, undefined);
+    assert.equal(body.color, 'Blue');
   });
 });
 

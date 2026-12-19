@@ -1,5 +1,5 @@
 import type { Tool } from '../types/tools.js';
-import { findRoute, LIVE_NOTES, needsConfirmation, routeAccess, type FieldSpec, type RouteSpec } from '../catalog/index.js';
+import { findRoute, LIVE_NOTES, routeAccess, routeMayNeedConfirm, type FieldSpec, type RouteSpec } from '../catalog/index.js';
 import type { ToolHandlerMap } from '../types/tools.js';
 import { executeRoute } from './api.js';
 import * as purchasing from './purchasing.js';
@@ -136,7 +136,8 @@ export function inputSchemaFor(route: RouteSpec): Tool['inputSchema'] {
     }
   }
   // Soft deletes (/:action) are confirmed only for action=delete; executeRoute checks the actual call.
-  if (needsConfirmation(route, { action: 'delete' }, { sendConfirmation: true })) {
+  // A body that may set deleted: true (a soft delete) is confirmed like a DELETE, so the tool takes confirm too.
+  if (routeMayNeedConfirm(route)) {
     properties.confirm = { type: 'boolean', description: 'true after the owner approved this deletion, payment or customer message' };
   }
   return { type: 'object', properties, additionalProperties: false, ...(required.length ? { required } : {}) };

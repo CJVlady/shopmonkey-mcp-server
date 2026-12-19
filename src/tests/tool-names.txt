@@ -140,6 +140,7 @@ search_inventory_parts
 search_part_returns
 search_parts
 search_purchase_orders
+search_vehicles
 send_message
 server_status
 update_appointment

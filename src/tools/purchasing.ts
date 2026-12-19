@@ -9,7 +9,7 @@ import { executeRoute } from './api.js';
 // quantities, and POST /part_return from an order line. Each tool reads the record first and refuses anything the
 // app would not allow, so nothing it sends can change more than the named lines.
 
-const ok = (value: unknown): ToolResponse => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
+const ok = (value: unknown): ToolResponse => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 const fail = (text: string): ToolResponse => ({ content: [{ type: 'text', text: `Error: ${text}` }], isError: true });
 
 type Rec = Record<string, unknown>;

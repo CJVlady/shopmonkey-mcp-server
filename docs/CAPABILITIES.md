@@ -140,11 +140,11 @@ so `get_order_pdf` (up to 10 MiB of base64) is left out. Tools that answer with 
 
 ### Tool-choice eval
 
-`evals/tool-choice.json` holds 42 shop tasks in the shop's own words with the tool a client should call first.
+`evals/tool-choice.json` holds 44 shop tasks in the shop's own words with the tool a client should call first.
 `npm run eval:tools` asks a model (needs `ANTHROPIC_API_KEY`; `EVAL_MODEL`, default `claude-haiku-5-5`) with the full
-171-tool list and the server instructions; `--prompt` and `--score` run it with any other model or agent (exit 2 means
+172-tool list and the server instructions; `--prompt` and `--score` run it with any other model or agent (exit 2 means
 nothing was run). On 2026-12-15 an agent on a Haiku model, given only the `--prompt` file (tool list and instructions),
-picked an accepted tool for 42 of 42 tasks. The accepted answers were written by the author of the tool descriptions and
+picked an accepted tool for 42 of 42 tasks (the two `search_vehicles` tasks were added on 2026-12-19, after that run). The accepted answers were written by the author of the tool descriptions and
 allow one to three tools per task, so this is a regression check on descriptions, not an independent benchmark.
 
 ## Help center (3 tools)
@@ -276,17 +276,18 @@ API reference: [Customer resources](https://shopmonkey.dev/resources/customer)
 
 > **Note:** Email and phone are sub-resources in Shopmonkey. Use `add_customer_email`, `update_customer_email`, `remove_customer_email`, `update_customer_phone` and `remove_customer_phone`. The reference documents no route that adds a new phone number.
 
-### Vehicles (7 tools)
+### Vehicles (8 tools)
 
 | Tool | Description | Use Case |
 |------|-------------|----------|
+| `search_vehicles` | Find vehicles already in the shop by VIN (full or the last 6+), unit / stock number, plate, or year-make-model words in any order; every row is checked against the filter, so an empty answer means none | Core MCP — "is this car already in Shopmonkey?" in one call |
 | `list_vehicles_for_customer` | List all vehicles belonging to a specific customer | Core MCP — see a customer's fleet |
 | `lookup_vehicle_by_vin` | Look up a vehicle by VIN number | Core MCP — instant VIN decode in chat |
 | `lookup_vehicle_by_plate` | Check a plate with Shopmonkey's validator (US, CA, MX or PR) | Core MCP — answers accepted or an error; it does not search your vehicles |
 | `list_vehicle_owners` | List owners associated with a vehicle | Core MCP — ownership chain for used vehicles |
 | `get_vehicle` | Get full vehicle details | Core MCP — review vehicle specs and history |
-| `create_vehicle` | Add a vehicle (optionally linked to customer) | Core MCP — register new vehicles |
-| `update_vehicle` | Update vehicle data (year, make, model, etc.) | Core MCP — correct vehicle records |
+| `create_vehicle` | Add a vehicle (optionally linked to customer), with unit / stock number, trim, engine, transmission and plate state | Core MCP — register new vehicles |
+| `update_vehicle` | Update vehicle data (year, make, model, unit, trim, engine...) and report which fields Shopmonkey stored | Core MCP — correct vehicle records |
 
 API reference: [Vehicle resources](https://shopmonkey.dev/resources/vehicle)
 
@@ -472,7 +473,7 @@ Listed in read-only mode.
 |---------------|-------|-----------------|
 | Work Orders | 6 | Core MCP |
 | Customers | 6 | Core MCP |
-| Vehicles | 7 | Core MCP |
+| Vehicles | 8 | Core MCP |
 | Inventory & Parts | 4 | Core MCP |
 | Appointments | 4 | Core MCP |
 | Payments | 4 | Core MCP |
@@ -487,4 +488,4 @@ Listed in read-only mode.
 | Shop workflow tools | 72 | Core MCP (7 use web app routes, see above) |
 | Help center | 3 | Shopmonkey's own documentation, live |
 | Server status and write journal | 2 | Operations — no Shopmonkey call |
-| **Total** | **171** | |
+| **Total** | **172** | |

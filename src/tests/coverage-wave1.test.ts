@@ -42,7 +42,7 @@ test('new documented read tools are registered with write tools still hidden', a
   const found=(await client.listTools()).tools.map(x=>x.name);
   for(const [name] of newReads) assert.ok(found.includes(name),name);
   assert.ok(!found.includes('create_order'));
-  assert.equal(found.length,82);
+  assert.equal(found.length,83);
   assert.equal(new Set(found).size,found.length);
 });
 for(const [name,path] of newReads) test('scoped route '+name,async()=>{

@@ -17,7 +17,7 @@ import * as labels from '../tools/labels.js';
 const toolModules = [
   { name: 'orders', mod: orders, expectedTools: 6 },         // -1 delete_order (C3)
   { name: 'customers', mod: customers, expectedTools: 6 },   // -1 list_customers + 3 search tools (C4)
-  { name: 'vehicles', mod: vehicles, expectedTools: 7 },     // -1 list_vehicles + 4 new tools
+  { name: 'vehicles', mod: vehicles, expectedTools: 8 },     // -1 list_vehicles + 4 new tools + search_vehicles
   { name: 'inventory', mod: inventory, expectedTools: 4 },
   { name: 'appointments', mod: appointments, expectedTools: 4 },
   { name: 'payments', mod: payments, expectedTools: 4 },
@@ -30,9 +30,9 @@ const toolModules = [
 ];
 
 describe('Tool registration', () => {
-  it('has 73 total tool definitions', () => {
+  it('has 74 total tool definitions', () => {
     const total = toolModules.reduce((sum, m) => sum + m.mod.definitions.length, 0);
-    assert.equal(total, 73);
+    assert.equal(total, 74);
   });
 
   for (const { name, mod, expectedTools } of toolModules) {
