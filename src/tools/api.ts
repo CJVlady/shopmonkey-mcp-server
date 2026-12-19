@@ -6,6 +6,8 @@ import {
   type RouteInput, type RouteSpec,
 } from '../catalog/index.js';
 import type { ToolHandlerMap, ToolResponse } from '../types/tools.js';
+import { filterIgnored, whereOf, whereProblems } from '../where-guard.js';
+import { noteFilterRefusal } from '../tool-stats.js';
 
 // Every route in Shopmonkey's published API reference is reachable through
 // these tools: two to discover routes, one to read, one to write. The catalog
@@ -55,6 +57,28 @@ function foreignScope(value: unknown, depth = 0): string | undefined {
 export interface ExecuteOptions extends RouteInput {
   /** Must be true for deletions, money and customer messages (see needsConfirmation). */
   confirm?: unknown;
+  /** false skips the where checks of a read (a filter on a field the records do not return). Writes are always checked. */
+  verifyFilter?: unknown;
+  /** Set by create_part_return, which has already looked for a return on the same line. */
+  returnChecked?: true;
+}
+
+/**
+ * A part return made through execute_api_write is checked like create_part_return: the order screen holds one return
+ * per part or tire line. On 2026-12-15 a second session made a second return for RO 5795 this way, hours after
+ * create_part_return made the first (USD 108.41 each), because the raw route skipped that check.
+ */
+async function existingReturn(body: unknown): Promise<string | undefined> {
+  const b = asRecord(body);
+  if (!b) return undefined;
+  for (const key of ['partId', 'tireId'] as const) {
+    const id = b[key];
+    if (typeof id !== 'string' || !id) continue;
+    const { data } = await shopmonkeyRequestWithMeta<unknown>('POST', '/part_return/search', { where: { [key]: { in: [id] } }, limit: 5 });
+    const hit = Array.isArray(data) ? data.find(r => asRecord(r)?.[key] === id) as Record<string, unknown> | undefined : undefined;
+    if (hit) return `${key === 'partId' ? 'part' : 'tire'} line ${id} already has return ${String(hit.id)} (${String(hit.returnType)}, ${String(hit.status)}): change it with update_part_return, or remove it with delete_part_return first. Nothing was sent.`;
+  }
+  return undefined;
 }
 
 /** Sends one validated request for a catalog route and returns the provider's answer. */
@@ -75,6 +99,21 @@ export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Pro
     return approvalRequired(`${route.method} /v3${built.path} deletes data, moves money or messages a customer. Confirm with the owner, then repeat the call with confirm: true.`);
   }
   const read = routeAccess(route) === 'read';
+  // Shopmonkey drops a filter it does not understand and answers with every record: check the where before sending
+  // (always for writes, where a dropped filter would change every record) and the rows after (reads).
+  const where = whereOf(input.query, input.body);
+  const checkFilter = where !== undefined && (!read || input.verifyFilter !== false);
+  if (checkFilter) {
+    const problems = whereProblems(where, route.id);
+    if (problems.length) {
+      noteFilterRefusal();
+      return fail(`the where filter would not be applied as written, so nothing was sent:\n- ${problems.join('\n- ')}${read ? '\nIf a field is filterable but not returned on the records, repeat with verifyFilter: false.' : ''}`);
+    }
+  }
+  if (route.id === 'POST /part_return' && input.returnChecked !== true) {
+    const dup = await existingReturn(input.body);
+    if (dup) return fail(dup);
+  }
   const { data, meta } = await shopmonkeyRequestWithMeta<unknown>(
     route.method, built.path, built.body, Object.keys(built.query).length ? built.query : undefined,
     { allowEmptyData: !read, emptyReadIsAnswer: Object.hasOwn(EMPTY_READ_ANSWERS, route.id) },
@@ -89,6 +128,11 @@ export async function executeRoute(route: RouteSpec, input: ExecuteOptions): Pro
     });
   }
   if (Array.isArray(data)) {
+    const ignored = checkFilter ? filterIgnored(where, data) : undefined;
+    if (ignored) {
+      noteFilterRefusal();
+      return fail(`${ignored} The answer is withheld rather than shown as a match. Use only these filters: equals, not, in, notIn, lt, lte, gt, gte, contains, startsWith, endsWith (mode "insensitive" for any case), AND, OR, NOT${read ? ', or repeat with verifyFilter: false if the field is filterable but not returned' : ''}.`);
+    }
     const kept = data.filter(row => !foreignScope(row));
     const withheld = data.length - kept.length;
     return ok({
@@ -144,8 +188,14 @@ export const definitions: Tool[] = [
     name: 'get_api_data',
     description:
       'Call any read-only documented Shopmonkey API route (every GET, plus the POST search and lookup routes) and return the ' +
-      'provider response with credential fields removed, retaining its paging meta. Use search_api_routes to find the route.',
-    inputSchema: { type: 'object' as const, properties: { ...routeRefProperties, ...requestProperties }, additionalProperties: false },
+      'provider response with credential fields removed, retaining its paging meta. Use search_api_routes to find the route. ' +
+      'A where filter may use only equals, not, in, notIn, lt, lte, gt, gte, contains, startsWith, endsWith (add mode: ' +
+      '"insensitive" for any case), AND, OR, NOT: Shopmonkey silently drops anything else, and a misspelled field, and ' +
+      'returns every record, so such a filter is refused, and an answer whose rows do not match the filter is withheld.',
+    inputSchema: { type: 'object' as const, properties: {
+      ...routeRefProperties, ...requestProperties,
+      verifyFilter: { type: 'boolean', description: 'false skips the where checks, for a filter on a field the records do not return (default true)' },
+    }, additionalProperties: false },
   },
   {
     name: 'execute_api_write',

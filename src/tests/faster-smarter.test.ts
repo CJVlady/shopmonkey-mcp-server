@@ -212,7 +212,7 @@ describe('search_vehicles', () => {
     const stored = { ...crv, licensePlate: 'ab 123' };
     mock([ok([stored, { ...crv, id: 'v4', licensePlate: 'XY1234' }], { hasMore: false, total: 2 })]);
     const out = JSON.parse(textOf(await vehicles.handlers.search_vehicles({ licensePlate: 'AB-123' })));
-    assert.deepEqual(sent[0].body?.where, { licensePlate: { contains: '123' } });
+    assert.deepEqual(sent[0].body?.where, { licensePlate: { contains: '123', mode: 'insensitive' } });
     assert.equal(out.found, 1);
     assert.equal(out.vehicles[0].licensePlate, 'ab 123');
     assert.equal(vehicles.plateProbe('ABC'), 'ABC');

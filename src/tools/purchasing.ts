@@ -344,7 +344,7 @@ async function createPartReturn(args: Rec): Promise<ToolResponse> {
   };
   for (const [k, v] of Object.entries({ reason, referenceId, vendorInvoiceNumber })) if (typeof v === 'string' && v.trim()) body[k] = v;
 
-  const write = await call(route('POST /part_return'), { body });
+  const write = await call(route('POST /part_return'), { body, returnChecked: true });
   if ('error' in write) return write.error;
   return ok({
     executed: true,

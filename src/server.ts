@@ -29,6 +29,7 @@ import * as helpCenter from './tools/help-center.js';
 import * as status from './tools/status.js';
 import * as journalTools from './tools/journal.js';
 import { journalToolCall, noteApproval } from './journal.js';
+import { recordToolCall } from './tool-stats.js';
 import { approvalCodec, approvalForm, approvalRequired, checkApproval, formsAvailable, isApprovalRefusal, type ApprovalState } from './approval.js';
 import { OUTPUT_SCHEMAS, structuredAnswer } from './output-schemas.js';
 import { REPEAT_ARGUMENT, callIdentity, claimCall, takesRepeat } from './repeat-guard.js';
@@ -266,26 +267,32 @@ export function createServer(): Server {
       return gated();
     };
 
+    // Per-tool calls, errors and latency for server_status (src/tool-stats.ts), reads included.
+    const started = performance.now();
+    const measured = <T,>(result: T): T => {
+      recordToolCall(name, performance.now() - started, (result as { isError?: unknown })?.isError === true);
+      return result;
+    };
     try {
       // Every call of a tool that can write is journaled, refusals and dry runs included (src/journal.ts).
       if (!isRead(name)) {
         try {
-          return await journalToolCall(name, input, run, callIdentity(name, input));
+          return measured(await journalToolCall(name, input, run, callIdentity(name, input)));
         } finally {
           release();
         }
       }
       const result = await run();
-      return 'content' in result ? withStructure(name, result as CallToolResult) : result;
+      return measured('content' in result ? withStructure(name, result as CallToolResult) : result);
     } catch (error) {
       // A Shopmonkey refusal is the upstream's answer (serious ones are reported by the client); anything else that
       // throws here is a fault in this server.
       if (!(error instanceof Error && error.name === 'ShopmonkeyRequestError')) reportException(error, { tool: name });
       const message = error instanceof Error ? error.message : String(error);
-      return {
-        content: [{ type: 'text', text: `Error: ${message}` }],
+      return measured({
+        content: [{ type: 'text' as const, text: `Error: ${message}` }],
         isError: true,
-      };
+      });
     }
   });
 

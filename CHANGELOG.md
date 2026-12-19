@@ -18,6 +18,36 @@ A corrected endpoint is a PATCH if callers are unaffected and a MAJOR if it is
 not — v1.1.0 is a MINOR despite making `orderId` required on `list_services`,
 because the previous route returned 404 and no working call could break.
 
+## [4.12.0] — 2026-12-19
+
+Fail-closed filters, one return per part line on every path, and a health record for every tool.
+
+### Added
+- **Fail-closed `where` filters** (`src/where-guard.ts`) on every catalog read and write (`get_api_data`,
+  `execute_api_write`, the named search routes). Shopmonkey documents `where` only as "an object to use for filtering".
+  Probed live on 2026-12-19 against POST /vehicle/search (4,557 vehicles): it applies Prisma-style filters (scalar and
+  null equality, `equals`, `not`, `in`, `notIn`, `lt`, `lte`, `gt`, `gte`, `contains`, `startsWith`, `endsWith`,
+  `mode: "insensitive"`, `AND`, `OR`, `NOT`; each changed the count as expected) and silently drops everything else: an
+  unknown operator (`like`, `regex`) and a misspelled field (`mkae`) each returned all 4,557. Before sending, a filter
+  with anything outside that list is refused, with the list in the error. After a read, an answer is withheld when no
+  returned row carries a filtered field (a misspelled or unknown field) or when a row misses the filter (not applied).
+  `get_api_data` takes `verifyFilter: false` for a filter on a field the records do not return; writes are always
+  checked, since a dropped filter on a write would change every record.
+- POST /part_return/search: `status` must be `{"in": [...]}`; a bare value and `{"equals": ...}` answered 500 live
+  (after three retries), so they are refused before sending.
+- **`server_status.toolCalls`**: calls, errors, p50 / p95 / max latency and the last error time per tool since the
+  process started, reads included (the write journal covers writes only), and the count of refused or withheld filters.
+
+### Fixed
+- **A part return through `execute_api_write` is checked like `create_part_return`**: one return per part or tire
+  line. On 2026-12-15 `create_part_return` made a return on RO 5795 at 11:53 AM CT and another session made a second one
+  for the same line at 3:42 PM CT through `execute_api_write POST /part_return` (USD 108.41 each): the raw route skipped
+  the check and the repeat guard covers only identical requests within 10 minutes. The raw route now looks for a return
+  on the same `partId` / `tireId` first and refuses with the existing return's id.
+
+### Changed
+- `search_vehicles`: a plate-only search adds `mode: "insensitive"`, so a plate stored in lower case is found too.
+
 ## [4.11.0] — 2026-12-19
 
 Faster, smarter, more reliable: each change answers something the write journal or a live session showed.
