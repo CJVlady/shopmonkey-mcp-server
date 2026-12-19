@@ -232,6 +232,20 @@ export function vehicleMatches(row: Row, args: Record<string, unknown>, tokens: 
   return true;
 }
 
+/**
+ * A vehicle from another company, or one not linked to the configured location (vehicles carry a locationIds list, and
+ * one shared by several locations stays). The where clause is left alone: how Shopmonkey filters a list field is not
+ * known, and a dropped filter would pass everything.
+ */
+export function outsideScope(r: Row): boolean {
+  const company = process.env.SHOPMONKEY_COMPANY_ID || undefined;
+  const location = process.env.SHOPMONKEY_LOCATION_ID || undefined;
+  if (company && typeof r.companyId === 'string' && r.companyId !== company) return true;
+  if (!location) return false;
+  if (typeof r.locationId === 'string' && r.locationId !== location) return true;
+  return Array.isArray(r.locationIds) && !r.locationIds.includes(location);
+}
+
 function vehicleRow(r: Row): Row {
   const out: Row = {
     id: r.id, year: r.year, make: r.make, model: r.model, submodel: r.submodel ?? null, engine: r.engine ?? null,
@@ -289,12 +303,11 @@ export const handlers: ToolHandlerMap = {
     if ('error' in built) return { content: [{ type: 'text', text: `Error: ${built.error}` }], isError: true };
     const limit = args.limit === undefined ? 10 : Math.trunc(Number(args.limit));
     if (!(limit >= 1 && limit <= 50)) return { content: [{ type: 'text', text: 'Error: limit must be 1 to 50' }], isError: true };
-    const company = process.env.SHOPMONKEY_COMPANY_ID;
     const { records, truncated } = await fetchAllRecordsPost<Row>('/vehicle/search', { where: built.where }, { maxRecords: SEARCH_SCAN });
     let unmatched = 0, foreign = 0, deleted = 0;
     const hits: Row[] = [];
     for (const r of records) {
-      if (company && typeof r.companyId === 'string' && r.companyId !== company) { foreign++; continue; }
+      if (outsideScope(r)) { foreign++; continue; }
       if (!vehicleMatches(r, args, built.tokens)) { unmatched++; continue; }
       if (r.deleted === true && args.includeDeleted !== true) { deleted++; continue; }
       hits.push(vehicleRow(r));

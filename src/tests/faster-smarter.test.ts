@@ -188,13 +188,22 @@ describe('search_vehicles', () => {
     assert.match(out.warning, /may no longer apply it/);
   });
 
-  it('answers compact rows and hides deleted and other-company vehicles', async () => {
+  it('answers compact rows and hides deleted, other-company and other-location vehicles (fails without the location check)', async () => {
     process.env.SHOPMONKEY_COMPANY_ID = 'c1';
-    mock([ok([crv, { ...crv, id: 'v8', deleted: true }, { ...crv, id: 'v9', companyId: 'other' }], { hasMore: false, total: 3 })]);
+    process.env.SHOPMONKEY_LOCATION_ID = 'loc-1';
+    const here = { ...crv, locationIds: ['loc-1'] };
+    mock([ok([
+      here,
+      { ...here, id: 'v7', locationIds: ['loc-2', 'loc-1'] },
+      { ...here, id: 'v8', deleted: true },
+      { ...here, id: 'v9', companyId: 'other' },
+      { ...here, id: 'v10', locationIds: ['loc-2'] },
+    ], { hasMore: false, total: 5 })]);
     const out = JSON.parse(textOf(await vehicles.handlers.search_vehicles({ vin: '013574' })));
-    assert.equal(out.found, 1);
+    assert.equal(out.found, 2);
+    assert.deepEqual(out.vehicles.map((v: { id: string }) => v.id), ['v1', 'v7']);
     assert.equal(out.deletedHidden, 1);
-    assert.equal(out.foreignWithheld, 1);
+    assert.equal(out.foreignWithheld, 2);
     assert.deepEqual(Object.keys(out.vehicles[0]).sort(), ['engine', 'id', 'lastServicedDate', 'licensePlate', 'make', 'model', 'orderCount', 'owner', 'ownerCount', 'submodel', 'unit', 'vin', 'year']);
     assert.equal(out.vehicles[0].owner, 'Northwest Motors Inc.');
   });

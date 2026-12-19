@@ -31,7 +31,8 @@ Faster, smarter, more reliable: each change answers something the write journal 
   those two forms, matches words against the lower-case `computed_ymm`, checks every row again, and says so when rows
   that miss the filter come back. A plate alone is probed with the last 3 characters of its longest digit run, which
   every stored spelling contains (spaces, dashes, case), then matched with both sides normalized. Compact rows (owner,
-  order count, last service); deleted and other-company vehicles are left out.
+  order count, last service); deleted vehicles, and those of another company or not linked to the configured location
+  (`locationIds`), are left out and counted.
 - `assign_label` takes `entityIds` (up to 50) to label many records of one type in one call, with a result per record.
 - `create_vehicle` / `update_vehicle`: `unit` (stock number), `submodel`, `engine`, `transmission`, `drivetype`,
   `bodyStyle`, `licensePlateState`, `note`, `name`, `externalId`, `mileageUnit`; `create_vehicle` also takes
