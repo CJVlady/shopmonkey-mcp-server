@@ -707,7 +707,7 @@ test('census: a read passes any plainly named query through, a write is gated, a
   assert.ok(route, 'POST /report/sales_by_line_item_category/chart is in the census');
   assert.equal(routeAccess(route!), 'read');
 
-  replies = [{ body: { success: true, data: [{ id: 'c1' }] } }];
+  replies = [{ body: { success: true, data: [{ id: 'c1', enabled: true }] } }];
   const r = await client.callTool({ name: 'get_api_data', arguments: { routeId: 'GET /chatbot', query: { limit: 5, where: { enabled: true }, include: { settings: true } } } });
   assert.notEqual(r.isError, true, text(r));
   assert.equal(calls[0].path, '/v3/chatbot');

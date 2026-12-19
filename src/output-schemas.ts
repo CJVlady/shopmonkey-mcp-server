@@ -120,7 +120,7 @@ const BY_TOOL: Record<string, Schema> = {
       startedAt: { type: 'string' }, uptimeSeconds: { type: 'number' },
       catalog: { type: 'object' }, writesEnabled: { type: 'boolean' }, scopeConfigured: { type: 'boolean' },
       toolProfile: { type: 'string' }, apiKeyConfigured: { type: 'boolean' },
-      journal: { type: 'object' }, originGuard: { type: 'object' }, shopmonkey: { type: 'object' },
+      journal: { type: 'object' }, originGuard: { type: 'object' }, shopmonkey: { type: 'object' }, toolCalls: { type: 'object' },
     },
     required: ['version', 'catalog', 'writesEnabled', 'shopmonkey'],
   },

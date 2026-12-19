@@ -6,6 +6,7 @@ import { resilienceStatus } from '../resilience.js';
 import { callStatus } from '../status.js';
 import { journalStatus } from '../journal.js';
 import { originGuardStatus } from '../origin.js';
+import { toolStats } from '../tool-stats.js';
 
 // server_status answers from memory: it never calls Shopmonkey, so it stays cheap and works while the key is broken.
 
@@ -74,6 +75,9 @@ export function statusSnapshot(now = Date.now()) {
       // Pacing from Shopmonkey's rate-limit headers and the failure circuit.
       ...resilienceStatus(now),
     },
+    // Every tool call since the process started, reads included: calls, errors and latency per tool, and the where
+    // filters refused because Shopmonkey would have ignored them.
+    toolCalls: toolStats(),
   };
 }
 

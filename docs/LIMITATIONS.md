@@ -329,3 +329,13 @@ These are not limitations but important conventions to be aware of:
 - **Updates use PUT, not PATCH** — The server sends only the fields you provide. The API merges the update; fields not included in the request retain their current values.
 - **Order status values are PascalCase** — Valid values: `Estimate`, `RepairOrder`, `Invoice` (not snake_case).
 - **Search replaces list for some resources** — Customers and vehicles use `POST .../search` endpoints instead of `GET` list endpoints.
+
+## Filters (`where`)
+
+Shopmonkey does not document its `where` grammar. Live probes on 2026-12-19 found Prisma-style filters applied
+(`equals`, `not`, `in`, `notIn`, `lt`, `lte`, `gt`, `gte`, `contains`, `startsWith`, `endsWith`, `mode: "insensitive"`,
+`AND`, `OR`, `NOT`, scalar and null equality) and everything else silently dropped, unknown operators and misspelled
+fields alike, which returns every record. The server refuses such a filter before sending and withholds an answer whose
+rows do not match it (`src/where-guard.ts`). Relation filters (a field of a linked record) are not proven and are
+refused. A filter on a field the records do not return cannot be checked; `get_api_data` takes `verifyFilter: false`
+for it. POST /part_return/search answers 500 unless `status` is `{"in": [...]}`.

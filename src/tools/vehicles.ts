@@ -202,7 +202,7 @@ export function vehicleSearch(args: Record<string, unknown>): { where: Row; toke
   if (!Object.keys(where).length && !plate) return { error: 'give at least one of vin, unit, licensePlate or text' };
   // A plate with another filter is checked here only. A plate alone needs a candidate filter that cannot miss a plate
   // stored with other spacing, dashes or case: the last 3 characters of its longest digit run (else letter run).
-  if (!Object.keys(where).length) where.licensePlate = { contains: plateProbe(plate) };
+  if (!Object.keys(where).length) where.licensePlate = { contains: plateProbe(plate), mode: 'insensitive' };
   return { where, tokens };
 }
 
